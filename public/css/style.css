@@ -675,3 +675,53 @@ ol.results li:first-child .pname { color: var(--gold); }
 .f-menu .set { display: grid; grid-template-columns: 90px 1fr 40px; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--text); font-weight: 600; }
 .f-menu .set select { grid-column: 2 / 4; font: inherit; padding: 7px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); color: var(--text); border: 1px solid var(--line); }
 .f-menu input[type=range] { padding: 0; accent-color: var(--accent); }
+
+/* --- Arène v3 : plein écran, lunette, onglets, classes --- */
+html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; height: 100%; }
+:fullscreen .game-fps, html.fps-on:fullscreen .game-fps { height: 100vh; }
+.f-cross i, .f-cross::after { background: var(--c, #fff); }
+.f-cross.dot i { display: none; }
+.f-cross.dot::after { width: 5px; height: 5px; left: -2.5px; top: -2.5px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.f-scope { position: absolute; inset: 0; }
+.f-scope .lens { position: absolute; left: 50%; top: 50%; width: min(92vh, 92vw); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
+  box-shadow: 0 0 0 200vmax #050608, inset 0 0 70px 22px rgba(0, 0, 0, 0.85);
+  background:
+    linear-gradient(#000, #000) center / 1.5px 100% no-repeat,
+    linear-gradient(#000, #000) center / 100% 1.5px no-repeat; }
+.f-scope .lens::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background:
+    linear-gradient(to bottom, #000 0 38%, transparent 38% 62%, #000 62%) center / 7px 100% no-repeat,
+    linear-gradient(to right, #000 0 38%, transparent 38% 62%, #000 62%) center / 100% 7px no-repeat; }
+.f-scope .lens::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff2d3d; box-shadow: 0 0 6px #ff2d3d; }
+.f-clock { flex-direction: column; gap: 0; padding: 4px 16px; line-height: 1.1; }
+.f-clock small { font-size: 0.7rem; color: var(--muted); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
+.f-clock b { font-size: 1.3rem; }
+.f-clock.low b { color: #ff6170; }
+.f-score .txt { display: flex; flex-direction: column; gap: 4px; }
+.f-score.b .txt { align-items: flex-end; }
+.f-score .pips { display: flex; gap: 3px; }
+.f-score .pips i { width: 9px; height: 5px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); }
+.f-score.a .pips i.on { background: #ff4d5e; }
+.f-score.b .pips i.on { background: #4c8bff; }
+.f-ammo .slots { width: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: 6px; font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+.f-ammo .slots span.on { color: #fff; }
+.f-ammo .slots span.on::before { content: '▸ '; color: var(--accent); }
+.f-ammo.melee b { font-size: 1.6rem; }
+.f-fps { position: absolute; left: 12px; top: 12px; font-size: 0.8rem; font-weight: 600; background: rgba(10, 11, 24, 0.6); padding: 3px 8px; border-radius: 8px; }
+.f-board .row { grid-template-columns: 1fr 70px 50px 50px; text-align: center; }
+.f-board .row .n { text-align: left; }
+.f-board .row.head { background: none; border-color: transparent; color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+.f-menu .box { width: min(520px, 94%); max-height: 92%; overflow-y: auto; }
+.f-menu .tabs { display: flex; gap: 6px; margin-bottom: 14px; background: rgba(0, 0, 0, 0.25); padding: 4px; border-radius: 14px; }
+.f-menu .tab { flex: 1; font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--muted); background: none; border: 0; padding: 8px 6px; border-radius: 10px; cursor: pointer; }
+.f-menu .tab:hover { color: var(--text); }
+.f-menu .tab.on { background: var(--accent); color: #fff; }
+.f-menu .classes { display: grid; gap: 8px; margin: 12px 0 4px; }
+.f-menu .cls { text-align: left; font: inherit; color: var(--text); background: rgba(255, 255, 255, 0.05); border: 2px solid transparent; border-radius: 14px; padding: 10px 14px; cursor: pointer; display: grid; gap: 2px; }
+.f-menu .cls:hover { background: rgba(255, 255, 255, 0.09); }
+.f-menu .cls.on { border-color: var(--accent); background: rgba(124, 92, 255, 0.15); }
+.f-menu .cls b { font-size: 1.05rem; }
+.f-menu .cls span { color: var(--muted); font-size: 0.88rem; }
+.f-menu .cls small { color: #ffd23f; font-weight: 600; font-size: 0.78rem; }
+.f-menu .set { grid-template-columns: 170px 1fr 48px; }
+.f-menu .set .val { text-align: right; color: var(--muted); }
+.f-menu .btn.small { margin-top: 12px; padding: 6px 12px; font-size: 0.85rem; }

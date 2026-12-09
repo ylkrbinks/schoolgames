@@ -9,7 +9,7 @@ Des petits jeux à plusieurs dans le navigateur, **sans inscription** : on chois
 | **Chromo** | 2 à 8 | Jeu de cartes de couleurs : pose une carte de la même couleur ou du même symbole. Cartes spéciales : +2, Saute, Demi-tour, Caméléon (choisir la couleur), Caméléon +4. Le premier qui n'a plus de cartes gagne. 30 s par tour. |
 | **Bombe à mots** | 1 à 8 | Tape un mot qui contient la syllabe avant que la bombe explose (mèche cachée). 2 vies, un mot de 12 lettres ou plus redonne une vie. Les accents ne comptent pas. |
 | **Bolides** | 1 à 8 | Course vue de dessus, 3 tours, 3 circuits. Flèches ou ZQSD, Espace pour déraper. Boutons tactiles sur téléphone. |
-| **Arène** | 1 à 2 | FPS en duel sur la carte Hangar, premier à 10 éliminations (5 min max). ZQSD/WASD, souris, clic gauche tirer, clic droit viser, Espace sauter (maintenu = sauts enchaînés), Maj ou C s'accroupir (en courant = glissade), R recharger, Tab scores. Ordinateur uniquement. |
+| **Arène** | 1 à 2 | FPS en duel sur la carte Hangar, en manches : une élimination gagne la manche, premier à 10 manches. 3 classes (touche B) : Fusil d'assaut, Mitraillette ou Sniper, avec toujours un pistolet lourd et un karambit. ZQSD/WASD, souris, clic gauche tirer, clic droit viser (lunette pour le sniper), 1/2/3 ou molette changer d'arme, Espace sauter (maintenu = sauts enchaînés), Maj ou C s'accroupir (en courant = glissade), R recharger, Tab scores, Échap menu et paramètres (sensibilité, champ de vision, qualité, viseur, plein écran). Ordinateur uniquement. |
 
 ## Lancer sur ton ordinateur
 
@@ -55,7 +55,7 @@ public/
   js/app.js       navigation et salon
   js/net.js       connexion au serveur (reconnexion automatique)
   js/games/       affichage de chaque jeu (fps/ : carte, personnages, règles communes)
-  vendor/         three.min.js (3D de l'Arène, chargée seulement pour ce jeu)
+  vendor/         three.min.js + three-addons.js (3D de l'Arène, chargées seulement pour ce jeu)
   config.js       adresse du serveur si le site est hébergé ailleurs
 ```
 

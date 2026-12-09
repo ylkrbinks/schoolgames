@@ -16,26 +16,57 @@ export const HITBOX = {
   bodyHalf: 0.42,
   bodyTop: 1.42,
   headY: 1.62,
-  headR: 0.26,
+  headR: 0.22,
   crouchDrop: 0.42, // accroupi : tout le haut du corps descend de 42 cm
 };
 
-export const WEAPON = {
-  name: 'Fusil',
-  fireDelay: 100, // ms entre deux balles
-  damage: 20,
-  headDamage: 50,
-  mag: 30,
-  reloadMs: 1600,
-  range: 150,
-};
+// Armes. Chaque classe a son arme principale + le pistolet lourd + le couteau.
+export const WEAPONS = [
+  {
+    id: 'ar', name: "Fusil d'assaut", slot: 1, fireDelay: 100, damage: 20, headDamage: 45, mag: 30, reloadMs: 1600, range: 150,
+    auto: true, scope: false, adsFov: 54, recoil: 0.016, speed: 1,
+    spread: { base: 0.004, move: 0.018, air: 0.045, bloom: 0.007, bloomMax: 0.045, ads: 0.35 },
+  },
+  {
+    id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 900, damage: 85, headDamage: 150, mag: 5, reloadMs: 2100, range: 300,
+    auto: false, scope: true, adsFov: 20, recoil: 0.07, speed: 0.95,
+    spread: { base: 0.05, move: 0.05, air: 0.09, bloom: 0, bloomMax: 0, ads: 0.004 },
+  },
+  {
+    id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 28, mag: 35, reloadMs: 1300, range: 90,
+    auto: true, scope: false, adsFov: 62, recoil: 0.011, speed: 1.06,
+    spread: { base: 0.008, move: 0.01, air: 0.03, bloom: 0.005, bloomMax: 0.04, ads: 0.5 },
+  },
+  {
+    id: 'pistol', name: 'Pistolet lourd', slot: 2, fireDelay: 280, damage: 34, headDamage: 70, mag: 7, reloadMs: 1500, range: 120,
+    auto: false, scope: false, adsFov: 62, recoil: 0.05, speed: 1.04,
+    spread: { base: 0.006, move: 0.02, air: 0.05, bloom: 0.012, bloomMax: 0.03, ads: 0.4 },
+  },
+  {
+    id: 'knife', name: 'Karambit', slot: 3, melee: true, fireDelay: 450, damage: 50, headDamage: 100, mag: 0, reloadMs: 0, range: 2.3,
+    auto: true, scope: false, adsFov: 78, recoil: 0, speed: 1.1,
+    spread: { base: 0, move: 0, air: 0, bloom: 0, bloomMax: 0, ads: 1 },
+  },
+];
+export const WEAPON = WEAPONS[0];
+export const PISTOL = 3, KNIFE = 4;
+export const SWITCH_MS = 350;
+
+// Classes (touche B pour changer, appliqué à la manche suivante).
+export const CLASSES = [
+  { name: "Fusil d'assaut", desc: 'Polyvalent, précis à moyenne distance.', primary: 0 },
+  { name: 'Mitraillette', desc: 'Petite, tire très vite. On court plus vite.', primary: 2 },
+  { name: 'Sniper', desc: 'Une balle dans la tête suffit. Clic droit : lunette.', primary: 1 },
+];
+export const loadout = (cls) => [CLASSES[cls]?.primary ?? 0, PISTOL, KNIFE];
 
 export const RULES = {
-  killsToWin: 10,
-  durationMs: 5 * 60000,
-  respawnMs: 2000,
-  protectMs: 1500, // invincibilité après réapparition
-  countdownMs: 3000,
+  roundsToWin: 10, // premier à 10 manches
+  roundMs: 120000, // durée max d'une manche
+  roundEndMs: 3000, // pause entre deux manches
+  countdownMs: 3000, // compte à rebours au début de chaque manche
+  respawnMs: 2000, // (entraînement seul)
+  protectMs: 1500,
 };
 
 function buildHangar() {
@@ -95,6 +126,10 @@ function buildHangar() {
   sym(-12, 0, 10.5, -10.5, 1.5, 12, 'crate');
   sym(-1, 0, 8, 1, 1.2, 9, 'crate');
   sym(-1, 1.2, 8.2, 0.2, 2.4, 9, 'crate');
+
+  // Fûts le long des murs (décor, on ne peut pas les traverser)
+  sym(-23.6, 0, -17.6, -22.4, 0.95, -16.4, 'barrels');
+  sym(-14.6, 0, 16.8, -13.4, 0.95, 18, 'barrels');
 
   // Abris aux points d'apparition (couleur de l'équipe)
   sym(-22.5, 0, -7, -21.5, 2.4, -4.5, 'teamA');
