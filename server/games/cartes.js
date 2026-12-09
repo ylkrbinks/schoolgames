@@ -2,6 +2,8 @@
 // But : être le premier à poser toutes ses cartes.
 // On pose une carte de la même couleur ou du même symbole que la carte du dessus.
 // Spéciales : +2, Saute, Demi-tour, Caméléon (choisit la couleur), Caméléon +4.
+// Quand il te reste une carte, crie « CHROMO ! » avant qu'un autre clique sur « Contre ! »
+// (sinon tu pioches 2 cartes). Le bouton reste actif jusqu'à l'action du joueur suivant.
 
 const COLORS = ['r', 'b', 'v', 'j']; // rouge, bleu, vert, jaune
 const START_HAND = 7;
@@ -48,6 +50,8 @@ export class CartesGame {
     this.turnEndsAt = 0;
     this.log = '';
     this.flash = null;
+    this.call = null; // id du joueur qui doit crier « CHROMO ! »
+    this.lastBy = null; // qui a posé la carte du dessus (pour l'animation)
     this.finished = false;
   }
 
@@ -92,7 +96,22 @@ export class CartesGame {
   }
 
   onMessage(id, d) {
-    if (this.finished || id !== this.current()) return;
+    if (this.finished) return;
+
+    if (d.a === 'call' && this.call === id) {
+      this.call = null;
+      this.flash = `${this.room.nameOf(id)} crie CHROMO !`;
+      return this.sendState();
+    }
+    if (d.a === 'counter' && this.call && this.call !== id && this.order.includes(id)) {
+      const target = this.call;
+      this.call = null;
+      this.give(target, 2);
+      this.flash = `Contre ! ${this.room.nameOf(id)} a été plus rapide : ${this.room.nameOf(target)} pioche 2 cartes.`;
+      return this.sendState();
+    }
+
+    if (id !== this.current()) return;
     const hand = this.hands.get(id);
     const name = this.room.nameOf(id);
 
@@ -105,7 +124,9 @@ export class CartesGame {
       hand.splice(idx, 1);
       this.discard.push(isWild(card) ? { ...card, c: d.color } : card);
       this.color = isWild(card) ? d.color : card.c;
+      this.lastBy = id;
       this.flash = null;
+      this.call = null;
 
       let text = `${name} pose ${VALUE_NAME[card.v] || card.v}`;
       if (isWild(card)) text += ` et choisit le ${COLOR_NAME[d.color]}`;
@@ -131,12 +152,14 @@ export class CartesGame {
         this.next(1);
       }
       this.log = text + '.';
-      if (hand.length === 1) this.flash = `${name} n'a plus qu'une carte !`;
+      if (hand.length === 1) this.call = id;
       return this.endTurn();
     }
 
     if (d.a === 'draw') {
       if (this.drawn !== null) return;
+      this.call = null;
+      this.flash = null;
       const [card] = this.draw(1);
       if (!card) { this.log = `Plus de cartes à piocher, ${name} passe.`; this.next(1); return this.endTurn(); }
       hand.push(card);
@@ -175,6 +198,7 @@ export class CartesGame {
   timeout() {
     if (this.finished) return;
     const id = this.current();
+    this.call = null;
     if (this.drawn === null) this.give(id, 1);
     this.log = `${this.room.nameOf(id)} a mis trop de temps : il pioche et passe.`;
     this.next(1);
@@ -194,6 +218,9 @@ export class CartesGame {
       current: this.current(),
       dir: this.dir,
       top: this.top(),
+      under: this.discard.slice(-4, -1),
+      lastBy: this.lastBy,
+      call: this.call,
       color: this.color,
       deckCount: this.deck.length,
       turnLeft: Math.max(0, this.turnEndsAt - Date.now()),

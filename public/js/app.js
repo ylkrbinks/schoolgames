@@ -1,13 +1,14 @@
 // Interface principale : accueil, salon d'attente, lancement des jeux.
 import * as net from './net.js';
+import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
 import course from './games/course.js';
 
 const GAMES = {
-  cartes: { name: 'Chromo', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
-  bombe: { name: 'Bombe à mots', desc: 'Trouve un mot avec la syllabe avant que la bombe explose.', players: '1 à 8', min: 1, max: 8, module: bombe },
-  course: { name: 'Bolides', desc: 'Course de voitures vue de dessus, 3 tours.', players: '1 à 8', min: 1, max: 8, module: course },
+  cartes: { name: 'Chromo', ico: '🃏', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
+  bombe: { name: 'Bombe à mots', ico: '💣', desc: 'Trouve un mot avec la syllabe avant que la bombe explose.', players: '1 à 8', min: 1, max: 8, module: bombe },
+  course: { name: 'Bolides', ico: '🏎️', desc: 'Course de voitures vue de dessus, 3 tours.', players: '1 à 8', min: 1, max: 8, module: course },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -95,27 +96,29 @@ $('btn-quit-game').onclick = () => {
 function renderLobby() {
   const r = state.room;
   const isHost = r.hostId === state.me;
-  $('lobby-code').textContent = r.code;
+  $('lobby-code').replaceChildren(...[...r.code].map((d) => el('span', null, d)));
   $('player-count').textContent = `(${r.players.length}/8)`;
 
   const list = $('player-list');
   list.replaceChildren();
-  for (const p of r.players) {
+  r.players.forEach((p, i) => {
     const li = el('li', p.connected ? '' : 'away');
-    li.append(el('span', 'avatar', p.name.slice(0, 1).toUpperCase()));
+    const av = el('span', 'avatar', p.name.slice(0, 1).toUpperCase());
+    av.style.background = SEAT_COLORS[i % SEAT_COLORS.length];
+    li.append(av);
     li.append(el('span', 'pname', p.name));
     if (p.id === r.hostId) li.append(el('span', 'tag', 'hôte'));
     if (p.id === state.me) li.append(el('span', 'tag me', 'toi'));
     if (!p.connected) li.append(el('span', 'tag', 'déconnecté'));
     list.append(li);
-  }
+  });
 
   const gl = $('game-list');
   gl.replaceChildren();
   for (const [id, g] of Object.entries(GAMES)) {
     const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : ''));
     card.disabled = !isHost;
-    card.append(el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
+    card.append(el('span', 'ico', g.ico), el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
     card.onclick = () => net.send({ t: 'select', gameId: id });
     gl.append(card);
   }

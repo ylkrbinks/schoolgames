@@ -15,8 +15,11 @@
 
   <!-- Accueil -->
   <main id="home" class="screen">
-    <h1 class="logo">Jeux entre potes</h1>
-    <p class="tagline">Pas d'inscription. Un pseudo, un code, et on joue.</p>
+    <div class="brand">
+      <div class="brand-dots"><i></i><i></i><i></i><i></i></div>
+      <h1 class="logo">Jeux entre potes</h1>
+      <p class="tagline">Pas d'inscription. Un pseudo, un code, et on joue.</p>
+    </div>
 
     <div class="panel">
       <label for="pseudo">Ton pseudo</label>
@@ -34,19 +37,17 @@
     </div>
 
     <div class="games-preview">
-      <div class="game-chip"><b>Chromo</b><span>Cartes · 2 à 8</span></div>
-      <div class="game-chip"><b>Bombe à mots</b><span>Mots · 1 à 8</span></div>
-      <div class="game-chip"><b>Bolides</b><span>Course · 1 à 8</span></div>
+      <div class="game-chip"><span class="ico">🃏</span><b>Chromo</b><span>Cartes · 2 à 8</span></div>
+      <div class="game-chip"><span class="ico">💣</span><b>Bombe à mots</b><span>Mots · 1 à 8</span></div>
+      <div class="game-chip"><span class="ico">🏎️</span><b>Bolides</b><span>Course · 1 à 8</span></div>
     </div>
   </main>
 
   <!-- Salon d'attente -->
   <main id="lobby" class="screen hidden">
     <div class="lobby-head">
-      <div>
-        <div class="muted">Code de la partie</div>
-        <div id="lobby-code" class="big-code">-----</div>
-      </div>
+      <div class="muted">Code de la partie : donne-le à tes potes</div>
+      <div id="lobby-code" class="big-code"></div>
       <button id="btn-copy" class="btn small">Copier le lien</button>
     </div>
 
