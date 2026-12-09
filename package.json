@@ -1,0 +1,19 @@
+{
+  "name": "jeux-entre-potes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Petits jeux multijoueurs sans inscription : un pseudo, un code à 5 chiffres, et on joue.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "an-array-of-french-words": "^2.0.0",
+    "ws": "^8.18.0"
+  }
+}

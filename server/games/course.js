@@ -1,0 +1,104 @@
+// Bolides : course de voitures vue de dessus (1 à 8 joueurs), 3 tours.
+// Chaque navigateur calcule la physique de sa propre voiture et envoie sa position ;
+// le serveur la relaie aux autres 15 fois par seconde et gère départ / arrivée / classement.
+
+export const TRACK_COUNT = 3; // doit correspondre à la liste des circuits dans public/js/games/course.js
+const LAPS = 3;
+const TICK_MS = 1000 / 15;
+const COUNTDOWN_MS = 4000;
+const FINISH_WAIT_MS = 30000; // après le 1er arrivé, les autres ont 30 s pour finir
+const MAX_RACE_MS = 6 * 60000;
+
+const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null);
+
+export class CourseGame {
+  constructor(room, ids) {
+    this.room = room;
+    this.playerIds = [...ids];
+    this.track = Math.floor(Math.random() * TRACK_COUNT);
+    this.cars = new Map(); // id -> [x, y, angle, progression]
+    this.finished = []; // { id, time }
+    this.startAt = 0;
+    this.over = false;
+  }
+
+  start() {
+    this.startAt = Date.now() + COUNTDOWN_MS;
+    for (const id of this.playerIds) this.sendInit(id);
+    this.tick = setInterval(() => this.broadcastCars(), TICK_MS);
+    this.maxTimer = setTimeout(() => this.end(), COUNTDOWN_MS + MAX_RACE_MS);
+  }
+
+  sendInit(id) {
+    this.room.gsend(id, {
+      type: 'init',
+      track: this.track,
+      laps: LAPS,
+      grid: this.playerIds,
+      names: Object.fromEntries(this.playerIds.map((p) => [p, this.room.nameOf(p)])),
+      startIn: this.startAt - Date.now(),
+      me: this.cars.get(id) || null,
+      finished: this.finished.map((f) => ({ id: f.id, time: f.time })),
+    });
+  }
+
+  broadcastCars() {
+    if (this.cars.size === 0) return;
+    const c = [];
+    for (const [id, s] of this.cars) c.push([id, ...s]);
+    this.room.gbroadcast({ type: 'cars', c });
+  }
+
+  onMessage(id, d) {
+    if (this.over) return;
+    if (d.a === 'pos') {
+      const x = num(d.x, -1e5, 1e5), y = num(d.y, -1e5, 1e5), a = num(d.ang, -1e3, 1e3), p = num(d.p, 0, LAPS + 1);
+      if (x === null || y === null || a === null || p === null) return;
+      this.cars.set(id, [Math.round(x), Math.round(y), Math.round(a * 100) / 100, Math.round(p * 1000) / 1000]);
+      return;
+    }
+    if (d.a === 'finish') {
+      if (this.finished.some((f) => f.id === id)) return;
+      const time = Date.now() - this.startAt;
+      if (time < 15000) return; // impossible de finir aussi vite
+      this.finished.push({ id, time });
+      const place = this.finished.length;
+      this.room.gbroadcast({ type: 'finish', id, name: this.room.nameOf(id), place, time });
+      if (place === 1) this.finishTimer = setTimeout(() => this.end(), FINISH_WAIT_MS);
+      this.checkAllDone();
+    }
+  }
+
+  checkAllDone() {
+    const racing = this.playerIds.filter((id) => this.room.players.has(id) && !this.finished.some((f) => f.id === id));
+    if (racing.length === 0) setTimeout(() => this.end(), 2500);
+  }
+
+  end() {
+    if (this.over) return;
+    this.over = true;
+    const fmt = (ms) => (ms / 1000).toFixed(2).replace('.', ',') + ' s';
+    const rest = this.playerIds
+      .filter((id) => this.room.players.has(id) && !this.finished.some((f) => f.id === id))
+      .sort((a, b) => (this.cars.get(b)?.[3] ?? 0) - (this.cars.get(a)?.[3] ?? 0));
+    const results = [
+      ...this.finished.map((f) => ({ name: this.room.nameOf(f.id), info: fmt(f.time) })),
+      ...rest.map((id) => ({ name: this.room.nameOf(id), info: 'pas fini' })),
+    ];
+    this.room.endGame(results);
+  }
+
+  onRejoin(id) { this.sendInit(id); }
+
+  onLeave(id) {
+    this.cars.delete(id);
+    if (!this.over && this.finished.length > 0) this.checkAllDone();
+  }
+
+  destroy() {
+    this.over = true;
+    clearInterval(this.tick);
+    clearTimeout(this.maxTimer);
+    clearTimeout(this.finishTimer);
+  }
+}

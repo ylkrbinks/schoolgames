@@ -1,0 +1,73 @@
+# Jeux entre potes
+
+Des petits jeux à plusieurs dans le navigateur, **sans inscription** : on choisit un pseudo, on crée une partie, on partage le **code à 5 chiffres**, et c'est parti. Aucun son, pour pouvoir jouer partout.
+
+## Les jeux
+
+| Jeu | Joueurs | Principe |
+|---|---|---|
+| **Chromo** | 2 à 8 | Jeu de cartes de couleurs : pose une carte de la même couleur ou du même symbole. Cartes spéciales : +2, Saute, Demi-tour, Caméléon (choisir la couleur), Caméléon +4. Le premier qui n'a plus de cartes gagne. 30 s par tour. |
+| **Bombe à mots** | 1 à 8 | Tape un mot qui contient la syllabe avant que la bombe explose (mèche cachée). 2 vies, un mot de 12 lettres ou plus redonne une vie. Les accents ne comptent pas. |
+| **Bolides** | 1 à 8 | Course vue de dessus, 3 tours, 3 circuits. Flèches ou ZQSD, Espace pour déraper. Boutons tactiles sur téléphone. |
+
+## Lancer sur ton ordinateur
+
+Il faut [Node.js](https://nodejs.org) version 20 ou plus.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Puis ouvre http://localhost:3000. Pour tester seul à plusieurs joueurs, ouvre plusieurs onglets : chaque onglet compte comme un joueur différent.
+
+## Mettre en ligne gratuitement (Render)
+
+1. Mets ce dossier sur un dépôt GitHub.
+2. Crée un compte sur https://render.com (connexion avec GitHub, pas de carte bancaire).
+3. **New → Web Service**, choisis le dépôt.
+4. Réglages :
+   - **Runtime** : Node
+   - **Build Command** : `npm install`
+   - **Start Command** : `npm start`
+   - **Instance Type** : Free
+5. Clique sur **Deploy**. Au bout de quelques minutes, le site est en ligne à une adresse du type `https://ton-site.onrender.com`.
+
+À savoir sur l'offre gratuite : le serveur **s'endort après 15 minutes sans joueur**. Le premier qui ouvre le site attend alors environ une minute (un message « Le serveur se réveille… » s'affiche). Ensuite, tout est rapide.
+
+Chaque fois que tu pousses du code sur GitHub, Render remet le site à jour tout seul.
+
+## Comment c'est organisé
+
+```
+server/
+  index.js        serveur web + WebSocket (/ws)
+  rooms.js        parties, codes à 5 chiffres, hôte, reconnexion
+  words.js        dictionnaire français (Bombe à mots)
+  games/          règles de chaque jeu (côté serveur)
+public/
+  index.html      accueil, salon, écran de jeu
+  css/style.css   tout le style
+  js/app.js       navigation et salon
+  js/net.js       connexion au serveur (reconnexion automatique)
+  js/games/       affichage de chaque jeu
+  config.js       adresse du serveur si le site est hébergé ailleurs
+```
+
+- Le serveur fait foi pour les cartes et la bombe, donc impossible de tricher en modifiant la page.
+- Pour la course, chaque navigateur calcule sa voiture et envoie sa position 15 fois par seconde.
+- Si quelqu'un recharge la page ou perd le wifi, il a 20 secondes pour revenir à sa place.
+
+### Ajouter un jeu
+
+1. Crée `server/games/monjeu.js` : une classe avec `start()`, `onMessage(id, data)`, `onLeave(id)`, `onRejoin(id)`, `destroy()`. Elle appelle `room.endGame(resultats)` à la fin.
+2. Déclare-le dans `server/games/index.js`.
+3. Crée `public/js/games/monjeu.js` avec `mount(element, api)`, qui renvoie `{ onMessage, unmount }`.
+4. Déclare-le dans `GAMES` en haut de `public/js/app.js`.
+
+## Crédits
+
+Dictionnaire : [an-array-of-french-words](https://github.com/words/an-array-of-french-words) (licence MIT).
