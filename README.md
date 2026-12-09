@@ -9,6 +9,7 @@ Des petits jeux à plusieurs dans le navigateur, **sans inscription** : on chois
 | **Chromo** | 2 à 8 | Jeu de cartes de couleurs : pose une carte de la même couleur ou du même symbole. Cartes spéciales : +2, Saute, Demi-tour, Caméléon (choisir la couleur), Caméléon +4. Le premier qui n'a plus de cartes gagne. 30 s par tour. |
 | **Bombe à mots** | 1 à 8 | Tape un mot qui contient la syllabe avant que la bombe explose (mèche cachée). 2 vies, un mot de 12 lettres ou plus redonne une vie. Les accents ne comptent pas. |
 | **Bolides** | 1 à 8 | Course vue de dessus, 3 tours, 3 circuits. Flèches ou ZQSD, Espace pour déraper. Boutons tactiles sur téléphone. |
+| **Arène** | 1 à 2 | FPS en duel sur la carte Hangar, premier à 10 éliminations (5 min max). ZQSD/WASD, souris, clic gauche tirer, clic droit viser, Espace sauter (maintenu = sauts enchaînés), Maj ou C s'accroupir (en courant = glissade), R recharger, Tab scores. Ordinateur uniquement. |
 
 ## Lancer sur ton ordinateur
 
@@ -53,12 +54,14 @@ public/
   css/style.css   tout le style
   js/app.js       navigation et salon
   js/net.js       connexion au serveur (reconnexion automatique)
-  js/games/       affichage de chaque jeu
+  js/games/       affichage de chaque jeu (fps/ : carte, personnages, règles communes)
+  vendor/         three.min.js (3D de l'Arène, chargée seulement pour ce jeu)
   config.js       adresse du serveur si le site est hébergé ailleurs
 ```
 
 - Le serveur fait foi pour les cartes et la bombe, donc impossible de tricher en modifiant la page.
 - Pour la course, chaque navigateur calcule sa voiture et envoie sa position 15 fois par seconde.
+- Pour l'Arène, chaque navigateur calcule ses déplacements (le serveur refuse les vitesses impossibles) ; les tirs sont vérifiés par le serveur, en tenant compte du ping.
 - Si quelqu'un recharge la page ou perd le wifi, il a 20 secondes pour revenir à sa place.
 
 ### Ajouter un jeu
