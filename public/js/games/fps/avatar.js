@@ -29,7 +29,7 @@ function nameSprite(name, color) {
   g.fillText(label, 128, 32);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, transparent: true }));
   s.scale.set(1.2, 0.3, 1);
   s.renderOrder = 10;
   return s;
