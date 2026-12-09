@@ -164,6 +164,8 @@ export function buildRifle(detail = true) {
     muzzle: new THREE.Vector3(0, 0, -0.8),
     grip: new THREE.Vector3(0, -0.1, -0.05), // main droite
     fore: new THREE.Vector3(-0.005, -0.02, -0.38), // main gauche
+    hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023, trigger: [0, -0.066, -0.095] },
+    hand2: { c: [0, 0.004, -0.38], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.03, hz: 0.03, wrap: 1.55, thumb: 'along' },
     dot,
   };
 }
@@ -239,6 +241,8 @@ export function buildSniper(detail = true) {
     muzzle: new THREE.Vector3(0, 0.012, -0.94),
     grip: new THREE.Vector3(0, -0.1, -0.03),
     fore: new THREE.Vector3(-0.005, -0.04, -0.36),
+    hand: { c: [0, -0.09, -0.035], axis: [0, 0.08, -0.04], back: [1, 0, 0], hx: 0.025, hz: 0.02, trigger: [0, -0.058, -0.086] },
+    hand2: { c: [0, -0.026, -0.36], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.025, hz: 0.022, wrap: 1.6, thumb: 'along' },
     bolt,
   };
 }
@@ -278,6 +282,8 @@ export function buildSmg(detail = true) {
     muzzle: new THREE.Vector3(0, 0.003, -0.36),
     grip: new THREE.Vector3(0, -0.09, -0.095),
     fore: new THREE.Vector3(0, -0.07, -0.207),
+    hand: { c: [0, -0.08, -0.095], axis: [0, 1, 0], back: [1, 0, 0], hx: 0.018, hz: 0.033 },
+    hand2: { c: [0, -0.066, -0.207], axis: [0, 0.07, -0.008], back: [-1, 0, 0], hx: 0.015, hz: 0.017, elbow: [-0.17, -0.2, 0.3] },
   };
 }
 
@@ -311,6 +317,8 @@ export function buildPistol(detail = true) {
     muzzle: new THREE.Vector3(0, 0.02, -0.22),
     grip: new THREE.Vector3(0, -0.08, 0.0),
     fore: new THREE.Vector3(-0.03, -0.09, 0.005), // main gauche contre la droite
+    hand: { c: [0, -0.07, -0.004], axis: [0, 0.109, -0.024], back: [1, 0, 0], hx: 0.0185, hz: 0.024, trigger: [0, -0.04, -0.062] },
+    hand2: { c: [-0.014, -0.084, -0.006], axis: [0, 0.109, -0.024], back: [-1, 0, 0], hx: 0.033, hz: 0.036, wrap: 1.9, elbow: [-0.16, -0.2, 0.3] },
     slide,
   };
 }
@@ -364,6 +372,7 @@ export function buildKarambit() {
     muzzle: new THREE.Vector3(0, -0.03, -0.1),
     grip: new THREE.Vector3(0, -0.008, 0.05),
     fore: null,
+    hand: { c: [0, -0.006, 0.072], axis: [0, 0, 1], forearm: [0.29, -0.53, 0.79], hx: 0.0095, hz: 0.013, thumb: 'wrap' },
     // Inspection : deux tours autour de l'anneau ; en le sortant : un tour.
     trick(t, kind) {
       const turns = kind === 'draw' ? 1 : 2;
@@ -418,6 +427,7 @@ export function buildPapillon() {
     muzzle: new THREE.Vector3(0, 0, -0.11),
     grip: new THREE.Vector3(0, -0.004, 0.06),
     fore: null,
+    hand: { c: [0, -0.004, 0.054], axis: [0, 0, -1], forearm: [0.29, -0.53, 0.79], hx: 0.009, hz: 0.012, thumb: 'wrap' },
     // Inspection : fermé puis rouvert deux fois ; en le sortant : on l'ouvre (de fermé à ouvert).
     trick(t, kind) {
       if (kind === 'draw') set(Math.PI + Math.PI * ease(t));
@@ -450,6 +460,7 @@ export function buildPliant() {
     muzzle: new THREE.Vector3(0, 0, -0.1),
     grip: new THREE.Vector3(0, -0.005, 0.05),
     fore: null,
+    hand: { c: [0, -0.002, 0.052], axis: [0, 0, -1], forearm: [0.29, -0.53, 0.79], hx: 0.0078, hz: 0.012, thumb: 'wrap' },
     // Inspection : on referme la lame puis on la rouvre d'un coup sec ; en le sortant : ouverture.
     trick(t, kind) {
       if (kind === 'draw') { set(-Math.PI * (1 - ease(clamp01(t * 1.6)))); return; }
@@ -476,7 +487,7 @@ export const VIEWMODEL = {
 };
 
 // ---------- bras (vue à la première personne) ----------
-// Un bras = gant (main) + avant-bras (manche), de la main vers le coude.
+// Segment arrondi (capsule) d'un point a à un point b.
 function limb(mat, r, a, b) {
   const len = a.distanceTo(b);
   const geo = new THREE.CapsuleGeometry(r, len, 6, 14);
@@ -486,24 +497,108 @@ function limb(mat, r, a, b) {
   return m;
 }
 
+// Main (gant) construite dans un repère local : la poignée suit +y (côté index en haut),
+// le dos de la main est du côté +x, le poignet part vers +z, les doigts s'enroulent par -z (devant) jusqu'à -x.
+function fist(M, o) {
+  const g = new THREE.Group();
+  const rf = 0.0088; // rayon d'un doigt
+  const gap = 0.0186; // écart entre deux doigts
+  const ax = o.hx + rf * 0.92, az = o.hz + rf * 0.92;
+  const P = (t, y, k = 1) => new THREE.Vector3(ax * k * Math.cos(t), y, -az * k * Math.sin(t));
+  const ys = [1.5, 0.5, -0.5, -1.5].map((k) => k * gap);
+  const reach = o.wrap ?? 2.7; // angle atteint par le bout des doigts
+  const lens = [0.96, 1, 0.96, 0.8];
+  ys.forEach((y, i) => {
+    let pts;
+    if (i === 0 && o.trigger) {
+      // Index posé sur la détente : il longe la carcasse puis se replie dessus.
+      const t = o.trigger;
+      const k = P(0.15, y);
+      pts = [k, new THREE.Vector3(ax * 0.98, (y + t.y) / 2, (k.z + t.z) / 2 + 0.006), new THREE.Vector3(t.x + rf * 1.05, t.y, t.z + 0.006), new THREE.Vector3(t.x - 0.002, t.y - 0.003, t.z - 0.008)];
+    } else {
+      const t0 = 0.12, t1 = t0 + (reach - t0) * lens[i];
+      // phalanges : 0,45 / 0,3 / 0,25 de la longueur, rayon un peu plus grand pour la première (articulations marquées)
+      pts = [P(t0, y, 1.05), P(t0 + (t1 - t0) * 0.42, y, 1.02), P(t0 + (t1 - t0) * 0.74, y), P(t1, y + (i === 3 ? 0.002 : 0), 0.97)];
+    }
+    for (let j = 0; j < 3; j++) g.add(limb(M.glove, rf * (j === 2 ? 0.9 : 1), pts[j], pts[j + 1]));
+  });
+  // Paume / dos de la main, du rang des jointures jusqu'au poignet
+  const top = ys[0] + rf * 0.6, bot = ys[3] - rf * 0.7;
+  const z0 = -az * 0.3, z1 = o.hz + 0.065;
+  g.add(rbox(0.026, top - bot, z1 - z0, M.glove, o.hx + 0.011, (top + bot) / 2, (z0 + z1) / 2, 0.012));
+  // Protection des jointures (caoutchouc)
+  g.add(rbox(0.009, top - bot - 0.008, 0.024, M.rubber, ax + rf * 0.55, (top + bot) / 2, -az * 0.05 + 0.004, 0.0045));
+  // Talon de la main derrière la poignée
+  g.add(rbox(o.hx * 2 + 0.008, (ys[1] - bot) + 0.006, 0.026, M.glove, o.hx * 0.35, (ys[1] + bot) / 2 - 0.002, o.hz + 0.012, 0.012));
+  // Pouce : base (éminence) derrière, puis le long du côté -x vers l'avant
+  const tb = new THREE.Vector3(-o.hx * 0.3, ys[0] - 0.006, o.hz + 0.018);
+  g.add(limb(M.glove, 0.0135, new THREE.Vector3(o.hx * 0.6, ys[2], o.hz + 0.032), tb));
+  const tm = new THREE.Vector3(-o.hx - 0.009, ys[0] + 0.002, o.hz * 0.15);
+  let tt;
+  if (o.thumb === 'wrap') tt = new THREE.Vector3(-ax * 0.55, ys[1] + 0.004, -az - 0.006); // replié sur les doigts
+  else if (o.thumb === 'along') { tm.set(-ax * 0.85, ys[0] + 0.008, az * 0.62); tt = new THREE.Vector3(-ax * 0.8, ys[0] + 0.046, az * 0.52); } // le long du garde-main
+  else tt = new THREE.Vector3(-o.hx - 0.008, ys[0] + 0.004, -az * 0.8); // sur le côté de la poignée
+  g.add(limb(M.glove, 0.0098, tb, tm), limb(M.glove, 0.0092, tm, tt));
+  return { group: g, wrist: new THREE.Vector3(o.hx * 0.45 + 0.008, (ys[1] + ys[2]) / 2, o.hz + 0.072) };
+}
+
+// Pose une main sur l'arme. spec : c (centre de la prise), axis (vers l'index), back (dos de la main)
+// ou forearm (direction du coude), hx/hz (demi-épaisseurs de la poignée), trigger (point de la détente).
+function placeHand(M, spec, mirror) {
+  const v = (a) => new THREE.Vector3(...a);
+  const Y = v(spec.axis).normalize();
+  let X, Z;
+  if (spec.back) {
+    X = v(spec.back).multiplyScalar(mirror ? -1 : 1);
+    X.addScaledVector(Y, -X.dot(Y)).normalize();
+    Z = X.clone().cross(Y);
+  } else {
+    Z = v(spec.forearm);
+    Z.addScaledVector(Y, -Z.dot(Y)).normalize();
+    X = Y.clone().cross(Z);
+  }
+  const basis = new THREE.Matrix4().makeBasis(X, Y, Z);
+  const c = v(spec.c);
+  const toLocal = (p) => {
+    const d = p.clone().sub(c);
+    return new THREE.Vector3(d.dot(X) * (mirror ? -1 : 1), d.dot(Y), d.dot(Z));
+  };
+  const f = fist(M, { ...spec, trigger: spec.trigger ? toLocal(v(spec.trigger)) : null });
+  const g = new THREE.Group();
+  if (mirror) f.group.scale.x = -1;
+  g.add(f.group);
+  g.quaternion.setFromRotationMatrix(basis);
+  g.position.copy(c);
+  const w = f.wrist.clone();
+  if (mirror) w.x = -w.x;
+  return { group: g, wrist: w.applyMatrix4(basis).add(c) };
+}
+
 export function buildArms(gun, teamColor) {
   const M = mats();
   const g = new THREE.Group();
-  // Main droite sur la poignée, coude en bas à droite
-  const rh = gun.grip.clone();
-  const rElbow = rh.clone().add(new THREE.Vector3(0.11, -0.2, 0.3));
-  g.add(rbox(0.05, 0.075, 0.06, M.glove, rh.x + 0.004, rh.y + 0.005, rh.z, 0.02));
-  g.add(limb(M.sleeve, 0.036, rh.clone().add(new THREE.Vector3(0.012, -0.04, 0.05)), rElbow));
-  // Pouce et index
-  g.add(limb(M.glove, 0.011, rh.clone().add(new THREE.Vector3(-0.02, 0.035, -0.0)), rh.clone().add(new THREE.Vector3(-0.024, 0.05, -0.05))));
-  if (!gun.fore) return { group: g, dispose() {} };
-  // Main gauche sous le garde-main, coude en bas à gauche
-  const lh = gun.fore.clone();
-  const lElbow = lh.clone().add(new THREE.Vector3(-0.2, -0.16, 0.3));
-  g.add(rbox(0.06, 0.045, 0.09, M.glove, lh.x - 0.006, lh.y - 0.025, lh.z, 0.02));
-  g.add(limb(M.glove, 0.012, lh.clone().add(new THREE.Vector3(0.03, -0.01, 0.02)), lh.clone().add(new THREE.Vector3(0.034, 0.02, -0.03))));
-  g.add(limb(M.sleeve, 0.037, lh.clone().add(new THREE.Vector3(-0.03, -0.04, 0.04)), lElbow));
-  return { group: g, dispose() {} };
+  const band = new THREE.MeshStandardMaterial({ color: teamColor ?? 0x3060c0, roughness: 0.8 });
+  const arm = (spec, mirror, elbowOff) => {
+    const h = placeHand(M, spec, mirror);
+    g.add(h.group);
+    const elbow = new THREE.Vector3(...spec.c).add(new THREE.Vector3(...elbowOff));
+    const dir = elbow.clone().sub(h.wrist).normalize();
+    // Poignet du gant (un peu plus large), puis la manche avec un brassard aux couleurs de l'équipe
+    g.add(limb(M.glove, 0.024, h.wrist.clone().addScaledVector(dir, -0.008), h.wrist.clone().addScaledVector(dir, 0.03)));
+    const s0 = h.wrist.clone().addScaledVector(dir, 0.045);
+    g.add(limb(M.sleeve, 0.033, s0, elbow));
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.0345, 0.0345, 0.02, 20), M.sleeve);
+    cuff.position.copy(s0).addScaledVector(dir, -0.012);
+    cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const strip = new THREE.Mesh(new THREE.CylinderGeometry(0.0338, 0.0338, 0.014, 20), band);
+    strip.position.copy(s0).addScaledVector(dir, 0.05);
+    strip.quaternion.copy(cuff.quaternion);
+    g.add(cuff, strip);
+  };
+  if (gun.hand) arm(gun.hand, false, gun.hand.elbow ?? [0.11, -0.2, 0.3]);
+  if (gun.hand2) arm(gun.hand2, true, gun.hand2.elbow ?? [-0.2, -0.16, 0.3]);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return { group: g, dispose() { band.dispose(); } };
 }
 
 // Aperçus des armes (images vues de côté) pour le menu des classes.
