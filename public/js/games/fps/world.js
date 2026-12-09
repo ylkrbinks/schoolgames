@@ -78,11 +78,11 @@ function makeTextures() {
   {
     const S = 1024;
     const [c, g] = canvas(S);
-    g.fillStyle = '#6d7079';
+    g.fillStyle = '#8e8c87';
     g.fillRect(0, 0, S, S);
-    blotches(g, S, 70, 'rgba(30,30,36,0.09)', 30, 140);
+    blotches(g, S, 50, 'rgba(30,30,36,0.06)', 30, 140);
     blotches(g, S, 40, 'rgba(255,255,255,0.05)', 30, 120);
-    blotches(g, S, 6, 'rgba(10,10,14,0.22)', 20, 60); // taches d'huile
+    blotches(g, S, 3, 'rgba(10,10,14,0.12)', 20, 60); // taches d'huile
     noise(g, S, 14000, 0.06);
     noise(g, S, 9000, 0.08, false);
     const [hc, hg] = canvas(S);
@@ -102,12 +102,12 @@ function makeTextures() {
   {
     const S = 512;
     const [c, g] = canvas(S);
-    g.fillStyle = '#a19f9a';
+    g.fillStyle = '#d2c9b6';
     g.fillRect(0, 0, S, S);
-    blotches(g, S, 40, 'rgba(60,58,55,0.10)', 10, 60);
+    blotches(g, S, 30, 'rgba(90,80,65,0.07)', 10, 60);
     noise(g, S, 6000, 0.09);
     noise(g, S, 5000, 0.1, false);
-    streaks(g, S, 14, 'rgba(70,65,60,0.13)');
+    streaks(g, S, 8, 'rgba(90,80,65,0.07)');
     const [hc, hg] = canvas(S);
     hg.fillStyle = '#909090';
     hg.fillRect(0, 0, S, S);
@@ -150,9 +150,9 @@ function makeTextures() {
     }
     return [toTex(c, meters), normalFrom(hc, 1.6, meters)];
   };
-  [T.wall, T.wallN] = corrugated('#5b6372', 3, 16);
-  [T.teamA, T.teamAN] = corrugated('#a8343e', 2.5, 12, 0.18);
-  [T.teamB, T.teamBN] = corrugated('#2d5bb8', 2.5, 12, 0.18);
+  [T.wall, T.wallN] = corrugated('#d9d5cc', 3, 16, 0.05);
+  [T.teamA, T.teamAN] = corrugated('#d8484f', 2.5, 12, 0.08);
+  [T.teamB, T.teamBN] = corrugated('#3a78db', 2.5, 12, 0.08);
 
   // Tôle à larmes (dessus des plateformes et des marches)
   {
@@ -182,10 +182,10 @@ function makeTextures() {
   {
     const S = 512;
     const [c, g] = canvas(S);
-    g.fillStyle = '#3e6b78';
+    g.fillStyle = '#3c9aa8';
     g.fillRect(0, 0, S, S);
-    blotches(g, S, 30, 'rgba(0,0,0,0.12)', 15, 70);
-    streaks(g, S, 10, 'rgba(30,20,10,0.15)');
+    blotches(g, S, 18, 'rgba(0,0,0,0.06)', 15, 70);
+    streaks(g, S, 5, 'rgba(30,20,10,0.07)');
     noise(g, S, 4000, 0.06);
     const [hc, hg] = canvas(S);
     hg.fillStyle = '#808080';
@@ -302,7 +302,7 @@ export function buildWorld(map, quality, renderer) {
     teamA: std({ map: T.teamA, normalMap: T.teamAN, normalScale: nScale(1), roughness: 0.5, metalness: 0.3 }),
     teamB: std({ map: T.teamB, normalMap: T.teamBN, normalScale: nScale(1), roughness: 0.5, metalness: 0.3 }),
     frame: std({ color: 0x2a2d33, roughness: 0.6, metalness: 0.5 }),
-    beam: std({ color: 0x4a505c, roughness: 0.55, metalness: 0.6 }),
+    beam: std({ color: 0x5c6573, roughness: 0.5, metalness: 0.55 }),
     yellow: std({ color: 0xf0b400, roughness: 0.6 }),
     black: std({ color: 0x18191c, roughness: 0.7 }),
     lamp: new THREE.MeshBasicMaterial({ color: 0xfff6e0 }),

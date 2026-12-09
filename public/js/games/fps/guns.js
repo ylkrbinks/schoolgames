@@ -378,3 +378,62 @@ export function buildArms(gun, teamColor) {
   g.add(limb(M.sleeve, 0.037, lh.clone().add(new THREE.Vector3(-0.03, -0.04, 0.04)), lElbow));
   return { group: g, dispose() {} };
 }
+
+// Aperçus des armes (images vues de côté) pour le menu des classes.
+// Rendu une seule fois dans un petit moteur à part, puis gardé en mémoire.
+let PREVIEWS = null;
+export function weaponPreviews(RoomEnvironment, w = 360, h = 150) {
+  if (PREVIEWS) return PREVIEWS;
+  PREVIEWS = [];
+  let r = null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setPixelRatio(1);
+    r.setSize(w, h, false);
+    r.setClearColor(0x000000, 0);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene();
+    const pm = new THREE.PMREMGenerator(r);
+    const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    scene.environmentIntensity = 0.8;
+    scene.add(new THREE.HemisphereLight(0xeef3ff, 0x40382c, 1.4));
+    const key = new THREE.DirectionalLight(0xfff3e0, 2.6);
+    key.position.set(2, 3, 1);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0xbcd0ff, 1.2);
+    rim.position.set(-2, 1, -2);
+    scene.add(rim);
+    const cam = new THREE.PerspectiveCamera(22, w / h, 0.01, 50);
+    const box = new THREE.Box3(), size = new THREE.Vector3(), center = new THREE.Vector3();
+    BUILDERS.forEach((build, i) => {
+      const m = build(true);
+      const g = new THREE.Group();
+      g.add(m.group);
+      scene.add(g);
+      g.updateMatrixWorld(true);
+      box.setFromObject(g).getSize(size);
+      box.getCenter(center);
+      g.position.sub(center);
+      // Vue de 3/4 depuis la droite : le canon pointe vers la droite de l'image.
+      const span = Math.max(size.z, size.y * (w / h)) * 1.12;
+      const dist = span / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / (w / h);
+      cam.position.set(dist * 0.97, dist * 0.12, -dist * 0.2);
+      cam.lookAt(0, 0, 0);
+      r.render(scene, cam);
+      PREVIEWS[i] = canvas.toDataURL('image/png');
+      scene.remove(g);
+      g.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    });
+    pm.dispose();
+    env.dispose();
+  } catch (e) {
+    console.warn('aperçu des armes impossible', e);
+  } finally {
+    if (r) { r.dispose(); r.forceContextLoss(); }
+  }
+  return PREVIEWS;
+}

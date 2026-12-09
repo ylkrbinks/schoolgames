@@ -725,3 +725,93 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 .f-menu .set { grid-template-columns: 170px 1fr 48px; }
 .f-menu .set .val { text-align: right; color: var(--muted); }
 .f-menu .btn.small { margin-top: 12px; padding: 6px 12px; font-size: 0.85rem; }
+
+/* --- Arène v4 : nouveau style (HUD tactique, menu large, aperçus des armes) --- */
+@font-face { font-family: 'Rajdhani'; src: url('../fonts/rajdhani-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'Rajdhani'; src: url('../fonts/rajdhani-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+.game-fps { --amber: #ffc23d; --ta: #ff4d5e; --tb: #4c8bff; --hud: 'Rajdhani', var(--display); }
+.f-hud { font-family: var(--hud); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55); }
+
+/* scores en haut */
+.f-top { top: 10px; gap: 0; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
+.f-score { border: 0 !important; border-radius: 0; min-width: 200px; padding: 6px 18px; gap: 12px; }
+.f-score.a { background: linear-gradient(90deg, rgba(255, 77, 94, 0.25), rgba(255, 77, 94, 0.92)); clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%); }
+.f-score.b { background: linear-gradient(270deg, rgba(76, 139, 255, 0.25), rgba(76, 139, 255, 0.92)); clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 100%, 0 100%); }
+.f-score.empty { background: rgba(10, 12, 20, 0.55); color: rgba(255, 255, 255, 0.6); }
+.f-score .n { font-weight: 700; font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.5px; }
+.f-score b { font-size: 2.1rem; line-height: 1; }
+.f-score .pips { gap: 4px; }
+.f-score .pips i { width: 10px; height: 5px; border-radius: 0; transform: skewX(-25deg); background: rgba(0, 0, 0, 0.3); }
+.f-score.a .pips i.on, .f-score.b .pips i.on { background: #fff; box-shadow: 0 0 6px rgba(255, 255, 255, 0.6); }
+.f-clock { border-radius: 0; background: rgba(8, 10, 18, 0.9); padding: 4px 22px; min-width: 96px; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 10px 100%); }
+.f-clock small { color: var(--amber); font-size: 0.72rem; letter-spacing: 2px; }
+.f-clock b { font-size: 1.55rem; letter-spacing: 1px; }
+
+/* vie (bas gauche) et munitions (bas droite) */
+.f-health, .f-ammo { bottom: 24px; border-radius: 0; padding: 8px 40px 8px 18px; }
+.f-health { left: 0; min-width: 280px; background: linear-gradient(90deg, rgba(8, 10, 18, 0.8), rgba(8, 10, 18, 0)); border-left: 4px solid #2fd27a; }
+.f-health.low { border-left-color: var(--ta); }
+.f-health .ico { width: 26px; height: 26px; border-radius: 3px; transform: skewX(-12deg); font-size: 1.3rem; }
+.f-health b { font-size: 2.7rem; line-height: 1; min-width: 70px; }
+.f-health .bar { height: 10px; border-radius: 0; transform: skewX(-25deg); background: rgba(255, 255, 255, 0.12); }
+.f-ammo { right: 0; padding: 8px 18px 8px 40px; max-width: 280px; background: linear-gradient(270deg, rgba(8, 10, 18, 0.8), rgba(8, 10, 18, 0)); border-right: 4px solid var(--amber); }
+.f-ammo .wname { color: var(--amber); font-size: 0.85rem; letter-spacing: 2px; }
+.f-ammo b { font-size: 3rem; line-height: 1; }
+.f-ammo span { color: rgba(255, 255, 255, 0.55); font-size: 1.3rem; font-weight: 600; }
+.f-ammo.low b { color: var(--amber); }
+.f-ammo .hint { color: var(--amber); font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase; }
+.f-ammo .slots { font-size: 0.82rem; letter-spacing: 1px; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); }
+.f-ammo .slots span.on { color: #fff; }
+.f-ammo .slots span.on::before { content: '■ '; color: var(--amber); font-size: 0.6rem; vertical-align: 2px; }
+
+/* fil des éliminations, messages, tableau */
+.f-feed { top: 14px; right: 14px; }
+.f-feed .row { border-radius: 3px; background: rgba(8, 10, 18, 0.7); font-weight: 700; font-size: 0.98rem; border-right: 3px solid var(--amber); }
+.f-center b { font-family: var(--hud); text-transform: uppercase; letter-spacing: 2px; }
+.f-center span { font-family: var(--hud); border-radius: 3px; background: rgba(8, 10, 18, 0.7); font-size: 1.1rem; letter-spacing: 1px; text-transform: uppercase; }
+.f-board { border-radius: 8px; background: rgba(8, 10, 18, 0.92); border-top: 3px solid var(--amber); }
+.f-board .row { border-radius: 3px; font-size: 1.05rem; }
+.f-board h3 { text-transform: uppercase; letter-spacing: 2px; }
+.f-fps { border-radius: 3px; }
+
+/* menu */
+.f-menu { background: radial-gradient(ellipse at center, rgba(6, 8, 16, 0.45), rgba(6, 8, 16, 0.88)); backdrop-filter: blur(6px); }
+.f-menu .box { width: min(900px, 95%); border-radius: 10px; padding: 20px 28px 22px; background: linear-gradient(180deg, rgba(20, 23, 36, 0.97), rgba(11, 13, 22, 0.97)); border: 1px solid rgba(255, 255, 255, 0.07); border-top: 3px solid var(--amber); }
+.f-menu h2 { font-family: var(--hud); font-weight: 700; font-size: 2rem; text-transform: uppercase; letter-spacing: 2px; }
+.f-menu .tabs { background: none; padding: 0; gap: 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0; margin-bottom: 16px; }
+.f-menu .tab { flex: 0 0 auto; font-family: var(--hud); font-weight: 700; font-size: 1.05rem; text-transform: uppercase; letter-spacing: 1.5px; padding: 8px 16px 10px; border-radius: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.f-menu .tab.on { background: none; color: #fff; border-bottom-color: var(--amber); }
+.f-menu .btn.primary { background: var(--amber); color: #1b1404; border-radius: 6px; box-shadow: 0 4px 0 #b9851a; font-family: var(--hud); font-weight: 700; text-transform: uppercase; letter-spacing: 2px; font-size: 1.25rem; }
+.f-menu .btn.primary:hover { filter: brightness(1.06); }
+.f-menu .btn.big { max-width: 360px; margin: 18px auto 0; display: block; width: 100%; }
+.f-menu .set select, .f-menu .btn.small { border-radius: 6px; }
+.f-menu input[type=range] { accent-color: var(--amber); }
+.f-menu kbd { border-radius: 4px; font-family: var(--hud); font-size: 0.85rem; }
+
+/* cartes de classe avec le modèle de l'arme */
+.f-menu .classes { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.f-menu .cls { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.06); background: rgba(255, 255, 255, 0.035); transition: transform 0.12s, border-color 0.12s; }
+.f-menu .cls:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.06); }
+.f-menu .cls.on { border-color: var(--amber); background: rgba(255, 194, 61, 0.08); box-shadow: 0 0 0 1px var(--amber), 0 8px 24px rgba(255, 194, 61, 0.15); }
+.f-menu .cls .pic { aspect-ratio: 360 / 150; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 60%, rgba(150, 170, 210, 0.25), rgba(255, 255, 255, 0) 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.15)); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.f-menu .cls .pic img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45)); }
+.f-menu .cls .info { padding: 10px 14px 12px; display: grid; gap: 4px; }
+.f-menu .cls b { font-family: var(--hud); font-size: 1.3rem; text-transform: uppercase; letter-spacing: 1px; }
+.f-menu .cls.on b { color: var(--amber); }
+.f-menu .cls .info > span { color: var(--muted); font-size: 0.85rem; min-height: 2.4em; }
+.f-menu .cls .stats { display: grid; gap: 4px; margin: 4px 0 2px; }
+.f-menu .cls .stat { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; }
+.f-menu .cls .stat span { font-family: var(--hud); font-weight: 700; font-size: 0.78rem; letter-spacing: 1px; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); }
+.f-menu .cls .stat i { height: 6px; background: rgba(255, 255, 255, 0.1); position: relative; transform: skewX(-25deg); }
+.f-menu .cls .stat i::after { content: ''; position: absolute; inset: 0; width: calc(var(--v) * 100%); background: linear-gradient(90deg, #d9dde8, #fff); }
+.f-menu .cls.on .stat i::after { background: linear-gradient(90deg, #f0a91c, var(--amber)); }
+.f-menu .cls .extra { display: flex; gap: 6px; margin-top: 6px; }
+.f-menu .cls .extra span { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px; border-radius: 5px; background: rgba(0, 0, 0, 0.25); }
+.f-menu .cls .extra img { width: 100%; height: 34px; object-fit: contain; }
+.f-menu .cls .extra em { font-style: normal; font-family: var(--hud); font-weight: 700; font-size: 0.72rem; letter-spacing: 0.5px; text-transform: uppercase; color: rgba(255, 255, 255, 0.55); }
+@media (max-width: 760px) {
+  .f-menu .classes { grid-template-columns: 1fr; }
+  .f-menu .cls { flex-direction: row; }
+  .f-menu .cls .pic { width: 40%; aspect-ratio: auto; }
+}
+.f-ammo .slots { flex-direction: row; justify-content: flex-end; gap: 12px; margin-top: 4px; font-size: 0.78rem; }

@@ -1,13 +1,13 @@
 // Arène : FPS en duel, en manches (le premier à 10 manches gagne).
 // ZQSD/WASD : se déplacer · souris : viser · clic gauche : tirer · clic droit : viser / lunette
-// Espace : sauter (maintenu = sauts enchaînés) · Maj ou C : s'accroupir (en courant = glissade)
+// Espace : sauter · Maj ou C : s'accroupir (en courant = glissade)
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
 import { MAPS, PLAYER, WEAPONS, CLASSES, RULES, SWITCH_MS, loadout, rayMap, rayPlayer } from './fps/shared.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, TEAM_COLORS } from './fps/avatar.js';
-import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
+import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
 
 // Physique du joueur (mètres, secondes)
 const MOVE = {
@@ -15,9 +15,7 @@ const MOVE = {
   crouchSpeed: 3.6, // accroupi
   adsSpeed: 5.6, // en visant
   accel: 12,
-  airAccel: 16,
-  airSteer: 1.8,
-  airSpeed: 1.2, // contrôle en l'air (permet de « straffer » en sautant)
+  airSteer: 1.8, // contrôle en l'air (jamais plus vite qu'au décollage : pas de bunny hop)
   friction: 7,
   stopSpeed: 2.2,
   jump: 7.6,
@@ -116,7 +114,7 @@ export default {
     // ---------- 3D ----------
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.12;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = settings.quality === 'haute';
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -152,7 +150,7 @@ export default {
       grounded: false, alive: true, hp: PLAYER.maxHp, seq: 0,
       reloadEnd: 0, nextShot: 0, bloom: 0, protectUntil: 0,
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
-      crouch: false, crouchK: 0, slideT: 0, slideReady: true, ads: false, adsK: 0,
+      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpReady: true, airCap: 0, ads: false, adsK: 0,
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
     };
     const remotes = new Map(); // id -> { avatar, snaps, ... }
@@ -312,19 +310,21 @@ export default {
       if (me.grounded && me.crouch && me.slideReady && sp > MOVE.slideMin) {
         me.slideReady = false;
         me.slideT = MOVE.slideTime;
-        const k = (sp + MOVE.slideBoost) / sp;
+        const k = Math.min(sp + MOVE.slideBoost, MOVE.speed * W().speed + MOVE.slideBoost) / sp;
         me.vel[0] *= k; me.vel[2] *= k;
       }
       me.slideT = Math.max(0, me.slideT - dt);
 
       const wSpeed = W().speed;
       const wasGrounded = me.grounded;
-      if (me.grounded && canMove && keys.jump) {
-        // Saut (sans friction au moment où l'on retombe : sauts enchaînés = on garde sa vitesse)
+      if (!keys.jump) me.jumpReady = true;
+      if (me.grounded && canMove && keys.jump && me.jumpReady) {
+        // Saut : il faut relâcher Espace entre deux sauts (pas de sauts enchaînés)
+        me.jumpReady = false;
         me.vel[1] = MOVE.jump;
         me.grounded = false;
         me.slideT = 0;
-        if (wl > 0) accelerate(wx, wz, MOVE.airSpeed, MOVE.airAccel, dt);
+        me.airCap = Math.max(MOVE.speed * wSpeed, sp);
       } else if (me.grounded) {
         if (sp > 0) {
           const fr = me.slideT > 0 ? MOVE.slideFriction : MOVE.friction;
@@ -335,11 +335,12 @@ export default {
         const max = me.slideT > 0 ? 0 : (me.crouch ? MOVE.crouchSpeed : me.ads ? MOVE.adsSpeed : MOVE.speed) * wSpeed;
         if (wl > 0 && max > 0) accelerate(wx, wz, max, MOVE.accel, dt);
       } else if (wl > 0) {
-        accelerate(wx, wz, MOVE.speed * wSpeed, MOVE.airSteer, dt); // avancer en l'air jusqu'à la vitesse de course
-        accelerate(wx, wz, MOVE.airSpeed, MOVE.airAccel, dt); // + gain en straffant (sauts enchaînés)
+        accelerate(wx, wz, MOVE.speed * wSpeed, MOVE.airSteer, dt); // avancer / tourner un peu en l'air
       }
+      // En l'air, on ne gagne jamais de vitesse (pas de bunny hop ni de « strafe jump »).
+      const cap = me.grounded ? MOVE.maxHoriz : Math.min(MOVE.maxHoriz, me.airCap || MOVE.speed * wSpeed);
       const hs = Math.hypot(me.vel[0], me.vel[2]);
-      if (hs > MOVE.maxHoriz) { me.vel[0] *= MOVE.maxHoriz / hs; me.vel[2] *= MOVE.maxHoriz / hs; }
+      if (hs > cap) { me.vel[0] *= cap / hs; me.vel[2] *= cap / hs; }
       me.vel[1] -= MOVE.gravity * dt;
 
       moveAxis(0, me.vel[0] * dt, wasGrounded);
@@ -356,6 +357,11 @@ export default {
           me.vel[1] = 0;
           me.grounded = true;
         }
+      }
+      // À l'atterrissage, on retombe à la vitesse de course (impossible d'enchaîner les sauts pour accélérer).
+      if (me.grounded && !wasGrounded) {
+        const run = MOVE.speed * wSpeed, h2 = Math.hypot(me.vel[0], me.vel[2]);
+        if (h2 > run) { me.vel[0] *= run / h2; me.vel[2] *= run / h2; }
       }
       if (me.pos[1] < -20) { me.pos = [0, 3, 0]; me.vel = [0, 0, 0]; } // sécurité
     }
@@ -590,11 +596,44 @@ export default {
       } else if (menuTab === 'classe') {
         body.append(el('p', 'goal', 'Choisis ta classe. Elle s’applique à la prochaine manche (tout de suite pendant le compte à rebours).'));
         const list = el('div', 'classes');
+        const pics = weaponPreviews(RoomEnvironment);
+        const img = (wi, cls) => {
+          const im = el('img', cls);
+          if (pics[wi]) im.src = pics[wi];
+          im.alt = WEAPONS[wi].name;
+          im.draggable = false;
+          return im;
+        };
         CLASSES.forEach((c, i) => {
+          const pw = WEAPONS[c.primary];
           const card = el('button', 'cls' + (i === me.nextCls ? ' on' : ''));
-          card.append(el('b', null, `${i + 1}. ${c.name}`), el('span', null, c.desc));
-          const ws = el('small', null, loadout(i).map((wi) => WEAPONS[wi].name).join(' · '));
-          card.append(ws);
+          const pic = el('div', 'pic');
+          pic.append(img(c.primary, 'main'));
+          const info = el('div', 'info');
+          info.append(el('b', null, `${i + 1}. ${c.name}`), el('span', null, c.desc));
+          // Caractéristiques de l'arme principale (0 à 1)
+          const stats = el('div', 'stats');
+          for (const [label, v] of [
+            ['Dégâts', pw.damage / 85],
+            ['Cadence', Math.min(1, 75 / pw.fireDelay)],
+            ['Portée', pw.range / 300],
+            ['Mobilité', (pw.speed - 0.9) / 0.18],
+          ]) {
+            const st = el('div', 'stat');
+            const bar = el('i');
+            bar.style.setProperty('--v', String(Math.max(0.08, Math.min(1, v))));
+            st.append(el('span', null, label), bar);
+            stats.append(st);
+          }
+          info.append(stats);
+          const extra = el('div', 'extra');
+          for (const wi of loadout(i).slice(1)) {
+            const x = el('span');
+            x.append(img(wi, 'mini'), el('em', null, WEAPONS[wi].name));
+            extra.append(x);
+          }
+          info.append(extra);
+          card.append(pic, info);
           card.onclick = () => chooseClass(i);
           list.append(card);
         });
@@ -638,7 +677,7 @@ export default {
         const ctl = el('div', 'controls');
         for (const [k, v] of [
           ['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser'], ['Clic gauche', 'Tirer'], ['Clic droit', 'Viser / lunette'],
-          ['Espace', 'Sauter (maintenu : enchaîner)'], ['Maj / C', "S'accroupir · glisser"], ['1 2 3 / molette', 'Changer d’arme'],
+          ['Espace', 'Sauter'], ['Maj / C', "S'accroupir · glisser"], ['1 2 3 / molette', 'Changer d’arme'],
           ['R', 'Recharger'], ['B', 'Choisir sa classe'], ['Tab', 'Scores'], ['Échap', 'Menu'],
         ]) {
           const r = el('div');
