@@ -261,6 +261,14 @@ export default {
       view = getView(wi);
       gunScene.add(view.holder);
     }
+    // Prépare les armes en arrière-plan (les mains sont calculées une seule fois) pour éviter un à-coup au premier changement.
+    let warmAlive = true;
+    const warmViews = (i = 0) => {
+      if (!warmAlive || i >= WEAPONS.length) return;
+      getView(i);
+      setTimeout(() => warmViews(i + 1), 80);
+    };
+    setTimeout(() => warmViews(), 1200);
     function resetViews() {
       for (const v of views.values()) {
         gunScene.remove(v.holder);
@@ -1430,6 +1438,7 @@ export default {
       onMessage: onMsg,
       unmount() {
         cancelAnimationFrame(raf);
+        warmAlive = false;
         clearInterval(sendTimer);
         clearTimeout(hitTimer);
         clearTimeout(dmgTimer);

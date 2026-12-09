@@ -3,6 +3,7 @@
 // Les profils sont dessinés en (u, v) : u = vers l'avant (bouche du canon), v = vers le haut, axe du canon en v = 0.
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry } from '../../../vendor/three-addons.js';
+import { handMesh } from './hand.js';
 
 let MATS = null;
 function mats() {
@@ -19,7 +20,7 @@ function mats() {
     glass: new THREE.MeshPhysicalMaterial({ color: 0xffd9a0, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 0.4 }),
     lensDark: new THREE.MeshPhysicalMaterial({ color: 0x0c1a2a, metalness: 0.2, roughness: 0.05, clearcoat: 1, envMapIntensity: 2 }),
     glove: std(0x2b2b2d, 0, 0.88),
-    sleeve: std(0x3a4150, 0, 0.95),
+    sleeve: std(0x3a4150, 0, 0.95, { side: THREE.DoubleSide }),
     skin: std(0xc89b7b, 0, 0.75),
     // couteaux
     edge: std(0xd5dae2, 1, 0.16), // acier poli (fil de la lame)
@@ -497,49 +498,29 @@ function limb(mat, r, a, b) {
   return m;
 }
 
-// Main (gant) construite dans un repère local : la poignée suit +y (côté index en haut),
-// le dos de la main est du côté +x, le poignet part vers +z, les doigts s'enroulent par -z (devant) jusqu'à -x.
+// Main gantée (mitaines) : une seule surface lisse générée dans hand.js, dans le repère local de la poignée.
+let HAND_MAT = null;
+function handColors() {
+  const lin = (hex) => new THREE.Color(hex).toArray();
+  return { glove: lin(0x3b3d42), skin: lin(0xc8987a), strap: lin(0x1d1e21) };
+}
 function fist(M, o) {
+  const r = Math.round;
+  const spec = {
+    hx: o.hx, hz: o.hz, wrap: o.wrap, thumb: o.thumb,
+    trigger: o.trigger ? [o.trigger.x, o.trigger.y, o.trigger.z].map((x) => r(x * 1e4) / 1e4) : null,
+  };
+  const m = handMesh(spec, handColors());
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(m.color, 3));
+  geo.setIndex(m.index);
+  HAND_MAT ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
+  const mesh = new THREE.Mesh(geo, HAND_MAT);
   const g = new THREE.Group();
-  const rf = 0.0088; // rayon d'un doigt
-  const gap = 0.0186; // écart entre deux doigts
-  const ax = o.hx + rf * 0.92, az = o.hz + rf * 0.92;
-  const P = (t, y, k = 1) => new THREE.Vector3(ax * k * Math.cos(t), y, -az * k * Math.sin(t));
-  const ys = [1.5, 0.5, -0.5, -1.5].map((k) => k * gap);
-  const reach = o.wrap ?? 2.7; // angle atteint par le bout des doigts
-  const lens = [0.96, 1, 0.96, 0.8];
-  ys.forEach((y, i) => {
-    let pts;
-    if (i === 0 && o.trigger) {
-      // Index posé sur la détente : il longe la carcasse puis se replie dessus.
-      const t = o.trigger;
-      const k = P(0.15, y);
-      pts = [k, new THREE.Vector3(ax * 0.98, (y + t.y) / 2, (k.z + t.z) / 2 + 0.006), new THREE.Vector3(t.x + rf * 1.05, t.y, t.z + 0.006), new THREE.Vector3(t.x - 0.002, t.y - 0.003, t.z - 0.008)];
-    } else {
-      const t0 = 0.12, t1 = t0 + (reach - t0) * lens[i];
-      // phalanges : 0,45 / 0,3 / 0,25 de la longueur, rayon un peu plus grand pour la première (articulations marquées)
-      pts = [P(t0, y, 1.05), P(t0 + (t1 - t0) * 0.42, y, 1.02), P(t0 + (t1 - t0) * 0.74, y), P(t1, y + (i === 3 ? 0.002 : 0), 0.97)];
-    }
-    for (let j = 0; j < 3; j++) g.add(limb(M.glove, rf * (j === 2 ? 0.9 : 1), pts[j], pts[j + 1]));
-  });
-  // Paume / dos de la main, du rang des jointures jusqu'au poignet
-  const top = ys[0] + rf * 0.6, bot = ys[3] - rf * 0.7;
-  const z0 = -az * 0.3, z1 = o.hz + 0.065;
-  g.add(rbox(0.026, top - bot, z1 - z0, M.glove, o.hx + 0.011, (top + bot) / 2, (z0 + z1) / 2, 0.012));
-  // Protection des jointures (caoutchouc)
-  g.add(rbox(0.009, top - bot - 0.008, 0.024, M.rubber, ax + rf * 0.55, (top + bot) / 2, -az * 0.05 + 0.004, 0.0045));
-  // Talon de la main derrière la poignée
-  g.add(rbox(o.hx * 2 + 0.008, (ys[1] - bot) + 0.006, 0.026, M.glove, o.hx * 0.35, (ys[1] + bot) / 2 - 0.002, o.hz + 0.012, 0.012));
-  // Pouce : base (éminence) derrière, puis le long du côté -x vers l'avant
-  const tb = new THREE.Vector3(-o.hx * 0.3, ys[0] - 0.006, o.hz + 0.018);
-  g.add(limb(M.glove, 0.0135, new THREE.Vector3(o.hx * 0.6, ys[2], o.hz + 0.032), tb));
-  const tm = new THREE.Vector3(-o.hx - 0.009, ys[0] + 0.002, o.hz * 0.15);
-  let tt;
-  if (o.thumb === 'wrap') tt = new THREE.Vector3(-ax * 0.55, ys[1] + 0.004, -az - 0.006); // replié sur les doigts
-  else if (o.thumb === 'along') { tm.set(-ax * 0.85, ys[0] + 0.008, az * 0.62); tt = new THREE.Vector3(-ax * 0.8, ys[0] + 0.046, az * 0.52); } // le long du garde-main
-  else tt = new THREE.Vector3(-o.hx - 0.008, ys[0] + 0.004, -az * 0.8); // sur le côté de la poignée
-  g.add(limb(M.glove, 0.0098, tb, tm), limb(M.glove, 0.0092, tm, tt));
-  return { group: g, wrist: new THREE.Vector3(o.hx * 0.45 + 0.008, (ys[1] + ys[2]) / 2, o.hz + 0.072) };
+  g.add(mesh);
+  return { group: g, wrist: new THREE.Vector3(...m.wrist), geo };
 }
 
 // Pose une main sur l'arme. spec : c (centre de la prise), axis (vers l'index), back (dos de la main)
@@ -583,17 +564,20 @@ export function buildArms(gun, teamColor) {
     g.add(h.group);
     const elbow = new THREE.Vector3(...spec.c).add(new THREE.Vector3(...elbowOff));
     const dir = elbow.clone().sub(h.wrist).normalize();
-    // Poignet du gant (un peu plus large), puis la manche avec un brassard aux couleurs de l'équipe
-    g.add(limb(M.glove, 0.024, h.wrist.clone().addScaledVector(dir, -0.008), h.wrist.clone().addScaledVector(dir, 0.03)));
-    const s0 = h.wrist.clone().addScaledVector(dir, 0.045);
-    g.add(limb(M.sleeve, 0.033, s0, elbow));
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.0345, 0.0345, 0.02, 20), M.sleeve);
-    cuff.position.copy(s0).addScaledVector(dir, -0.012);
-    cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    const strip = new THREE.Mesh(new THREE.CylinderGeometry(0.0338, 0.0338, 0.014, 20), band);
-    strip.position.copy(s0).addScaledVector(dir, 0.05);
-    strip.quaternion.copy(cuff.quaternion);
-    g.add(cuff, strip);
+    // Manche (un peu plus large vers le coude), revers au poignet et brassard aux couleurs de l'équipe
+    const s0 = h.wrist.clone().addScaledVector(dir, -0.012);
+    const L = s0.distanceTo(elbow) + 0.05;
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.03, L, 28, 1, true), M.sleeve);
+    sleeve.position.copy(s0).addScaledVector(dir, L / 2);
+    sleeve.quaternion.copy(q);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.0302, 0.0032, 8, 28), M.sleeve);
+    cuff.position.copy(s0).addScaledVector(dir, 0.004);
+    cuff.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+    const strip = new THREE.Mesh(new THREE.CylinderGeometry(0.0345, 0.0335, 0.016, 28, 1, true), band);
+    strip.position.copy(s0).addScaledVector(dir, 0.065);
+    strip.quaternion.copy(q);
+    g.add(sleeve, cuff, strip);
   };
   if (gun.hand) arm(gun.hand, false, gun.hand.elbow ?? [0.11, -0.2, 0.3]);
   if (gun.hand2) arm(gun.hand2, true, gun.hand2.elbow ?? [-0.2, -0.16, 0.3]);
