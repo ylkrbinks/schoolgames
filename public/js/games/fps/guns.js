@@ -163,6 +163,7 @@ export function buildRifle(detail = true) {
     group: g,
     sight: new THREE.Vector3(0, sightV, -sightU), // centre de visée
     muzzle: new THREE.Vector3(0, 0, -0.8),
+    eject: new THREE.Vector3(0.026, 0.012, -0.13), // fenêtre d'éjection
     grip: new THREE.Vector3(0, -0.1, -0.05), // main droite
     fore: new THREE.Vector3(-0.005, -0.02, -0.38), // main gauche
     hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023, trigger: [0, -0.066, -0.095] },
@@ -240,6 +241,7 @@ export function buildSniper(detail = true) {
     group: g,
     sight: new THREE.Vector3(0, sv, 0.04),
     muzzle: new THREE.Vector3(0, 0.012, -0.94),
+    eject: new THREE.Vector3(0.025, 0.02, -0.06),
     grip: new THREE.Vector3(0, -0.1, -0.03),
     fore: new THREE.Vector3(-0.005, -0.04, -0.36),
     hand: { c: [0, -0.09, -0.035], axis: [0, 0.08, -0.04], back: [1, 0, 0], hx: 0.025, hz: 0.02, trigger: [0, -0.058, -0.086] },
@@ -281,6 +283,7 @@ export function buildSmg(detail = true) {
     group: g,
     sight: new THREE.Vector3(0, 0.054, 0.015),
     muzzle: new THREE.Vector3(0, 0.003, -0.36),
+    eject: new THREE.Vector3(0.028, 0.012, -0.1),
     grip: new THREE.Vector3(0, -0.09, -0.095),
     fore: new THREE.Vector3(0, -0.07, -0.207),
     hand: { c: [0, -0.08, -0.095], axis: [0, 1, 0], back: [1, 0, 0], hx: 0.018, hz: 0.033 },
@@ -316,6 +319,7 @@ export function buildPistol(detail = true) {
     group: g,
     sight: new THREE.Vector3(0, 0.054, 0.0),
     muzzle: new THREE.Vector3(0, 0.02, -0.22),
+    eject: new THREE.Vector3(0.02, 0.03, -0.07),
     grip: new THREE.Vector3(0, -0.08, 0.0),
     fore: new THREE.Vector3(-0.03, -0.09, 0.005), // main gauche contre la droite
     hand: { c: [0, -0.07, -0.004], axis: [0, 0.109, -0.024], back: [1, 0, 0], hx: 0.0185, hz: 0.024, trigger: [0, -0.04, -0.062] },

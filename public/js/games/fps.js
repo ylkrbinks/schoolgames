@@ -50,6 +50,9 @@ const DEFAULTS = {
 };
 const TEAM_NAMES = ['Rouges', 'Bleus'];
 const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
+const easeOut = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+// Dépasse un peu la cible avant de s'y poser (effet « ressort »).
+const easeOutBack = (k) => { k = Math.min(1, Math.max(0, k)); const c = 1.9; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 
 // Dessine le viseur au centre d'un canvas de 160 px. gap = écart au centre (px).
@@ -188,7 +191,7 @@ export default {
 
     let world = null;
     let map = null;
-    const fx = { tracers: [], sparks: [], decals: [] };
+    const fx = { tracers: [], sparks: [], decals: [], shells: [] };
     const glowTex = glowTexture();
     const bloodTex = glowTexture('rgba(255,90,90,1)', 'rgba(160,0,0,0)');
     let flashLight = null;
@@ -251,7 +254,8 @@ export default {
         ...model, holder, arms, flash, cfg,
         hip: new THREE.Vector3(...cfg.hip),
         ads: new THREE.Vector3(-model.sight.x * s, -model.sight.y * s, -model.sight.z * s - cfg.adsDist),
-        kick: 0, swayX: 0, swayY: 0, bob: 0, flashT: 0,
+        kick: 0, bob: 0, flashT: 0,
+        sp: [0, 0, 0], spv: [0, 0, 0], sr: [0, 0, 0], srv: [0, 0, 0], // ressorts position / rotation
       };
       views.set(wi, v);
       return v;
@@ -409,6 +413,7 @@ export default {
         // Saut : il faut relâcher Espace entre deux sauts (pas de sauts enchaînés)
         me.jumpReady = false;
         me.vel[1] = MOVE.jump;
+        me.jumpKick = 1;
         me.grounded = false;
         me.slideT = 0;
         me.airCap = Math.max(MOVE.speed * wSpeed, sp);
@@ -433,6 +438,7 @@ export default {
       moveAxis(0, me.vel[0] * dt, wasGrounded);
       moveAxis(2, me.vel[2] * dt, wasGrounded);
       const jumping = me.vel[1] > 0;
+      const vyBefore = me.vel[1];
       me.grounded = false;
       moveAxis(1, me.vel[1] * dt, false);
       // Descente des marches sans « sauter »
@@ -447,6 +453,9 @@ export default {
       }
       // À l'atterrissage, on retombe à la vitesse de course (impossible d'enchaîner les sauts pour accélérer).
       if (me.grounded && !wasGrounded) {
+        // Atterrissage : petit tassement de la caméra et de l'arme, proportionnel à la chute.
+        const fall = Math.max(0, -vyBefore);
+        if (fall > 2) { me.eyeOffset -= Math.min(0.14, fall * 0.011); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 12)); }
         const run = MOVE.speed * wSpeed, h2 = Math.hypot(me.vel[0], me.vel[2]);
         if (h2 > run) { me.vel[0] *= run / h2; me.vel[2] *= run / h2; }
       }
@@ -508,6 +517,7 @@ export default {
       const end = new THREE.Vector3(o[0] + dir[0] * endT, o[1] + dir[1] * endT, o[2] + dir[2] * endT);
       if (w.melee) {
         me.swingT = 1;
+        me.swingDir = -(me.swingDir || -1); // un coup de droite à gauche, le suivant en revers
         if (flesh) addSparks(end, null, true);
         else if (wall.t <= w.range) addSparks(end, wall.n, false);
         return;
@@ -519,10 +529,17 @@ export default {
 
       view.kick = 1;
       view.flashT = 0.05;
+      // Recul « à ressort » : l'arme part en arrière et se cabre, puis revient toute seule.
+      const rk = w.id === 'sniper' ? 2.2 : w.id === 'pistol' ? 1.5 : 1;
+      view.spv[2] += 0.9 * rk * (1 - 0.5 * me.adsK);
+      view.spv[1] += 0.12 * rk;
+      view.srv[0] += 4.5 * rk * (1 - 0.6 * me.adsK);
+      view.srv[2] += (Math.random() - 0.5) * 3 * rk;
+      if (w.id !== 'sniper') ejectShell(); // le sniper éjecte au réarmement
       me.recoil += w.recoil * (0.8 + Math.random() * 0.4) * (1 - 0.4 * me.adsK);
       me.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
       me.bloom = Math.min(w.spread.bloomMax, me.bloom + w.spread.bloom);
-      if (w.id === 'sniper') me.boltUntil = now + 650; // réarmement : la lunette se baisse un instant
+      if (w.id === 'sniper') { me.boltUntil = now + 650; setTimeout(() => { if (view && W().id === 'sniper') ejectShell(); }, 330); } // réarmement : la lunette se baisse un instant
       if (flashLight) { flashLight.intensity = 6; flashLight.position.copy(camera.position); }
       if (me.ammo[me.weapon] === 0) startReload(now);
     }
@@ -570,7 +587,49 @@ export default {
       fx.decals.push(m);
       if (fx.decals.length > 80) world.scene.remove(fx.decals.shift());
     }
+    // Douilles : éjectées à droite de l'arme, elles tombent, rebondissent et restent un peu au sol.
+    const shellGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.018, 8);
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xe0b040, metalness: 0.85, roughness: 0.3, emissive: 0x3a2800 });
+    function ejectShell() {
+      if (!view || !view.eject || !world) return;
+      view.holder.updateMatrixWorld(true);
+      const p = view.eject.clone();
+      view.group.localToWorld(p);
+      p.applyMatrix4(camera.matrixWorld);
+      const q = camera.quaternion;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q), back = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const v = new THREE.Vector3(me.vel[0], Math.max(0, me.vel[1]), me.vel[2])
+        .addScaledVector(right, 2.2 + Math.random() * 1.2).addScaledVector(up, 1.8 + Math.random()).addScaledVector(back, 0.4 + Math.random() * 0.6);
+      const m = new THREE.Mesh(shellGeo, shellMat);
+      m.position.copy(p);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, Math.PI / 2);
+      const down = rayMap(map, [p.x, p.y, p.z], [0, -1, 0], 6);
+      const floor = down.t <= 6 ? p.y - down.t : me.pos[1];
+      world.scene.add(m);
+      fx.shells.push({ m, v, floor: floor + 0.0045, spin: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30), life: 3 });
+      if (fx.shells.length > 40) world.scene.remove(fx.shells.shift().m);
+    }
+    function updateShells(dt) {
+      for (let i = fx.shells.length - 1; i >= 0; i--) {
+        const s = fx.shells[i];
+        s.life -= dt;
+        if (!s.rest) {
+          s.v.y -= 15 * dt;
+          s.m.position.addScaledVector(s.v, dt);
+          s.m.rotation.x += s.spin.x * dt; s.m.rotation.y += s.spin.y * dt; s.m.rotation.z += s.spin.z * dt;
+          if (s.m.position.y < s.floor) {
+            s.m.position.y = s.floor;
+            if (Math.abs(s.v.y) < 1) { s.rest = true; s.m.rotation.x = 0; s.m.rotation.z = Math.PI / 2; }
+            else { s.v.y *= -0.35; s.v.x *= 0.55; s.v.z *= 0.55; s.spin.multiplyScalar(0.5); }
+          }
+        }
+        if (s.life < 0.4) s.m.scale.setScalar(Math.max(0.01, s.life / 0.4));
+        if (s.life <= 0) { world.scene.remove(s.m); fx.shells.splice(i, 1); }
+      }
+    }
     function clearFx() {
+      for (const s of fx.shells) world.scene.remove(s.m);
+      fx.shells.length = 0;
       for (const list of [fx.tracers, fx.sparks]) { for (const p of list) { world.scene.remove(p.m); p.m.material.dispose(); } list.length = 0; }
       for (const m of fx.decals) world.scene.remove(m);
       fx.decals.length = 0;
@@ -586,6 +645,7 @@ export default {
         }
       }
       if (flashLight) flashLight.intensity = Math.max(0, flashLight.intensity - dt * 120);
+      updateShells(dt);
     }
 
     // ---------- interface ----------
@@ -1147,17 +1207,56 @@ export default {
       const w = W();
       const v = view;
       const speed = Math.hypot(me.vel[0], me.vel[2]);
-      const bobOn = settings.bob ? 1 : 0.25;
-      const moving = me.grounded ? Math.min(1, speed / MOVE.speed) * bobOn : 0;
-      v.bob += dt * (6 + speed);
-      v.swayX += (-mouseDX * 0.0003 - v.swayX) * Math.min(1, dt * 10);
-      v.swayY += (mouseDY * 0.0003 - v.swayY) * Math.min(1, dt * 10);
+      const bobOn = settings.bob ? 1 : 0.3;
+      const moving = me.grounded && me.slideT <= 0 ? Math.min(1, speed / MOVE.speed) * bobOn : 0;
+      v.bob += dt * (2.2 + speed * 1.05);
       v.kick = Math.max(0, v.kick - dt * (w.id === 'sniper' ? 5 : 12));
       me.swingT = Math.max(0, me.swingT - dt * 3.2);
-      let reloadK = 0;
-      if (me.reloadEnd) reloadK = Math.sin(clamp01(1 - (me.reloadEnd - now) / w.reloadMs) * Math.PI);
-      const drawK = clamp01((me.switchEnd - now) / SWITCH_MS); // 1 = arme encore baissée
       const a = me.adsK, free = 1 - 0.85 * a;
+
+      // --- Ressorts : l'arme « traîne » derrière les mouvements puis revient en place, avec un léger rebond.
+      const sx = Math.sin(me.yaw), cx = Math.cos(me.yaw);
+      const vRight = me.vel[0] * cx - me.vel[2] * sx; // vitesse vers la droite (repère du joueur)
+      const vFwd = -me.vel[0] * sx - me.vel[2] * cx;
+      const turn = dt > 0 ? (mouseDX * BASE_SENS * settings.sens) / dt : 0; // rad/s
+      const look = dt > 0 ? (mouseDY * BASE_SENS * settings.sens) / dt : 0;
+      const lim = (x, m) => Math.max(-m, Math.min(m, x));
+      const tp = [
+        (lim(-turn * 0.006, 0.035) - vRight * 0.0025) * free,
+        (lim(look * 0.004, 0.025) + (me.grounded ? 0 : lim(-me.vel[1] * 0.0035, 0.03))) * free,
+        (vFwd > 0 ? vFwd * 0.0022 : 0) * free,
+      ];
+      const tr = [
+        lim(look * 0.02, 0.09) * free,
+        lim(-turn * 0.03, 0.14) * free,
+        (lim(turn * 0.02, 0.1) - vRight * 0.012) * free,
+      ];
+      if (me.landKick) { v.spv[1] -= 0.55 * me.landKick; v.srv[0] -= 2.5 * me.landKick; me.landKick = 0; }
+      if (me.jumpKick) { v.spv[1] -= 0.25; v.srv[0] += 1.2; me.jumpKick = 0; }
+      const K = 210, C = 2 * 0.58 * Math.sqrt(K); // raideur, amortissement (un peu sous-amorti = vivant)
+      for (let i = 0; i < 3; i++) {
+        v.spv[i] += (K * (tp[i] - v.sp[i]) - C * v.spv[i]) * dt;
+        v.sp[i] += v.spv[i] * dt;
+        v.srv[i] += (K * (tr[i] - v.sr[i]) - C * v.srv[i]) * dt;
+        v.sr[i] += v.srv[i] * dt;
+      }
+
+      // --- Changement d'arme : elle remonte du bas en tournant et se pose avec un petit rebond.
+      const drawK = clamp01((me.switchEnd - now) / SWITCH_MS); // 1 = arme encore baissée
+      const dk = 1 - easeOutBack(1 - drawK);
+      // --- Rechargement : l'arme plonge hors de l'écran en pivotant, puis remonte.
+      let rk = 0;
+      if (me.reloadEnd) {
+        const t = clamp01(1 - (me.reloadEnd - now) / w.reloadMs);
+        rk = t < 0.7 ? ease(t / 0.24) : 1 - easeOutBack((t - 0.7) / 0.3);
+      }
+      // --- Coup de couteau : arc rapide puis retour plus lent, une fois à droite, une fois en revers.
+      const sp = 1 - me.swingT;
+      const swing = me.swingT > 0 ? (sp < 0.38 ? easeOut(sp / 0.38) : 1 - ease((sp - 0.38) / 0.62)) : 0;
+      const sd = me.swingDir || 1;
+      // entaille en travers de l'écran (sd > 0) ou estoc vers l'avant (sd < 0)
+      const S = sd > 0 ? [-0.11, 0.025, -0.02, 0.1, 0.75, -0.55] : [-0.05, 0.04, -0.09, 0.35, 0.3, 0.35];
+
       // Inspection : on amène l'arme au centre et on la tourne ; le couteau fait son tour.
       let ins = 0, it = 0;
       if (me.inspectT) {
@@ -1177,21 +1276,24 @@ export default {
         if (w.knife) p.add(new THREE.Vector3(-0.045 * ins, 0.045 * ins, -0.01 * ins));
         else p.add(new THREE.Vector3(-0.05 * ins, 0.03 * ins, 0.04 * ins));
       }
-      p.x += (Math.sin(v.bob) * 0.012 * moving + v.swayX) * free;
-      p.y += (Math.abs(Math.cos(v.bob)) * 0.01 * moving - v.swayY + (me.grounded ? 0 : 0.012)) * free - reloadK * 0.08 - drawK * 0.25;
-      p.z += v.kick * (w.id === 'sniper' ? 0.08 : 0.045) * (1 - 0.5 * a);
+      // Balancement de marche en « 8 » + respiration au repos
+      const breath = Math.sin(now * 0.0016) * 0.0025 * (1 - moving) * free;
+      p.x += (Math.sin(v.bob) * 0.013 * moving) * free + v.sp[0] + dk * 0.05 + rk * 0.03 + swing * S[0];
+      p.y += (-Math.abs(Math.sin(v.bob)) * 0.011 * moving + breath) * free + v.sp[1] - dk * 0.3 - rk * 0.3 + swing * S[1];
+      p.z += v.sp[2] + rk * 0.04 + swing * S[2];
+      p.z += v.kick * (w.id === 'sniper' ? 0.02 : 0.01) * (1 - 0.5 * a);
       v.holder.position.copy(p);
-      const swing = me.swingT > 0 ? Math.sin((1 - me.swingT) * Math.PI) : 0;
       // Rotation d'inspection : couteau tourné pour montrer la lame, arme penchée d'un côté puis de l'autre.
       const side = Math.cos(Math.PI * clamp01((it - 0.2) / 0.6));
       const sway = Math.sin(it * Math.PI * 3) * 0.12;
       const insX = w.knife ? (-0.2 + sway * 0.5) * ins : -0.12 * ins;
       const insY = w.knife ? (1.3 + sway) * ins : 0.75 * ins;
       const insZ = w.knife ? (0.3 + sway * 0.6) * ins : 0.5 * side * ins;
+      const bobRoll = Math.sin(v.bob) * 0.025 * moving * free;
       v.holder.rotation.set(
-        (v.cfg.rotX || 0) + v.kick * (w.id === 'pistol' ? 0.25 : 0.07) * free - reloadK * 0.5 - drawK * 0.9 - swing * 0.9 + insX,
-        v.cfg.rotY * (1 - a) + v.swayX * 2 * free + swing * 0.7 + insY,
-        (v.cfg.rotZ || 0) + reloadK * 0.4 + (me.slideT > 0 ? 0.22 : 0) * (1 - a) - swing * 0.6 + insZ,
+        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 + swing * S[3] + insX,
+        v.cfg.rotY * (1 - a) + v.sr[1] + rk * 0.3 + dk * 0.25 + swing * S[4] + insY,
+        (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + (me.slideT > 0 ? 0.22 : 0) * (1 - a) + swing * S[5] + insZ,
       );
       // Petites animations : culasse du pistolet, levier du sniper.
       if (v.slide) v.slide.position.z = v.kick * 0.03;
@@ -1430,6 +1532,7 @@ export default {
         me, remotes, keys, lock, camera, openMenu, chooseClass, chooseKnife, selectSlot, startInspect, settings,
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
+        look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
         get phase() { return phase; }, get round() { return round; }, info,
       };
     }
