@@ -6,6 +6,8 @@ export const PLAYER = {
   half: 0.35, // demi-largeur de la boîte de collision
   height: 1.8,
   eye: 1.6, // hauteur des yeux
+  crouchHeight: 1.25,
+  crouchEye: 1.05,
   maxHp: 100,
 };
 
@@ -15,6 +17,7 @@ export const HITBOX = {
   bodyTop: 1.42,
   headY: 1.62,
   headR: 0.26,
+  crouchDrop: 0.42, // accroupi : tout le haut du corps descend de 42 cm
 };
 
 export const WEAPON = {
@@ -30,7 +33,7 @@ export const WEAPON = {
 export const RULES = {
   killsToWin: 10,
   durationMs: 5 * 60000,
-  respawnMs: 3000,
+  respawnMs: 2000,
   protectMs: 1500, // invincibilité après réapparition
   countdownMs: 3000,
 };
@@ -156,11 +159,12 @@ export function raySphere(o, d, c, r) {
   return t >= 0 ? t : Infinity;
 }
 
-// Tir sur un joueur dont les pieds sont en p = [x, y, z].
-export function rayPlayer(o, d, p) {
-  const head = raySphere(o, d, [p[0], p[1] + HITBOX.headY, p[2]], HITBOX.headR);
+// Tir sur un joueur dont les pieds sont en p = [x, y, z] (crouch = accroupi).
+export function rayPlayer(o, d, p, crouch = false) {
+  const drop = crouch ? HITBOX.crouchDrop : 0;
+  const head = raySphere(o, d, [p[0], p[1] + HITBOX.headY - drop, p[2]], HITBOX.headR);
   const h = HITBOX.bodyHalf;
-  const body = rayBox(o, d, [p[0] - h, p[1], p[2] - h, p[0] + h, p[1] + HITBOX.bodyTop, p[2] + h]).t;
+  const body = rayBox(o, d, [p[0] - h, p[1], p[2] - h, p[0] + h, p[1] + HITBOX.bodyTop - drop, p[2] + h]).t;
   if (head === Infinity && body === Infinity) return null;
   if (head <= body + 0.05) return { t: head, head: true };
   return { t: body, head: false };

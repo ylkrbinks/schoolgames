@@ -38,6 +38,7 @@ export class FpsGame {
         protectUntil: 0,
         rtt: 100,
         lastMove: 0,
+        crouch: false,
       });
     });
     this.timers = [];
@@ -76,7 +77,8 @@ export class FpsGame {
     p.hp = PLAYER.maxHp;
     p.alive = true;
     p.seq += 1;
-    p.history = [{ t: Date.now(), pos: [...p.pos] }];
+    p.crouch = false;
+    p.history = [{ t: Date.now(), pos: [...p.pos], crouch: false }];
     p.protectUntil = Date.now() + (first ? 0 : RULES.protectMs);
     p.lastMove = Date.now();
     this.room.gbroadcast({ type: 'spawn', id: p.id, seq: p.seq, pos: p.pos, yaw: p.yaw, protect: first ? 0 : RULES.protectMs });
@@ -110,7 +112,7 @@ export class FpsGame {
     const p = [];
     for (const pl of this.players.values()) {
       if (!this.room.players.has(pl.id)) continue;
-      p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, pl.hp]);
+      p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, pl.hp, pl.crouch ? 1 : 0]);
     }
     this.room.gbroadcast({ type: 'snap', t: Date.now(), p });
   }
@@ -139,7 +141,8 @@ export class FpsGame {
       p.yaw = d.y;
       p.pitch = Math.max(-1.6, Math.min(1.6, d.pi));
       p.lastMove = now;
-      p.history.push({ t: now, pos: [...np] });
+      p.crouch = d.c === 1;
+      p.history.push({ t: now, pos: [...np], crouch: p.crouch });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
       return;
     }
@@ -158,20 +161,20 @@ export class FpsGame {
     }
   }
 
-  // Position d'un joueur à un instant passé (compensation de latence).
+  // Position (et posture) d'un joueur à un instant passé (compensation de latence).
   posAt(p, t) {
     const h = p.history;
-    if (!h.length) return p.pos;
-    if (t <= h[0].t) return h[0].pos;
+    if (!h.length) return { pos: p.pos, crouch: p.crouch };
+    if (t <= h[0].t) return h[0];
     for (let i = h.length - 1; i >= 0; i--) {
       if (h[i].t <= t) {
         const a = h[i], b = h[i + 1];
-        if (!b) return a.pos;
+        if (!b) return a;
         const k = (t - a.t) / Math.max(1, b.t - a.t);
-        return [0, 1, 2].map((j) => a.pos[j] + (b.pos[j] - a.pos[j]) * k);
+        return { pos: [0, 1, 2].map((j) => a.pos[j] + (b.pos[j] - a.pos[j]) * k), crouch: k < 0.5 ? a.crouch : b.crouch };
       }
     }
-    return p.pos;
+    return { pos: p.pos, crouch: p.crouch };
   }
 
   shoot(shooter, o, d, now) {
@@ -180,7 +183,8 @@ export class FpsGame {
     const rewind = Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
     for (const t of this.players.values()) {
       if (t === shooter || !t.alive || !this.room.players.has(t.id)) continue;
-      const r = rayPlayer(o, d, this.posAt(t, now - rewind));
+      const past = this.posAt(t, now - rewind);
+      const r = rayPlayer(o, d, past.pos, past.crouch);
       if (r && r.t < wall.t && r.t < WEAPON.range && (!hit || r.t < hit.t)) { hit = r; target = t; }
     }
     const endT = hit ? hit.t : Math.min(wall.t, WEAPON.range);

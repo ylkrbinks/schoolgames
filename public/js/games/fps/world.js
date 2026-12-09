@@ -82,7 +82,7 @@ function makeTextures() {
   }, 4);
 
   const metal = canvasTex(256, (g, s) => {
-    g.fillStyle = '#2f6f7e';
+    g.fillStyle = '#3f8797';
     g.fillRect(0, 0, s, s);
     noise(g, s, 2000, 0.07);
     // tôle à losanges
@@ -173,7 +173,7 @@ export function buildWorld(map, quality) {
     floor: new THREE.MeshStandardMaterial({ map: tex.floor, roughness: 0.92, metalness: 0.02 }),
     concrete: new THREE.MeshStandardMaterial({ map: tex.concrete, roughness: 0.9 }),
     wall: new THREE.MeshStandardMaterial({ map: tex.wall, roughness: 0.85 }),
-    metal: new THREE.MeshStandardMaterial({ map: tex.metal, roughness: 0.55, metalness: 0.35 }),
+    metal: new THREE.MeshStandardMaterial({ map: tex.metal, roughness: 0.6, metalness: 0.05 }),
     crate: new THREE.MeshStandardMaterial({ map: tex.crate, roughness: 0.8 }),
     step: new THREE.MeshStandardMaterial({ map: tex.step, roughness: 0.85 }),
     teamA: new THREE.MeshStandardMaterial({ map: tex.teamA, roughness: 0.7 }),
@@ -194,7 +194,7 @@ export function buildWorld(map, quality) {
   scene.add(solid);
 
   // ---------- décor (sans collision) ----------
-  const beamMat = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.6, metalness: 0.4 });
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x59607a, roughness: 0.7, metalness: 0.05 });
   for (let x = -20; x <= 20; x += 8) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 38), beamMat);
     beam.position.set(x, 7.6, 0);

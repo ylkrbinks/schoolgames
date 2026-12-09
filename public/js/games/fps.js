@@ -1,5 +1,6 @@
 // Arène : FPS en duel. Commandes : ZQSD/WASD ou flèches, souris pour viser, clic pour tirer,
-// Espace pour sauter, R pour recharger, Tab pour les scores, Échap pour le menu.
+// clic droit pour viser à la lunette, Maj/C pour s'accroupir (glissade en courant),
+// Espace pour sauter (maintenu = sauts enchaînés), R pour recharger, Tab pour les scores, Échap pour le menu.
 import * as THREE from '../../vendor/three.min.js';
 import { MAPS, PLAYER, WEAPON, RULES, rayMap, rayPlayer } from './fps/shared.js';
 import { buildWorld, glowTexture } from './fps/world.js';
@@ -7,16 +8,25 @@ import { createAvatar, TEAM_COLORS } from './fps/avatar.js';
 
 // Physique du joueur (mètres, secondes)
 const MOVE = {
-  speed: 7.2, // vitesse max au sol
-  accel: 11,
-  airAccel: 14,
-  airSpeed: 1.1, // contrôle en l'air (permet de « straffer » en sautant)
+  speed: 8.2, // vitesse max au sol
+  crouchSpeed: 3.6, // accroupi
+  adsSpeed: 5.6, // en visant
+  accel: 12,
+  airAccel: 16,
+  airSteer: 1.8,
+  airSpeed: 1.2, // contrôle en l'air (permet de « straffer » en sautant)
   friction: 7,
   stopSpeed: 2.2,
-  jump: 7.4,
+  jump: 7.6,
   gravity: 21,
   step: 0.55, // hauteur de marche franchie automatiquement
+  slideMin: 5.5, // vitesse mini pour glisser
+  slideBoost: 2.6,
+  slideFriction: 1.1,
+  slideTime: 0.75,
+  maxHoriz: 15, // plafond de vitesse (le serveur tolère 30 m/s)
 };
+const FOV = 78, ADS_FOV = 52;
 const SUBSTEP = 1 / 120;
 const SEND_MS = 33;
 const INTERP_MS = 100;
@@ -27,6 +37,7 @@ const KEYS = {
   KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b',
   KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r',
   Space: 'jump', KeyR: 'reload', Tab: 'score',
+  ShiftLeft: 'crouch', ShiftRight: 'crouch', KeyC: 'crouch',
 };
 
 function el(tag, cls, text) {
@@ -90,7 +101,7 @@ export default {
     renderer.toneMappingExposure = 1.05;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = settings.quality === 'haute';
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.autoClear = false;
     const camera = new THREE.PerspectiveCamera(78, 1, 0.05, 500);
     camera.rotation.order = 'YXZ';
@@ -102,8 +113,6 @@ export default {
     const gunSun = new THREE.DirectionalLight(0xfff0d8, 2);
     gunSun.position.set(1, 2, 1);
     gunScene.add(gunSun);
-    const gun = buildGun();
-    gunScene.add(gun.group);
 
     let world = null;
     let map = null;
@@ -111,6 +120,8 @@ export default {
     const glowTex = glowTexture();
     const bloodTex = glowTexture('rgba(255,90,90,1)', 'rgba(160,0,0,0)');
     let flashLight = null;
+    const gun = buildGun();
+    gunScene.add(gun.group);
 
     // ---------- état ----------
     const me = {
@@ -118,11 +129,13 @@ export default {
       grounded: false, alive: true, hp: PLAYER.maxHp, seq: 0,
       ammo: WEAPON.mag, reloadEnd: 0, nextShot: 0, bloom: 0, protectUntil: 0,
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
+      crouch: false, crouchK: 0, slideT: 0, slideReady: true, ads: false, adsK: 0,
     };
     const remotes = new Map(); // id -> { avatar, snaps, name, slot, last }
     const info = new Map(); // id -> { name, slot, kills, deaths }
     const keys = {};
     let firing = false;
+    let firing2 = false; // clic droit : viser
     let locked = false;
     let phase = 'countdown';
     let startAt = 0, endAt = 0;
@@ -137,9 +150,9 @@ export default {
     // ---------- arme en main ----------
     function buildGun() {
       const group = new THREE.Group();
-      const body = new THREE.MeshStandardMaterial({ color: 0x2a2d38, roughness: 0.45, metalness: 0.55 });
-      const dark = new THREE.MeshStandardMaterial({ color: 0x15161d, roughness: 0.6, metalness: 0.3 });
-      const accent = new THREE.MeshStandardMaterial({ color: 0x7c5cff, roughness: 0.35, metalness: 0.3, emissive: 0x3a1fa8, emissiveIntensity: 0.35 });
+      const body = new THREE.MeshStandardMaterial({ color: 0x4a5063, roughness: 0.5, metalness: 0.1 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x272a35, roughness: 0.6, metalness: 0.1 });
+      const accent = new THREE.MeshStandardMaterial({ color: 0x7c5cff, roughness: 0.4, metalness: 0.05, emissive: 0x3a1fa8, emissiveIntensity: 0.3 });
       const dot = new THREE.MeshBasicMaterial({ color: 0xff3048 });
       const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); group.add(m); return m; };
       part(new THREE.BoxGeometry(0.08, 0.11, 0.42), body, 0, 0, 0);
@@ -156,17 +169,19 @@ export default {
       flash.scale.set(0.22, 0.22, 1);
       flash.visible = false;
       group.add(flash);
-      group.position.set(0.24, -0.24, -0.5);
+      group.position.set(0.2, -0.19, -0.42);
+      group.scale.setScalar(0.78);
       return { group, flash, base: group.position.clone(), kick: 0, swayX: 0, swayY: 0, bob: 0, flashT: 0 };
     }
 
     // ---------- carte et collisions ----------
-    function overlaps(x, y, z, b) {
+    const bodyHeight = () => (me.crouch ? PLAYER.crouchHeight : PLAYER.height);
+    function overlaps(x, y, z, b, height = bodyHeight()) {
       const h = PLAYER.half;
-      return x - h < b[3] - EPS && x + h > b[0] + EPS && y < b[4] - EPS && y + PLAYER.height > b[1] + EPS && z - h < b[5] - EPS && z + h > b[2] + EPS;
+      return x - h < b[3] - EPS && x + h > b[0] + EPS && y < b[4] - EPS && y + height > b[1] + EPS && z - h < b[5] - EPS && z + h > b[2] + EPS;
     }
-    function blockedAt(x, y, z) {
-      for (const b of map.boxes) if (overlaps(x, y, z, b)) return b;
+    function blockedAt(x, y, z, height) {
+      for (const b of map.boxes) if (overlaps(x, y, z, b, height)) return b;
       return null;
     }
     function moveAxis(axis, amount, canStep) {
@@ -185,7 +200,7 @@ export default {
           p[axis] = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
           me.vel[axis] = 0;
         } else {
-          if (amount < 0) { p[1] = b[4]; me.grounded = true; } else { p[1] = b[1] - PLAYER.height - EPS; }
+          if (amount < 0) { p[1] = b[4]; me.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
           me.vel[1] = 0;
         }
       }
@@ -217,20 +232,45 @@ export default {
       const wl = Math.hypot(wx, wz);
       if (wl > 0) { wx /= wl; wz /= wl; }
 
+      // Accroupi : on ne se relève que s'il y a la place au-dessus.
+      const wantCrouch = canMove && !!keys.crouch;
+      if (!keys.crouch) me.slideReady = true;
+      if (wantCrouch) me.crouch = true;
+      else if (me.crouch && !blockedAt(me.pos[0], me.pos[1], me.pos[2], PLAYER.height)) me.crouch = false;
+      if (!me.crouch) me.slideT = 0;
+
+      const sp = Math.hypot(me.vel[0], me.vel[2]);
+      // Glissade : s'accroupir en pleine course (ou en retombant d'un saut)
+      if (me.grounded && me.crouch && me.slideReady && sp > MOVE.slideMin) {
+        me.slideReady = false;
+        me.slideT = MOVE.slideTime;
+        const k = (sp + MOVE.slideBoost) / sp;
+        me.vel[0] *= k; me.vel[2] *= k;
+      }
+      me.slideT = Math.max(0, me.slideT - dt);
+
       const wasGrounded = me.grounded;
-      if (me.grounded) {
-        // Friction au sol
-        const sp = Math.hypot(me.vel[0], me.vel[2]);
+      if (me.grounded && canMove && keys.jump) {
+        // Saut (sans friction le jour où l'on retombe : sauts enchaînés = on garde sa vitesse)
+        me.vel[1] = MOVE.jump;
+        me.grounded = false;
+        me.slideT = 0;
+        if (wl > 0) accelerate(wx, wz, MOVE.airSpeed, MOVE.airAccel, dt);
+      } else if (me.grounded) {
         if (sp > 0) {
-          const drop = Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt;
+          const fr = me.slideT > 0 ? MOVE.slideFriction : MOVE.friction;
+          const drop = Math.max(sp, MOVE.stopSpeed) * fr * dt;
           const k = Math.max(0, sp - drop) / sp;
           me.vel[0] *= k; me.vel[2] *= k;
         }
-        if (wl > 0) accelerate(wx, wz, MOVE.speed, MOVE.accel, dt);
-        if (canMove && keys.jump) { me.vel[1] = MOVE.jump; me.grounded = false; }
+        const max = me.slideT > 0 ? 0 : me.crouch ? MOVE.crouchSpeed : me.ads ? MOVE.adsSpeed : MOVE.speed;
+        if (wl > 0 && max > 0) accelerate(wx, wz, max, MOVE.accel, dt);
       } else if (wl > 0) {
-        accelerate(wx, wz, MOVE.airSpeed, MOVE.airAccel, dt);
+        accelerate(wx, wz, MOVE.speed, MOVE.airSteer, dt); // avancer en l'air jusqu'à la vitesse de course
+        accelerate(wx, wz, MOVE.airSpeed, MOVE.airAccel, dt); // + gain en straffant (sauts enchaînés)
       }
+      const hs = Math.hypot(me.vel[0], me.vel[2]);
+      if (hs > MOVE.maxHoriz) { me.vel[0] *= MOVE.maxHoriz / hs; me.vel[2] *= MOVE.maxHoriz / hs; }
       me.vel[1] -= MOVE.gravity * dt;
 
       moveAxis(0, me.vel[0] * dt, wasGrounded);
@@ -265,10 +305,12 @@ export default {
     }
     function currentSpread() {
       const speed = Math.hypot(me.vel[0], me.vel[2]);
-      return 0.004 + Math.min(1, speed / MOVE.speed) * 0.018 + (me.grounded ? 0 : 0.045) + me.bloom;
+      const base = 0.004 + Math.min(1, speed / MOVE.speed) * 0.018 + (me.grounded ? 0 : 0.045) + me.bloom;
+      return base * (1 - 0.65 * me.adsK) * (me.crouch && me.slideT <= 0 ? 0.8 : 1);
     }
+    const eyeHeight = () => PLAYER.eye + (PLAYER.crouchEye - PLAYER.eye) * me.crouchK;
     function muzzleWorld() {
-      return new THREE.Vector3(0.2, -0.17, -0.95).applyQuaternion(camera.quaternion).add(camera.position);
+      return new THREE.Vector3(0.17, -0.13, -0.85).applyQuaternion(camera.quaternion).add(camera.position);
     }
 
     function tryFire(now) {
@@ -278,7 +320,7 @@ export default {
       me.ammo -= 1;
       me.nextShot = now + WEAPON.fireDelay;
       const d = aimDir(currentSpread());
-      const o = [me.pos[0], me.pos[1] + PLAYER.eye, me.pos[2]];
+      const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
       api.send({ a: 'shot', o: o.map((v) => +v.toFixed(3)), d: [d.x, d.y, d.z].map((v) => +v.toFixed(4)) });
 
       // Effet local immédiat (le serveur confirme les touches).
@@ -287,7 +329,7 @@ export default {
       let endT = Math.min(wall.t, WEAPON.range), flesh = false;
       for (const r of remotes.values()) {
         if (!r.alive) continue;
-        const h = rayPlayer(o, dir, [r.root.position.x, r.root.position.y, r.root.position.z]);
+        const h = rayPlayer(o, dir, [r.root.position.x, r.root.position.y, r.root.position.z], r.crouch);
         if (h && h.t < endT) { endT = h.t; flesh = true; }
       }
       const end = new THREE.Vector3(o[0] + dir[0] * endT, o[1] + dir[1] * endT, o[2] + dir[2] * endT);
@@ -297,7 +339,7 @@ export default {
 
       gun.kick = 1;
       gun.flashT = 0.05;
-      me.recoil += 0.014 + Math.random() * 0.006;
+      me.recoil += (0.014 + Math.random() * 0.006) * (1 - 0.4 * me.adsK);
       me.yaw += (Math.random() - 0.5) * 0.006;
       me.bloom = Math.min(0.045, me.bloom + 0.007);
       if (flashLight) { flashLight.intensity = 6; flashLight.position.copy(camera.position); }
@@ -422,7 +464,7 @@ export default {
       play.onclick = () => lock();
       menuBox.append(play);
       const ctl = el('div', 'controls');
-      for (const [k, v] of [['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser'], ['Clic gauche', 'Tirer'], ['Espace', 'Sauter'], ['R', 'Recharger'], ['Tab', 'Scores'], ['Échap', 'Menu']]) {
+      for (const [k, v] of [['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser'], ['Clic gauche', 'Tirer'], ['Clic droit', 'Viser'], ['Espace', 'Sauter (maintenu : enchaîner)'], ['Maj / C', "S'accroupir · glisser en courant"], ['R', 'Recharger'], ['Tab', 'Scores'], ['Échap', 'Menu']]) {
         const r = el('div');
         r.append(el('kbd', null, k), el('span', null, v));
         ctl.append(r);
@@ -516,6 +558,7 @@ export default {
         me.ammo = WEAPON.mag;
         me.reloadEnd = 0;
         me.eyeOffset = 0;
+        me.crouch = false; me.crouchK = 0; me.slideT = 0;
         me.protectUntil = performance.now() + d.protect;
         return;
       }
@@ -530,11 +573,11 @@ export default {
 
     function onSnap(d) {
       const now = performance.now();
-      for (const [id, x, y, z, yaw, pitch, alive, hp] of d.p) {
+      for (const [id, x, y, z, yaw, pitch, alive, hp, crouch] of d.p) {
         if (id === api.me) { if (me.alive && alive) me.hp = hp; continue; }
         const r = remotes.get(id);
         if (!r || !alive) continue;
-        r.snaps.push({ t: now, pos: [x, y, z], yaw, pitch });
+        r.snaps.push({ t: now, pos: [x, y, z], yaw, pitch, crouch: crouch === 1 });
         if (r.snaps.length > 30) r.snaps.shift();
       }
     }
@@ -600,6 +643,8 @@ export default {
           r.root.position.set(a.pos[0] + (b.pos[0] - a.pos[0]) * k, a.pos[1] + (b.pos[1] - a.pos[1]) * k, a.pos[2] + (b.pos[2] - a.pos[2]) * k);
           r.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
           r.setAim(a.pitch + (b.pitch - a.pitch) * k);
+          r.crouch = (k < 0.5 ? a : b).crouch;
+          r.setCrouch(r.crouch);
         }
         const dx = r.root.position.x - r.last.x, dz = r.root.position.z - r.last.z;
         r.speed += (Math.hypot(dx, dz) / Math.max(dt, 1e-3) - r.speed) * Math.min(1, dt * 10);
@@ -622,12 +667,13 @@ export default {
         reloadRot = Math.sin(Math.min(1, Math.max(0, p)) * Math.PI) * 0.9;
       }
       const g = gun.group;
+      const a = me.adsK, free = 1 - 0.8 * a;
       g.position.set(
-        gun.base.x + Math.sin(gun.bob) * 0.012 * moving + gun.swayX,
-        gun.base.y + Math.abs(Math.cos(gun.bob)) * 0.012 * moving - gun.swayY - reloadRot * 0.12 + (me.grounded ? 0 : 0.015),
-        gun.base.z + gun.kick * 0.06,
+        gun.base.x * (1 - a) + (Math.sin(gun.bob) * 0.012 * moving + gun.swayX) * free,
+        gun.base.y + (-0.112 - gun.base.y) * a + (Math.abs(Math.cos(gun.bob)) * 0.012 * moving - gun.swayY + (me.grounded ? 0 : 0.015)) * free - reloadRot * 0.12,
+        gun.base.z + (-0.56 - gun.base.z) * a + gun.kick * 0.06 * (1 - 0.5 * a),
       );
-      g.rotation.set(gun.kick * 0.09 - reloadRot, gun.swayX * 2, reloadRot * 0.5);
+      g.rotation.set(gun.kick * 0.09 * free - reloadRot, gun.swayX * 2 * free, reloadRot * 0.5 + (me.slideT > 0 ? 0.25 : 0) * (1 - a));
       gun.flashT = Math.max(0, gun.flashT - dt);
       gun.flash.visible = gun.flashT > 0;
       gun.flash.material.rotation = Math.random() * 6;
@@ -639,7 +685,7 @@ export default {
       // Viseur qui s'écarte avec l'imprécision
       const gap = 5 + currentSpread() * 650;
       cross.style.setProperty('--g', `${Math.min(60, gap)}px`);
-      cross.classList.toggle('hidden', !me.alive || phase === 'over');
+      cross.classList.toggle('hidden', !me.alive || phase === 'over' || me.adsK > 0.6);
       hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
       hpFill.style.width = `${Math.max(0, me.hp)}%`;
       health.classList.toggle('low', me.hp <= 30);
@@ -688,17 +734,22 @@ export default {
       me.recoil *= Math.exp(-7 * dt);
       me.bloom = Math.max(0, me.bloom - dt * 0.06);
       me.eyeOffset *= Math.exp(-14 * dt);
+      me.crouchK += ((me.crouch ? 1 : 0) - me.crouchK) * Math.min(1, dt * 14);
+      me.ads = firing2 && me.alive && locked && !me.reloadEnd && phase !== 'over';
+      me.adsK += ((me.ads ? 1 : 0) - me.adsK) * Math.min(1, dt * 16);
+      const fov = FOV + (ADS_FOV - FOV) * me.adsK;
+      if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
       // Caméra
-      let eye = PLAYER.eye + me.eyeOffset;
+      let eye = eyeHeight() + me.eyeOffset;
       let roll = 0;
       if (!me.alive) {
         const k = Math.min(1, (now - me.deathAt) / 400);
-        eye = PLAYER.eye - k * 1.3;
-        roll = k * 0.5;
+        eye = eyeHeight() - k * (eyeHeight() - 0.3);
+        roll = k * 0.35;
       }
       camera.position.set(me.pos[0], me.pos[1] + eye, me.pos[2]);
-      camera.rotation.set(me.pitch + me.recoil, me.yaw, roll);
+      camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + (me.slideT > 0 ? 0.04 : 0));
 
       updateRemotes(dt, now);
       updateFx(dt);
@@ -717,7 +768,7 @@ export default {
 
     sendTimer = setInterval(() => {
       if (!world || !me.alive || phase === 'over') return;
-      api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +me.yaw.toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4) });
+      api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +me.yaw.toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4), c: me.crouch ? 1 : 0 });
     }, SEND_MS);
 
     // ---------- entrées ----------
@@ -735,18 +786,26 @@ export default {
     const onMouseMove = (e) => {
       if (!locked) return;
       if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return; // saut parasite de certains navigateurs
-      const s = BASE_SENS * settings.sens;
+      const s = BASE_SENS * settings.sens * (1 - 0.3 * me.adsK);
       me.yaw -= e.movementX * s;
       me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - e.movementY * s));
       mouseDX += e.movementX;
       mouseDY += e.movementY;
     };
-    const onMouseDown = (e) => { if (locked && e.button === 0) firing = true; };
-    const onMouseUp = (e) => { if (e.button === 0) firing = false; };
+    const onMouseDown = (e) => {
+      if (!locked) return;
+      if (e.button === 0) firing = true;
+      if (e.button === 2) firing2 = true;
+    };
+    const onMouseUp = (e) => {
+      if (e.button === 0) firing = false;
+      if (e.button === 2) firing2 = false;
+    };
+    const onContext = (e) => { if (locked || root.contains(e.target)) e.preventDefault(); };
     const onLockChange = () => {
       locked = document.pointerLockElement === canvas;
       menu.classList.toggle('hidden', locked);
-      if (!locked) { firing = false; for (const k in keys) keys[k] = false; }
+      if (!locked) { firing = firing2 = false; for (const k in keys) keys[k] = false; }
       renderMenu();
     };
     canvas.addEventListener('click', () => { if (!locked && phase !== 'over') lock(); });
@@ -755,8 +814,9 @@ export default {
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('mouseup', onMouseUp);
+    document.addEventListener('contextmenu', onContext);
     document.addEventListener('pointerlockchange', onLockChange);
-    const onBlur = () => { firing = false; for (const k in keys) keys[k] = false; };
+    const onBlur = () => { firing = firing2 = false; for (const k in keys) keys[k] = false; };
     window.addEventListener('blur', onBlur);
 
     function resize() {
@@ -770,7 +830,7 @@ export default {
     const ro = new ResizeObserver(resize);
     ro.observe(root);
     renderMenu();
-    if (TEST) window.__fps = { me, remotes, keys, setFiring: (v) => { firing = v; }, lock, camera };
+    if (TEST) window.__fps = { me, remotes, keys, setFiring: (v) => { firing = v; }, setAds: (v) => { firing2 = v; }, lock, camera };
 
     return {
       onMessage: onMsg,
@@ -785,6 +845,7 @@ export default {
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mousedown', onMouseDown);
         document.removeEventListener('mouseup', onMouseUp);
+        document.removeEventListener('contextmenu', onContext);
         document.removeEventListener('pointerlockchange', onLockChange);
         window.removeEventListener('blur', onBlur);
         if (document.pointerLockElement === canvas) document.exitPointerLock();
