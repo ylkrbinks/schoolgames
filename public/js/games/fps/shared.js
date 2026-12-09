@@ -91,14 +91,21 @@ export const MODE_IDS = Object.keys(MODES);
 // Outils communs : bloc simple, bloc + son jumeau symétrique (carte équitable), escaliers, conteneurs, maisons.
 function builder() {
   const B = [];
-  const box = (x0, y0, z0, x1, y1, z1, m = 'concrete') =>
-    B.push([Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), m]);
-  const swap = { teamA: 'teamB', teamB: 'teamA' };
-  // Symétrie centrale : (x, z) -> (-x, -z). Chaque camp a exactement le même terrain.
-  const sym = (x0, y0, z0, x1, y1, z1, m = 'concrete') => {
-    box(x0, y0, z0, x1, y1, z1, m);
-    box(-x0, y0, -z0, -x1, y1, -z1, swap[m] || m);
+  // dir (facultatif) : le bloc est une pente qui monte vers '+x', '-x', '+z' ou '-z'.
+  const box = (x0, y0, z0, x1, y1, z1, m = 'concrete', dir) => {
+    const b = [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), m];
+    if (dir) b.push(dir);
+    B.push(b);
   };
+  const swap = { teamA: 'teamB', teamB: 'teamA' };
+  const flip = { '+x': '-x', '-x': '+x', '+z': '-z', '-z': '+z' };
+  // Symétrie centrale : (x, z) -> (-x, -z). Chaque camp a exactement le même terrain.
+  const sym = (x0, y0, z0, x1, y1, z1, m = 'concrete', dir) => {
+    box(x0, y0, z0, x1, y1, z1, m, dir);
+    box(-x0, y0, -z0, -x1, y1, -z1, swap[m] || m, dir && flip[dir]);
+  };
+  // Pente (rampe, berge, dune) : monte de y0 à y1 dans la direction dir.
+  const ramp = (x0, y0, z0, x1, y1, z1, m, dir, put = sym) => put(x0, y0, z0, x1, y1, z1, m, dir);
   // Escalier qui descend depuis (x, z) dans la direction (dx, dz) : marches de 50 cm au plus.
   const stairs = (x, z, dx, dz, width, top, put = sym, stepD = 0.6, m = 'step') => {
     const count = Math.ceil(top / 0.5 - 1e-6), stepH = top / count;
@@ -117,11 +124,13 @@ function builder() {
   };
   // Mur percé d'ouvertures (portes, fenêtres) le long de x (à z fixe) ou de z (à x fixe).
   const T = 0.3;
-  const wallRun = (axis, fixed, a, b, h, openings, m, put = sym) => {
+  const wallRun = (axis, fixed, a, b, h, openings, m, put = sym, base = 0) => {
     const seg = (u0, u1, y0, y1) => {
       if (u1 - u0 < 0.01 || y1 - y0 < 0.01) return;
-      if (axis === 'x') put(u0, y0, fixed - T / 2, u1, y1, fixed + T / 2, m);
-      else put(fixed - T / 2, y0, u0, fixed + T / 2, y1, u1, m);
+      y1 = Math.min(y1, h);
+      if (y1 - y0 < 0.01) return;
+      if (axis === 'x') put(u0, base + y0, fixed - T / 2, u1, base + y1, fixed + T / 2, m);
+      else put(fixed - T / 2, base + y0, u0, fixed + T / 2, base + y1, u1, m);
     };
     let cur = a;
     for (const o of [...openings].sort((p, q) => p.at - q.at)) {
@@ -163,7 +172,32 @@ function builder() {
     box(-hx - 1, 0, -hz, -hx, h, hz, m);
     box(hx, 0, -hz, hx + 1, h, hz, m);
   };
-  return { B, box, sym, stairs, cont, wallRun, door, win, house, enclose };
+  // Bâtiment : murs (ouvertures par côté : s = z0, n = z1, w = x0, e = x1), toit plat,
+  // parapet autour du toit avec des passages (o.gaps) là où arrivent les escaliers, pentes et passerelles.
+  const bldg = (x0, z0, x1, z1, h, m, open = {}, o = {}, put = sym) => {
+    const base = o.base || 0;
+    wallRun('x', z0, x0 - T / 2, x1 + T / 2, h, open.s || [], m, put, base);
+    wallRun('x', z1, x0 - T / 2, x1 + T / 2, h, open.n || [], m, put, base);
+    wallRun('z', x0, z0 + T / 2, z1 - T / 2, h, open.w || [], m, put, base);
+    wallRun('z', x1, z0 + T / 2, z1 - T / 2, h, open.e || [], m, put, base);
+    const top = base + h + 0.25;
+    const X0 = x0 - T / 2, X1 = x1 + T / 2, Z0 = z0 - T / 2, Z1 = z1 + T / 2;
+    put(X0, base + h, Z0, X1, top, Z1, o.roof || 'roof');
+    if (o.parapet === 0) return top;
+    const ph = o.parapet || 1.1, g = o.gaps || {};
+    const gaps = (list) => (list || []).map((q) => ({ at: q.at, w: q.w, y0: 0, y1: 99 }));
+    wallRun('x', z0, X0, X1, ph, gaps(g.s), m, put, top);
+    wallRun('x', z1, X0, X1, ph, gaps(g.n), m, put, top);
+    wallRun('z', x0, Z0 + T, Z1 - T, ph, gaps(g.w), m, put, top);
+    wallRun('z', x1, Z0 + T, Z1 - T, ph, gaps(g.e), m, put, top);
+    return top;
+  };
+  // Palmier (le tronc arrête les balles et les joueurs), dans un bac ou planté dans le sable.
+  const palm = (x, z, y = 0, planter = true, put = sym) => {
+    if (planter) put(x - 0.7, y, z - 0.7, x + 0.7, y + 0.6, z + 0.7, 'planter');
+    put(x - 0.18, y, z - 0.18, x + 0.18, y + 4.6, z + 0.18, 'trunk');
+  };
+  return { B, box, sym, ramp, stairs, cont, wallRun, door, win, house, bldg, palm, enclose };
 }
 
 // Points d'apparition : [x, y, z] (le joueur regarde vers le centre). Le camp B est le symétrique du camp A.
@@ -177,158 +211,182 @@ function spawnSet(a, extra) {
   return { a: A, b: Bs, ffa: [...A, ...Bs, ...E] };
 }
 
-function buildHangar() {
-  const { B, box, sym, stairs } = builder();
-  // Sol et murs extérieurs
-  box(-24, -1, -18, 24, 0, 18, 'floor');
-  box(-25, 0, -19, 25, 7, -18, 'wall');
-  box(-25, 0, 18, 25, 7, 19, 'wall');
-  box(-25, 0, -18, -24, 7, 18, 'wall');
-  box(24, 0, -18, 25, 7, 18, 'wall');
+// Les trois cartes sont dessinées pour le mouvement : pentes pour prendre de la vitesse en glissade,
+// caisses et toits pour prendre de la hauteur, trois chemins par camp, et une symétrie centrale (équitable).
 
-  // Plateforme centrale (2 m de haut) + escaliers + petites protections dessus
-  box(-3, 0, -3, 3, 2, 3, 'metal');
-  stairs(3, 0, 1, 0, 3, 2);
-  sym(-2.6, 2, 1.4, -1.6, 2.9, 2.6, 'crate');
+// Skatepark : petite arène pour le duel. Pyramide à quatre pentes au centre, tremplins devant les
+// zones de départ (on décolle vers le milieu), gradins en hauteur le long des grands murs.
+function buildSkatepark() {
+  const { B, box, sym, ramp, stairs, enclose, palm } = builder();
+  box(-22, -1, -15, 22, 0, 15, 'park');
+  enclose(22, 15, 5, 'mural');
 
-  // Passerelles le long des murs nord et sud (3 m de haut)
-  sym(-8, 0, 14, 8, 3, 18, 'metal');
-  stairs(8, 16, 1, 0, 3.6, 3);
-  sym(-6.5, 3, 14, -3.5, 3.9, 14.5, 'concrete');
-  sym(2, 3, 14, 4.5, 3.9, 14.5, 'concrete');
+  // Pyramide centrale : plateau de 1,6 m et une pente sur chaque côté
+  box(-2, 0, -2, 2, 1.6, 2, 'paintY');
+  ramp(-5, 0, -2, -2, 1.6, 2, 'paintB', '+x');
+  ramp(-2, 0, 2, 2, 1.6, 5, 'paintR', '-z');
+  sym(-5, 0, 2, -3.4, 0.5, 3.6, 'ledge'); // petits blocs dans les coins de la pyramide
+  sym(3.4, 0, 2, 5, 0.5, 3.6, 'ledge');
 
-  // Murs qui forment des couloirs
-  sym(-14, 0, 6.5, -7, 3.2, 7.5, 'concrete');
-  sym(-14, 0, -9, -13, 3.2, -3, 'concrete');
+  // Gradins (2,2 m) le long des murs nord et sud : pente au milieu, escaliers aux deux bouts, murets
+  sym(-15, 0, 12, 15, 2.2, 15, 'deck');
+  ramp(-3.5, 0, 8, 3.5, 2.2, 12, 'paintG', '+z');
+  stairs(15, 13.5, 1, 0, 3, 2.2);
+  stairs(-15, 13.5, -1, 0, 3, 2.2);
+  sym(-14.5, 2.2, 12, -9, 3.25, 12.4, 'mural');
+  sym(6, 2.2, 12, 11, 3.25, 12.4, 'mural');
 
-  // Piliers
-  sym(-10, 0, -12.5, -9, 7, -11.5, 'wall');
-  sym(-19, 0, 13, -18, 7, 14, 'wall');
+  // Tremplins devant chaque zone de départ : bloc de 2,2 m (abri vu du milieu) + pente derrière
+  sym(-15, 0, -4, -13, 2.2, 4, 'paintR');
+  ramp(-18.5, 0, -4, -15, 2.2, 4, 'paintB', '+x');
 
-  // Caisses (1 m : on peut sauter dessus ; 1,5 m : non)
-  sym(-18, 0, -3.2, -16.5, 1.5, -1.7, 'crate');
-  sym(-16.5, 0, -3.2, -15.5, 1, -2.2, 'crate');
-  sym(-18.5, 0, 5, -17, 1.5, 6.5, 'crate');
-  sym(-8.5, 0, -9.5, -6.5, 1.2, -8.5, 'crate');
-  sym(-7, 0, 1.5, -5.5, 1.5, 3, 'crate');
-  sym(-7, 0, 3, -6, 1, 4, 'crate');
-  sym(-12, 0, 10.5, -10.5, 1.5, 12, 'crate');
-  sym(-1, 0, 8, 1, 1.2, 9, 'crate');
-  sym(-1, 1.2, 8.2, 0.2, 2.4, 9, 'crate');
+  // Entre les deux : banc, barre de slide, petit module avec sa pente, palmier
+  sym(-10.5, 0, 4.5, -7, 0.55, 5.5, 'ledge');
+  sym(-12, 0, -4.6, -7, 0.7, -4.4, 'rail');
+  sym(-10.5, 0, -11.5, -6.5, 1.2, -9, 'paintG');
+  ramp(-10.5, 0, -9, -6.5, 1.2, -6, 'paintY', '-z');
+  palm(-9, 1.2);
+  ramp(-14, 0, 6.6, -12, 0.9, 8.4, 'paintR', '+x'); // petit tremplin : on décolle vers le milieu
 
-  // Fûts le long des murs (décor, on ne peut pas les traverser)
-  sym(-23.6, 0, -17.6, -22.4, 0.95, -16.4, 'barrels');
-  sym(-14.6, 0, 16.8, -13.4, 0.95, 18, 'barrels');
-
-  // Abris aux points d'apparition (couleur de l'équipe)
-  sym(-22.5, 0, -7, -21.5, 2.4, -4.5, 'teamA');
-  sym(-22.5, 0, 4.5, -21.5, 2.4, 7, 'teamA');
-
+  // Caisses près des zones de départ, repères de couleur d'équipe
+  sym(-20.2, 0, 6, -19, 1.2, 7.2, 'crate');
+  sym(-20.2, 0, -7.2, -19, 1.2, -6, 'crate');
+  sym(-21.6, 0, -11.5, -21, 2.6, -8.5, 'teamA');
+  sym(-21.6, 0, 8.5, -21, 2.6, 11.5, 'teamA');
   return B;
 }
 
-// Port : grande cour de conteneurs, plateforme au centre, conteneurs empilés pour se cacher ou prendre de la hauteur.
-function buildPort() {
-  const { B, box, sym, stairs, cont, enclose } = builder();
-  box(-42, -1, -30, 42, 0, 30, 'floor');
-  enclose(42, 30, 5);
+// Médina : village du désert. Ruelles, maisons où l'on entre, toits reliés par une passerelle,
+// place avec fontaine et étals, terrasses de départ avec une longue pente vers la rue du milieu.
+function buildMedina() {
+  const { B, box, sym, ramp, stairs, enclose, wallRun, door, win, bldg, palm } = builder();
+  box(-32, -1, -22, 32, 0, 22, 'sand');
+  enclose(32, 22, 7, 'stuccoB');
 
-  // Ligne de conteneurs devant chaque zone d'apparition (avec des passages de 8 m)
-  cont(-31, -24, true, 2, 'c1');
-  cont(-31, -10, true, 1, 'c2');
-  cont(-31, 4, true, 2, 'c3');
-  cont(-31, 18, true, 1, 'c4');
-  stairs(-32.2, -10, -1, 0, 2, 2.6); // escaliers pour monter sur les conteneurs simples
-  stairs(-32.2, 18, -1, 0, 2, 2.6);
+  // Terrasse de départ (1,2 m) et pente vers la rue du milieu
+  sym(-32, 0, -10, -26, 1.2, 10, 'tile');
+  ramp(-26, 0, -5.8, -22, 1.2, 5.8, 'tile', '-x');
+  sym(-26.6, 1.2, -10, -26, 3.4, -9.4, 'teamA');
+  sym(-26.6, 1.2, 9.4, -26, 3.4, 10, 'teamA');
 
-  // Plateforme centrale (2,6 m) + 4 escaliers + caisses dessus
-  box(-4, 0, -4, 4, 2.6, 4, 'metal');
-  stairs(4, 0, 1, 0, 3, 2.6);
-  stairs(-1.5, 4, 0, 1, 3, 2.6);
-  sym(-3.6, 2.6, 2.4, -2.4, 3.6, 3.6, 'crate');
+  // Deux maisons par camp, toit accessible par un escalier extérieur
+  bldg(-22, 6, -14, 14, 3.2, 'stuccoA', { s: [door(-18)], n: [door(-18)], e: [door(10)], w: [win(10)] },
+    { gaps: { e: [{ at: 12.25, w: 1.5 }], w: [{ at: 13, w: 2 }] } });
+  stairs(-22.15, 13, -1, 0, 2, 3.45);
+  bldg(-22, -14, -14, -6, 3.2, 'stuccoC', { n: [door(-18)], s: [door(-18)], e: [door(-10)], w: [win(-10)] },
+    { gaps: { w: [{ at: -13, w: 2 }] } });
+  stairs(-22.15, -13, -1, 0, 2, 3.45);
+  // Porte de la ville entre les deux maisons : trois arches
+  const arch = (at) => ({ at, w: 2.2, y0: 0, y1: 2.8 });
+  wallRun('z', -14, -5.85, 5.85, 4.2, [arch(-3.6), arch(0), arch(3.6)], 'stuccoB');
 
-  // Conteneurs du milieu
-  cont(-12, 10, false, 2, 'c3');
-  cont(-12, -9, false, 1, 'c1');
-  stairs(-15, -9, -1, 0, 2.4, 2.6);
-  cont(-22, 0, true, 1, 'c4');
-  cont(-20, 22, false, 2, 'c2');
-  cont(-8, 22, false, 1, 'c4');
-  cont(-20, -20, true, 1, 'c3');
-  cont(-6, -20, false, 2, 'c2');
-  cont(-2, 27, false, 1, 'c1');
+  // Longues maisons au nord et au sud de la place : pente le long de la façade jusqu'au toit,
+  // passerelle en bois vers le toit de la maison voisine
+  bldg(-6, 11, 6, 18, 3.5, 'stuccoA', { s: [door(3)], n: [door(-2)], w: [door(15)], e: [win(15)] },
+    { gaps: { s: [{ at: -1.5, w: 3 }], w: [{ at: 12.25, w: 1.5 }] } });
+  ramp(-7, 0, 9.35, 0, 3.75, 10.85, 'tile', '+x');
+  sym(-13.85, 3.35, 11.5, -6.15, 3.6, 13, 'plank');
+  wallRun('z', -10, 18, 22, 4.5, [{ at: 20, w: 2.4, y0: 0, y1: 2.8 }], 'stuccoB');
 
-  // Caisses, fûts, blocs de béton
-  sym(-26, 0, -16, -24.5, 1.2, -14.5, 'crate');
-  sym(-25, 0, 10, -23.5, 1.5, 11.5, 'crate');
-  sym(-14, 0, 16, -12.8, 1, 17.2, 'crate');
-  sym(-6, 0, -12, -4.8, 1.2, -10.8, 'crate');
-  sym(-17, 0, -14, -15.8, 1, -12.8, 'crate');
-  sym(-41.6, 0, -29.6, -40.4, 0.95, -28.4, 'barrels');
-  sym(-27, 0, 27.5, -25.8, 0.95, 28.7, 'barrels');
-  sym(-14, 0, 4, -12.8, 0.95, 5.2, 'barrels');
-  sym(-37, 0, -3, -36.4, 1.1, 1, 'concrete');
+  // Place : fontaine, étals, palmiers
+  box(-1.6, 0, -1.6, 1.6, 0.7, 1.6, 'fountain');
+  box(-0.35, 0.7, -0.35, 0.35, 2.4, 0.35, 'fountain');
+  sym(-6, 0, -6.5, -3.5, 1.1, -5.5, 'stall');
+  sym(-6, 0, 5.5, -3.5, 1.1, 6.5, 'stall');
+  palm(-9, 8.5);
+  palm(-9, -8.5);
 
-  // Abris aux points d'apparition
-  sym(-38.5, 0, -16, -37.5, 2.4, -13, 'teamA');
-  sym(-38.5, 0, 9, -37.5, 2.4, 12, 'teamA');
+  // Couverts dans les rues : charrette, jarres, caisses (empilées : on peut monter)
+  sym(-11.8, 0, -3.6, -10.4, 1.2, -1.2, 'cart');
+  sym(-12.9, 0, 2.2, -12.1, 1, 3, 'jar');
+  sym(-12.9, 0, 3.2, -12.1, 1, 4, 'jar');
+  sym(-12.6, 0, 15.5, -11.4, 1.2, 16.7, 'crate');
+  sym(-8.5, 0, 19, -7.3, 1.2, 20.2, 'crate');
+  sym(-8.4, 1.2, 19.1, -7.4, 2.2, 20.1, 'crate');
+  sym(-12.4, 0, -17.6, -10.9, 1.5, -16.1, 'crate');
+  sym(-8, 0, -20.6, -7.2, 1, -19.8, 'jar');
+  sym(-29, 1.2, -1, -28, 2.2, 1, 'crate');
   return B;
 }
 
-// Quartier : rues, place avec fontaine, maisons où l'on peut entrer (et monter sur le toit), voitures.
-function buildQuartier() {
-  const { B, box, sym, house, door, win, enclose } = builder();
-  box(-40, -1, -30, 40, 0, 30, 'road');
-  enclose(40, 30, 6, 'brick');
+// Lagon : île tropicale. Un lagon creusé au milieu (de l'eau jusqu'à la taille), une tour de guet sur
+// l'îlot central avec deux pentes en bois, cabanes sur pilotis, dunes pour décoller, bateaux.
+function buildLagon() {
+  const { B, box, sym, ramp, enclose, bldg, door, win, palm } = builder();
+  box(-40, -2.2, -28, 40, -1.2, 28, 'sand'); // fond du lagon
+  sym(-40, -1.2, 8, 40, 0, 28, 'sand');
+  sym(-40, -1.2, -8, -14, 0, 8, 'sand');
+  ramp(-14, -1.2, -8, -10, 0, 8, 'sand', '-x'); // berge en pente : on glisse jusque dans l'eau
+  enclose(40, 28, 7, 'rock');
 
-  // Maison avec toit accessible (escalier intérieur)
-  house(-34, 10, -24, 20, 3.2, 'plaster', {
-    s: [door(-29), win(-26)], e: [door(15), win(12)], w: [door(13)], n: [win(-26)],
-  }, 'open');
-  // Immeuble (bloc plein) et maison de briques
-  sym(-34, 0, -20, -24, 7, -8, 'facade');
-  sym(-18, 0, 18, -11, 5, 28, 'brick');
-  house(-18, -28, -10, -20, 3.2, 'brick', { n: [door(-14), win(-11.8)], e: [door(-24)], w: [win(-24)] });
+  // Îlot et tour de guet (3,3 m), une pente en bois depuis chaque rive
+  box(-3.5, -1.2, -3.5, 3.5, 0.3, 3.5, 'sand');
+  box(-2.5, 0.3, -2.5, 2.5, 3.3, 2.5, 'tower');
+  ramp(-1.2, 0, 2.5, 1.2, 3.3, 8, 'plank', '-z');
+  sym(-2.4, 3.3, -2.4, -1.4, 4.3, -1.4, 'crate');
+  // Pontons qui traversent le lagon, bateaux
+  sym(-14, -0.3, 4, -3.5, 0, 6, 'plank');
+  sym(-9.5, -1.2, -6.6, -5.5, -0.3, -5, 'boat');
+  sym(-12, 0, 20, -7, 1, 21.6, 'boat');
 
-  // Place centrale : fontaine + statue, bacs à fleurs
-  box(-1.5, 0, -1.5, 1.5, 0.8, 1.5, 'concrete');
-  box(-0.4, 0.8, -0.4, 0.4, 2.6, 0.4, 'concrete');
-  sym(-7, 0, 4, -3, 0.9, 4.6, 'concrete');
-  sym(-7, 0, -6, -6.4, 0.9, -2, 'concrete');
+  // Cabane sur pilotis (plateforme à 2,7 m, pente d'accès), on passe dessous
+  sym(-30, 2.4, 14, -24, 2.7, 20, 'plank');
+  for (const [x, z] of [[-30, 14], [-24, 14], [-30, 20], [-24, 20], [-27, 14], [-27, 20]]) sym(x - 0.15, 0, z - 0.15, x + 0.15, 2.4, z + 0.15, 'post');
+  bldg(-29.5, 15, -25.5, 19, 2.4, 'hut', { e: [door(17)], w: [win(17)], n: [win(-27.5)], s: [win(-27.5)] },
+    { base: 2.7, roof: 'thatch', parapet: 0 });
+  ramp(-24, 0, 15.2, -18, 2.7, 16.8, 'plank', '-x');
 
-  // Voitures garées, caisses, fûts
-  sym(-22.1, 0, 5.1, -17.9, 1.45, 6.9, 'car');
-  sym(-6.9, 0, -16.1, -5.1, 1.45, -11.9, 'car');
-  sym(-31, 0, -26.9, -26.8, 1.45, -25.1, 'car');
-  sym(-14, 0, 2, -12.5, 1.2, 3.5, 'crate');
-  sym(-19, 0, -4, -17.6, 1.5, -2.6, 'crate');
-  sym(-8, 0, 26, -6.8, 0.95, 27.2, 'barrels');
-  sym(-10.5, 0, -10.5, -8, 2.6, -8, 'plaster'); // kiosque
+  // Cabane au sol, toit plat accessible par deux caisses
+  bldg(-28, -22, -22, -16, 3, 'hut', { n: [door(-25)], e: [door(-17.3)], w: [win(-19)] },
+    { roof: 'plank', parapet: 0.9, gaps: { e: [{ at: -19.9, w: 1.6 }] } });
+  sym(-21.85, 0, -20.5, -20.65, 2.2, -19.3, 'crate');
+  sym(-20.65, 0, -20.5, -19.45, 1.1, -19.3, 'crate');
 
-  // Abris aux points d'apparition
-  sym(-39.6, 0, -14, -38.6, 2.2, -11, 'teamA');
-  sym(-39.6, 0, 11, -38.6, 2.2, 14, 'teamA');
+  // Buvette sur la plage (au nord et au sud du lagon), caisse pour grimper sur le toit
+  bldg(-3, 18, 3, 22, 2.4, 'hut', { s: [door(0)], e: [win(20)], w: [win(20)] }, { roof: 'thatch', parapet: 0 });
+  sym(3.15, 0, 18.4, 4.35, 1.2, 19.6, 'crate');
+
+  // Dunes devant les zones de départ : on monte, on décolle, on retombe vers le lagon
+  ramp(-25, 0, -4, -22, 1.4, 4, 'sand', '+x');
+  sym(-22, 0, -4, -20, 1.4, 4, 'sand');
+  ramp(-20, 0, -4, -17, 1.4, 4, 'sand', '-x');
+
+  // Caisses, tonneaux, palmiers
+  sym(-10, 0, 13.5, -8.5, 1.5, 15, 'crate');
+  sym(-8.5, 0, 13.7, -7.3, 1, 14.9, 'crate');
+  sym(-15.6, 0, -20, -14.4, 1, -18.8, 'barrels');
+  sym(-32, 0, -3, -30.8, 1.2, -1.8, 'crate');
+  palm(-33, 12, 0, false);
+  palm(-20, 24, 0, false);
+  palm(-16, 11, 0, false);
+  palm(-31, -10, 0, false);
+  palm(-12, -14, 0, false);
+  palm(-35, -25, 0, false);
+  sym(-39.5, 0, -12, -38.9, 2.6, -9, 'teamA');
+  sym(-39.5, 0, 9, -38.9, 2.6, 12, 'teamA');
   return B;
 }
 
 export const MAPS = [
   {
-    id: 'hangar', name: 'Hangar', size: 'petite', theme: 'hangar', modes: ['duel'],
-    bounds: [-24, -18, 24, 18],
-    boxes: buildHangar(),
-    spawns: spawnSet([[-20.5, 0, 0], [-20.5, 0, -11], [-20.5, 0, 10]], [[0, 2, 0], [-11, 0, 0], [0, 3, 16.5]]),
+    id: 'skatepark', name: 'Skatepark', size: 'petite', theme: 'park', modes: ['duel', 'ffa'],
+    bounds: [-22, -15, 22, 15],
+    boxes: buildSkatepark(),
+    spawns: spawnSet([[-20.5, 0, 0], [-20, 0, -9.5], [-20, 0, 9.5]], [[0, 1.6, 0], [-9, 0, -2.5], [0, 2.2, 13.5], [-11, 0, 8.5]]),
   },
   {
-    id: 'port', name: 'Port', size: 'grande', theme: 'port', modes: ['equipes', 'ffa'],
-    bounds: [-42, -30, 42, 30],
-    boxes: buildPort(),
-    spawns: spawnSet([[-40, 0, -20], [-40, 0, -6], [-40, 0, 6], [-40, 0, 20]], [[0, 2.6, 0], [-14, 0, 0], [-28, 0, 25], [-10, 0, 27]]),
+    id: 'medina', name: 'Médina', size: 'moyenne', theme: 'desert', modes: ['equipes', 'ffa'],
+    bounds: [-32, -22, 32, 22],
+    boxes: buildMedina(),
+    spawns: spawnSet([[-29, 1.2, -7], [-29, 1.2, -2.5], [-29, 1.2, 2.5], [-29, 1.2, 7]],
+      [[0, 3.75, 14.5], [-18, 0, 10], [-12, 0, 20], [-4, 0, -8.5], [-11, 0, -9], [-18, 3.45, 9]]),
   },
   {
-    id: 'quartier', name: 'Quartier', size: 'grande', theme: 'ville', modes: ['ffa', 'equipes'],
-    bounds: [-40, -30, 40, 30],
-    boxes: buildQuartier(),
-    spawns: spawnSet([[-37, 0, -25], [-37, 0, -4], [-37, 0, 4], [-37, 0, 25]], [[-29, 0, 15], [-14, 0, -14], [-14, 0, 12], [-22, 0, 0], [-5, 0, 25]]),
+    id: 'lagon', name: 'Lagon', size: 'grande', theme: 'island', modes: ['ffa', 'equipes'],
+    bounds: [-40, -28, 40, 28],
+    boxes: buildLagon(),
+    spawns: spawnSet([[-36, 0, -18], [-36, 0, -6], [-36, 0, 6], [-36, 0, 18]],
+      [[0, 3.3, 0], [-27.5, 2.7, 17], [-25, 3.25, -19], [-10, 0, 24], [-21, 1.4, 0], [-8, -1.2, -2], [-20, 0, -12], [0, 0, 25]]),
   },
 ];
 // Carte proposée par défaut pour chaque mode
@@ -342,6 +400,16 @@ export const OPTIONS = [
 
 // ---------- lancers de rayons ----------
 // o = origine [x,y,z], d = direction normalisée. Renvoie la distance t (ou Infinity).
+
+// Dessus d'une pente à la position (x, z) (borné aux extrémités). Bloc normal : son dessus.
+export function rampTop(b, x, z) {
+  const d = b[7];
+  if (!d) return b[4];
+  const ax = d[1] === 'x' ? 0 : 2, lo = b[ax], hi = b[ax + 3];
+  let u = (Math.min(hi, Math.max(lo, ax === 0 ? x : z)) - lo) / (hi - lo);
+  if (d[0] === '-') u = 1 - u;
+  return b[1] + (b[4] - b[1]) * u;
+}
 
 export function rayBox(o, d, b, maxT = Infinity) {
   let tmin = 0, tmax = maxT, axis = -1, sign = 0;
@@ -359,9 +427,28 @@ export function rayBox(o, d, b, maxT = Infinity) {
     if (t2 < tmax) tmax = t2;
     if (tmin > tmax) return { t: Infinity };
   }
-  if (axis < 0) return { t: Infinity }; // origine dans la boîte
-  const n = [0, 0, 0];
-  n[axis] = sign;
+  let n = null;
+  if (axis >= 0) { n = [0, 0, 0]; n[axis] = sign; }
+  if (b[7]) {
+    // Pente : la boîte coupée par le plan incliné (on garde le dessous : f(p) <= 0).
+    const ax = b[7][1] === 'x' ? 0 : 2, s = b[7][0] === '-' ? -1 : 1;
+    const k = (b[4] - b[1]) / (b[ax + 3] - b[ax]);
+    const foot = s > 0 ? b[ax] : b[ax + 3];
+    const f0 = o[1] - b[1] - k * s * (o[ax] - foot);
+    const fd = d[1] - k * s * d[ax];
+    if (Math.abs(fd) < 1e-12) {
+      if (f0 > 0) return { t: Infinity };
+    } else {
+      const tp = -f0 / fd;
+      if (fd > 0) { if (tp < tmax) tmax = tp; } else if (tp > tmin) {
+        tmin = tp;
+        const l = Math.hypot(1, k);
+        n = [0, 0, 0]; n[1] = 1 / l; n[ax] = (-k * s) / l;
+      }
+      if (tmin > tmax) return { t: Infinity };
+    }
+  }
+  if (!n) return { t: Infinity }; // origine dans le bloc
   return { t: tmin, n };
 }
 

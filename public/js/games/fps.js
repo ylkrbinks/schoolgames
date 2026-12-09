@@ -4,7 +4,7 @@
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer, rampTop } from './fps/shared.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
@@ -372,7 +372,8 @@ export default {
     const bodyHeight = () => (me.crouch ? PLAYER.crouchHeight : PLAYER.height);
     function overlaps(x, y, z, b, height = bodyHeight()) {
       const h = PLAYER.half;
-      return x - h < b[3] - EPS && x + h > b[0] + EPS && y < b[4] - EPS && y + height > b[1] + EPS && z - h < b[5] - EPS && z + h > b[2] + EPS;
+      if (!(x - h < b[3] - EPS && x + h > b[0] + EPS && y + height > b[1] + EPS && z - h < b[5] - EPS && z + h > b[2] + EPS)) return false;
+      return y < (b[7] ? rampTop(b, x, z) : b[4]) - EPS; // pente : on compare au dessus de la pente sous le joueur
     }
     function blockedAt(x, y, z, height) {
       for (const b of map.boxes) if (overlaps(x, y, z, b, height)) return b;
@@ -384,17 +385,20 @@ export default {
       p[axis] += amount;
       for (const b of map.boxes) {
         if (!overlaps(p[0], p[1], p[2], b)) continue;
+        const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
         if (axis !== 1) {
-          const rise = b[4] - p[1];
-          if (canStep && rise > 0 && rise <= MOVE.step && !blockedAt(p[0], b[4] + 0.001, p[2])) {
-            p[1] = b[4] + 0.001;
-            me.eyeOffset -= rise;
+          const rise = top - p[1];
+          // Marche (ou pente : on la monte même en l'air si on la frôle)
+          const maxRise = canStep ? MOVE.step : b[7] ? 0.35 : 0;
+          if (rise > 0 && rise <= maxRise && !blockedAt(p[0], top + 0.001, p[2])) {
+            p[1] = top + 0.001;
+            if (!b[7] || rise > 0.3) me.eyeOffset -= rise;
             continue;
           }
           p[axis] = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
           me.vel[axis] = 0;
         } else {
-          if (amount < 0) { p[1] = b[4]; me.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
+          if (amount < 0) { p[1] = top; me.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
           me.vel[1] = 0;
         }
       }
@@ -403,9 +407,22 @@ export default {
       const p = me.pos, h = PLAYER.half;
       let best = -Infinity;
       for (const b of map.boxes) {
-        if (p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2] && b[4] <= p[1] + 0.01 && b[4] >= p[1] - maxDrop) best = Math.max(best, b[4]);
+        if (!(p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2])) continue;
+        const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
+        if (top <= p[1] + 0.01 && top >= p[1] - maxDrop) best = Math.max(best, top);
       }
       return best;
+    }
+    // Pente sous les pieds (le centre du joueur est au-dessus de la partie inclinée).
+    function rampUnder() {
+      const p = me.pos, h = PLAYER.half;
+      for (const b of map.boxes) {
+        if (!b[7] || !(p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2])) continue;
+        const ax = b[7][1] === 'x' ? 0 : 2;
+        if (p[ax] < b[ax] || p[ax] > b[ax + 3]) continue;
+        if (Math.abs(rampTop(b, p[0], p[2]) - p[1]) < 0.06) return b;
+      }
+      return null;
     }
 
     // Accélération « à la Quake » : on ne gagne de la vitesse que dans la direction voulue, jusqu'à wishSpeed.
@@ -503,6 +520,18 @@ export default {
           me.strafeT = 0.15;
         }
       }
+      // Pentes : en glissade, on accélère en descendant (g·sin θ) et on ralentit en montant ;
+      // accroupi dans une descente, on part en glissade. En haut d'une pente qui finit dans le vide, on décolle.
+      const rb = me.grounded ? rampUnder() : null;
+      let rampVy = 0;
+      if (rb) {
+        const ax = rb[7][1] === 'x' ? 0 : 2, sg = rb[7][0] === '-' ? -1 : 1;
+        const k = (rb[4] - rb[1]) / (rb[ax + 3] - rb[ax]);
+        const up = me.vel[ax] * sg;
+        if (me.crouch && up < -1) me.slideT = Math.max(me.slideT, 0.15);
+        if (me.slideT > 0) me.vel[ax] -= sg * MOVE.gravity * (k / Math.hypot(1, k)) * 0.85 * dt;
+        rampVy = Math.max(0, up) * k;
+      }
       me.slideT = Math.max(0, me.slideT - dt);
       me.strafeT = Math.max(0, (me.strafeT || 0) - dt);
       const hs = hspeed();
@@ -519,8 +548,10 @@ export default {
       // Descente des marches sans « sauter »
       if (!me.grounded && wasGrounded && !jumping) {
         const g = groundBelow(MOVE.step);
-        if (g > -Infinity) {
-          me.eyeOffset += me.pos[1] - g;
+        if (rampVy > 1.2) {
+          me.vel[1] = rampVy; // tremplin
+        } else if (g > -Infinity) {
+          if (me.pos[1] - g > 0.3) me.eyeOffset += me.pos[1] - g;
           me.pos[1] = g;
           me.vel[1] = 0;
           me.grounded = true;
@@ -529,7 +560,7 @@ export default {
       if (me.grounded && !wasGrounded) {
         // Atterrissage : petit tassement de la caméra et de l'arme, proportionnel à la chute.
         const fall = Math.max(0, -vyBefore);
-        if (fall > 2) { me.eyeOffset -= Math.min(0.14, fall * 0.008); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 14)); }
+        if (fall > 2) { me.eyeOffset -= Math.min(0.06, fall * 0.004); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 14)); }
         // Accroupi en touchant le sol assez vite : glissade. Saut prévu : il part à cette image même.
         if (me.crouch && hspeed() > MOVE.slideMin) startSlide();
         if (canMove && (keys.jump || me.jumpBuf > 0)) doJump(run);
@@ -626,7 +657,7 @@ export default {
       view.srv[2] += (Math.random() - 0.5) * 3 * rk;
       if (w.id !== 'sniper') ejectShell(); // le sniper éjecte au réarmement
       me.recoil += w.recoil * (0.8 + Math.random() * 0.4) * (1 - 0.4 * me.adsK);
-      me.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
+      me.yaw += (Math.random() - 0.5) * w.recoil * 0.12;
       me.bloom = Math.min(w.spread.bloomMax, me.bloom + w.spread.bloom);
       if (w.id === 'sniper') { me.boltUntil = now + 650; setTimeout(() => { if (view && W().id === 'sniper') ejectShell(); }, 330); } // réarmement : la lunette se baisse un instant
       if (flashLight) { flashLight.intensity = 6; flashLight.position.copy(camera.position); }
@@ -1387,14 +1418,14 @@ export default {
       const look = dt > 0 ? (mouseDY * BASE_SENS * settings.sens) / dt : 0;
       const lim = (x, m) => Math.max(-m, Math.min(m, x));
       const tp = [
-        (lim(-turn * 0.006, 0.035) + lim(-vRight * 0.0025, 0.03)) * free,
+        (lim(-turn * 0.004, 0.025) + lim(-vRight * 0.001, 0.012)) * free,
         (lim(look * 0.004, 0.025) + (me.grounded ? 0 : lim(-me.vel[1] * 0.0035, 0.03))) * free,
         lim(vFwd > 0 ? vFwd * 0.0022 : 0, 0.03) * free,
       ];
       const tr = [
         lim(look * 0.02, 0.09) * free,
         lim(-turn * 0.03, 0.14) * free,
-        (lim(turn * 0.02, 0.1) + lim(-vRight * 0.012, 0.1)) * free,
+        (lim(turn * 0.012, 0.06) + lim(-vRight * 0.004, 0.035)) * free,
       ];
       if (me.landKick) { v.spv[1] -= 0.55 * me.landKick * free; v.srv[0] -= 2.5 * me.landKick * free; me.landKick = 0; }
       if (me.jumpKick) { v.spv[1] -= 0.25 * free; v.srv[0] += 1.2 * free; me.jumpKick = 0; }
@@ -1467,8 +1498,8 @@ export default {
       }
       // Balancement de marche (surtout de côté) + respiration au repos (2 mm)
       const breath = Math.sin(now * 0.0018) * 0.002 * (1 - moving) * free;
-      p.x += Math.sin(v.bob) * 0.014 * moving * free + v.sp[0] + dk * 0.04 + rk * 0.03 + S[0];
-      p.y += (-Math.abs(Math.sin(v.bob)) * 0.006 * moving + breath) * free + v.sp[1] - dk * 0.28 - drawRise * 0.1 - rk * 0.3 + S[1];
+      p.x += Math.sin(v.bob) * 0.008 * moving * free + v.sp[0] + dk * 0.04 + rk * 0.03 + S[0];
+      p.y += (-Math.abs(Math.sin(v.bob)) * 0.004 * moving + breath) * free + v.sp[1] - dk * 0.28 - drawRise * 0.1 - rk * 0.3 + S[1];
       p.z += v.sp[2] + rk * 0.04 + S[2];
       p.z += v.kick * (w.id === 'sniper' ? 0.02 : 0.01) * (1 - 0.5 * a);
       v.holder.position.copy(p);
@@ -1477,11 +1508,11 @@ export default {
       const insX = w.knife ? -0.15 * ins : -0.12 * ins;
       const insY = w.knife ? 0.55 * ins : 0.75 * ins;
       const insZ = w.knife ? (0.25 + roll * 0.8) * ins : 0.5 * side * ins;
-      const bobRoll = Math.sin(v.bob) * 0.02 * moving * free;
+      const bobRoll = Math.sin(v.bob) * 0.01 * moving * free;
       v.holder.rotation.set(
         (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 - drawRise * 0.4 + S[3] + insX,
         (v.cfg.rotY || 0) * (1 - a) + v.sr[1] + rk * 0.3 + dk * 0.25 + S[4] + insY,
-        (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + me.roll * 2.5 * free + S[5] + insZ,
+        (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + me.roll * 1.5 * free + S[5] + insZ,
       );
       // Petites animations : culasse du pistolet, levier du sniper.
       if (v.slide) v.slide.position.z = v.kick * 0.03;
@@ -1511,7 +1542,7 @@ export default {
       const reload = me.reloadEnd && !w.melee ? clamp01(1 - (me.reloadEnd - now) / w.reloadMs) : -1;
       const key = reload >= 0 ? `r${Math.round(reload * 80)}` : `${Math.round(gap * 2)}`;
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
-      cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped);
+      cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped || (!w.melee && me.adsK > 0.35)); // en visée, c'est l'organe de visée de l'arme qui sert
       hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
       hpFill.style.width = `${Math.max(0, me.hp)}%`;
       health.dataset.lvl = me.hp > 60 ? 'ok' : me.hp > 30 ? 'mid' : 'low';
@@ -1609,16 +1640,16 @@ export default {
       // Visée : 110 ms, départ rapide puis on se pose (ease-out).
       me.adsT = clamp01(me.adsT + (me.ads ? dt : -dt) / 0.11);
       me.adsK = easeOut(me.adsT);
-      // Le champ de vision s'élargit (jusqu'à +12°) quand on file en glissades enchaînées.
+      // Le champ de vision s'élargit un peu (jusqu'à +5°) quand on file en glissades enchaînées.
       const hsp = Math.hypot(me.vel[0], me.vel[2]);
       me.fovBoost = (me.fovBoost || 0) + (clamp01((hsp - MOVE.speed * 1.05) / 12) - (me.fovBoost || 0)) * Math.min(1, dt * 5);
-      const baseFov = settings.fov + 12 * me.fovBoost;
+      const baseFov = settings.fov + 5 * me.fovBoost;
       const hfov = baseFov + (w.adsFov - baseFov) * (w.scope ? (me.adsK > 0.92 ? 1 : me.adsK * 0.3) : me.adsK);
       const fov = vfov(hfov);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-      // Inclinaison de 3° en glissade ou en virage aérien (jamais en visant).
-      const rollT = (me.slideT > 0 ? -0.052 : !me.grounded && me.strafeT > 0 ? -0.052 * (keys.r ? 1 : -1) : 0) * (1 - me.adsK);
-      me.roll = (me.roll || 0) + (rollT - (me.roll || 0)) * Math.min(1, dt * 10);
+      // Légère inclinaison (1°) en glissade seulement, jamais en visant : la caméra reste calme.
+      const rollT = (me.slideT > 0 ? -0.018 : 0) * (1 - me.adsK);
+      me.roll = (me.roll || 0) + (rollT - (me.roll || 0)) * Math.min(1, dt * 6);
 
       // Caméra
       let eye = eyeHeight() + me.eyeOffset;
@@ -1659,7 +1690,7 @@ export default {
 
     sendTimer = setInterval(() => {
       if (!world || !me.alive || phase === 'over') return;
-      api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +me.yaw.toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4), c: me.crouch ? 1 : 0, w: me.weapon });
+      if (!(performance.now() < (me.holdSend || 0))) api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +me.yaw.toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4), c: me.crouch ? 1 : 0, w: me.weapon });
     }, SEND_MS);
 
     // ---------- entrées ----------
@@ -1747,7 +1778,7 @@ export default {
     if (TEST) {
       window.__fps = {
         me, remotes, keys, lock, camera, openMenu, chooseClass, selectSlot, startInspect, settings, views,
-        rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { me.pos = [...p]; me.prev = null; me.vel = [0, 0, 0]; },
+        scene: () => world.scene, rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { me.holdSend = performance.now() + (Math.hypot(p[0] - me.pos[0], p[2] - me.pos[2]) / 25) * 1000 + 300; me.pos = [...p]; me.prev = null; me.vel = [0, 0, 0]; }, // test : le serveur accepte le saut une fois le délai écoulé
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
