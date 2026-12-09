@@ -1,0 +1,9 @@
+# Configuration Render (offre gratuite) : Render lit ce fichier et remplit tous les réglages.
+services:
+  - type: web
+    name: jeux-entre-potes
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
