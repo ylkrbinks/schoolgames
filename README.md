@@ -7,8 +7,8 @@ Des petits jeux à plusieurs dans le navigateur, **sans inscription** : on chois
 | Jeu | Joueurs | Principe |
 |---|---|---|
 | **Chromo** | 2 à 8 | Jeu de cartes de couleurs : pose une carte de la même couleur ou du même symbole. Cartes spéciales : +2, Saute, Demi-tour, Caméléon (choisir la couleur), Caméléon +4. Le premier qui n'a plus de cartes gagne. 30 s par tour. |
-| **Bombe à mots** | 1 à 8 | Tape un mot qui contient la syllabe avant que la bombe explose (mèche cachée). 2 vies, un mot de 12 lettres ou plus redonne une vie. Les accents ne comptent pas. |
-| **Bolides** | 1 à 8 | Course vue de dessus, 3 tours, 3 circuits. Flèches ou ZQSD, Espace pour déraper. Boutons tactiles sur téléphone. |
+| **Bombe à mots** | 1 à 8 | Écris un mot qui contient les lettres de la bombe avant la fin du temps (15 s, visible). Sinon la bombe explose : tu perds un cœur (3 cœurs). Les lettres sont choisies pour être faciles, et le jeu montre des exemples de mots quand la bombe explose. Les accents ne comptent pas. |
+| **Turbo** | 1 à 8 | Course de voitures en 3D, vue de derrière la voiture, 3 tours, 3 circuits. Flèches ou ZQSD, Espace pour déraper, C pour changer de caméra. Boutons tactiles sur téléphone. |
 | **Arène** | 1 à 2 | FPS en duel sur la carte Hangar, en manches : une élimination gagne la manche, premier à 10 manches. 3 classes (touche B) : Fusil d'assaut, Mitraillette ou Sniper, avec toujours un pistolet lourd et un karambit. ZQSD/WASD, souris, clic gauche tirer, clic droit viser (lunette pour le sniper), 1/2/3 ou molette changer d'arme, Espace sauter, Maj ou C s'accroupir (en courant = glissade), R recharger, Tab scores, Échap menu et paramètres (sensibilité, champ de vision, qualité, viseur, plein écran). Ordinateur uniquement. |
 
 ## Lancer sur ton ordinateur
@@ -48,14 +48,15 @@ server/
   index.js        serveur web + WebSocket (/ws)
   rooms.js        parties, codes à 5 chiffres, hôte, reconnexion
   words.js        dictionnaire français (Bombe à mots)
+  common.js       mots courants et syllabes faciles (Bombe à mots)
   games/          règles de chaque jeu (côté serveur)
 public/
   index.html      accueil, salon, écran de jeu
   css/style.css   tout le style
   js/app.js       navigation et salon
   js/net.js       connexion au serveur (reconnexion automatique)
-  js/games/       affichage de chaque jeu (fps/ : carte, personnages, règles communes)
-  vendor/         three.min.js + three-addons.js (3D de l'Arène, chargées seulement pour ce jeu)
+  js/games/       affichage de chaque jeu (fps/ : Arène, course/ : circuit et voitures 3D de Turbo)
+  vendor/         three.min.js + three-addons.js (3D de l'Arène et de Turbo, chargées seulement pour ces jeux)
   config.js       adresse du serveur si le site est hébergé ailleurs
 ```
 

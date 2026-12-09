@@ -3,16 +3,15 @@ import * as net from './net.js';
 import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
-import course from './games/course.js';
 
 const GAMES = {
-  cartes: { name: 'Chromo', ico: '🃏', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
-  bombe: { name: 'Bombe à mots', ico: '💣', desc: 'Trouve un mot avec la syllabe avant que la bombe explose.', players: '1 à 8', min: 1, max: 8, module: bombe },
-  course: { name: 'Bolides', ico: '🏎️', desc: 'Course de voitures vue de dessus, 3 tours.', players: '1 à 8', min: 1, max: 8, module: course },
-  fps: { name: 'Arène', ico: '🎯', desc: 'FPS en duel sur ordinateur : le premier à 10 éliminations gagne. Seul : entraînement.', players: '1 à 2', min: 1, max: 2, module: lazy(() => import('./games/fps.js')) },
+  cartes: { name: 'Chromo', color: 'r', ico: '🃏', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
+  bombe: { name: 'Bombe à mots', color: 'b', ico: '💣', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
+  course: { name: 'Turbo', color: 'v', ico: '🏎️', desc: 'Course de voitures en 3D, vue de derrière la voiture. 3 tours.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
+  fps: { name: 'Arène', color: 'j', ico: '🎯', desc: 'FPS en duel sur ordinateur, en manches : le premier à 10 gagne. 3 classes. Seul : entraînement.', players: '1 à 2', min: 1, max: 2, module: lazy(() => import('./games/fps.js')) },
 };
 
-// Jeu chargé seulement quand on le lance (l'Arène pèse lourd à cause de la 3D).
+// Jeu chargé seulement quand on le lance (les jeux en 3D pèsent lourd).
 function lazy(loader) {
   return {
     mount(root, api) {
@@ -148,7 +147,9 @@ function renderLobby() {
   for (const [id, g] of Object.entries(GAMES)) {
     const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : ''));
     card.disabled = !isHost;
-    card.append(el('span', 'ico', g.ico), el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
+    const ico = el('span', 'ico c-' + g.color);
+    ico.append(el('i', null, g.ico));
+    card.append(ico, el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
     card.onclick = () => net.send({ t: 'select', gameId: id });
     gl.append(card);
   }

@@ -1,15 +1,12 @@
 // Bombe à mots (1 à 8 joueurs).
-// La bombe passe de joueur en joueur. Quand c'est ton tour, tape un mot qui contient
-// la syllabe affichée. La mèche est cachée : si la bombe explose dans tes mains, tu perds une vie.
-// Bonus : un mot de 12 lettres ou plus redonne une vie (3 max).
-import { WORDS, SYLLABLES, norm } from '../words.js';
+// Règle simple : quand c'est ton tour, tape un mot qui contient les lettres affichées
+// avant la fin du temps (visible). Sinon, la bombe explose : tu perds un cœur.
+// Le dernier joueur qui a encore des cœurs gagne. Seul : on compte les mots trouvés.
+import { WORDS, SYLLABLES, EXAMPLES, norm } from '../words.js';
 
-const START_LIVES = 2;
-const MAX_LIVES = 3;
-const FUSE_MIN = 12000;
-const FUSE_MAX = 25000;
-const MIN_TURN = 5000; // chaque joueur a au moins 5 s quand il reçoit la bombe
-const BONUS_LENGTH = 12;
+const START_LIVES = 3;
+const TURN_MS = 15000; // temps pour trouver un mot
+const PAUSE_MS = 3000; // pause après une explosion (le temps de lire l'exemple)
 
 const shuffle = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
@@ -34,7 +31,7 @@ export class BombeGame {
     this.typed = '';
     this.lastWord = null;
     this.phase = 'countdown';
-    this.fuseEnds = 0;
+    this.turnEnds = 0;
     this.timer = null;
     this.flash = null;
   }
@@ -67,15 +64,15 @@ export class BombeGame {
     if (!this.alive(this.holder())) this.advance();
     this.pickSyllable();
     this.typed = '';
-    const fuse = FUSE_MIN + Math.random() * (FUSE_MAX - FUSE_MIN);
-    this.setFuse(fuse);
+    this.flash = null;
+    this.setTimer();
     this.sendState();
   }
 
-  setFuse(ms) {
+  setTimer() {
     clearTimeout(this.timer);
-    this.fuseEnds = Date.now() + ms;
-    this.timer = setTimeout(() => this.explode(), ms);
+    this.turnEnds = Date.now() + TURN_MS;
+    this.timer = setTimeout(() => this.explode(), TURN_MS);
   }
 
   onMessage(id, d) {
@@ -91,25 +88,21 @@ export class BombeGame {
       const w = norm(d.word ?? '').slice(0, 40);
       let reason = null;
       if (!w) return;
-      if (!w.includes(this.syllable)) reason = `ne contient pas « ${this.syllable.toUpperCase()} »`;
-      else if (!WORDS.has(w)) reason = "n'est pas dans le dictionnaire";
-      else if (this.used.has(w)) reason = 'déjà utilisé';
+      if (!w.includes(this.syllable)) reason = `il n'y a pas « ${this.syllable.toUpperCase()} » dedans`;
+      else if (!WORDS.has(w)) reason = "ce mot n'est pas dans le dictionnaire";
+      else if (this.used.has(w)) reason = 'déjà utilisé dans cette partie';
       if (reason) {
         this.room.gbroadcast({ type: 'bad', word: w, reason });
         return;
       }
       this.used.add(w);
       this.words.set(id, this.words.get(id) + 1);
-      this.lastWord = { by: this.room.nameOf(id), word: w, syllable: this.syllable };
+      this.lastWord = { by: this.room.nameOf(id), word: String(d.word).trim().toLowerCase().slice(0, 40), syllable: this.syllable }; // affiché avec ses accents
       this.flash = null;
-      if (w.length >= BONUS_LENGTH && this.lives.get(id) < MAX_LIVES) {
-        this.lives.set(id, this.lives.get(id) + 1);
-        this.flash = `${this.room.nameOf(id)} gagne une vie avec un mot de ${w.length} lettres !`;
-      }
       if (!this.solo) this.advance();
       this.pickSyllable();
       this.typed = '';
-      if (this.fuseEnds - Date.now() < MIN_TURN) this.setFuse(MIN_TURN);
+      this.setTimer();
       this.sendState();
     }
   }
@@ -118,16 +111,21 @@ export class BombeGame {
     if (this.phase !== 'play') return;
     const id = this.holder();
     this.lives.set(id, this.lives.get(id) - 1);
-    this.flash = `BOUM ! ${this.room.nameOf(id)} perd une vie.`;
+    this.flash = `BOUM ! ${this.room.nameOf(id)} perd un cœur.`;
     if (!this.alive(id)) {
       this.out.push(id);
       this.flash = `BOUM ! ${this.room.nameOf(id)} est éliminé.`;
     }
+    // Exemples de mots qui marchaient (pris dans les mots courants, pas encore utilisés)
+    const ex = (EXAMPLES.get(this.syllable) || []).filter((w) => !this.used.has(norm(w)));
+    this.examples = shuffle([...ex]).slice(0, 3);
     this.room.gbroadcast({ type: 'boom', id });
     if (this.checkEnd()) return;
     this.phase = 'pause';
+    if (!this.solo) this.advance(); // la bombe passe au joueur suivant
     this.sendState();
-    this.timer = setTimeout(() => this.newRound(), 2500);
+    this.examples = null;
+    this.timer = setTimeout(() => this.newRound(), PAUSE_MS);
   }
 
   checkEnd() {
@@ -172,8 +170,11 @@ export class BombeGame {
       typed: this.typed,
       lastWord: this.lastWord,
       flash: this.flash,
+      examples: this.examples || null,
+      timeLeft: this.phase === 'play' ? Math.max(0, this.turnEnds - Date.now()) : 0,
+      turnMs: TURN_MS,
       winner,
-      maxLives: MAX_LIVES,
+      maxLives: START_LIVES,
     });
   }
 
@@ -196,7 +197,7 @@ export class BombeGame {
       this.advance();
       this.pickSyllable();
       this.typed = '';
-      if (this.fuseEnds - Date.now() < MIN_TURN) this.setFuse(MIN_TURN);
+      this.setTimer();
     }
     this.sendState();
   }

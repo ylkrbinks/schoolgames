@@ -985,7 +985,7 @@ export default {
         msg = roundMsg.text; cls = roundMsg.cls; sub = roundMsg.sub;
       } else if (phase === 'countdown') {
         const s = Math.ceil(left / 1000);
-        msg = s > 0 ? String(s) : 'GO !';
+        msg = s > 0 ? String(s) : 'Combattez !';
         sub = `Manche ${round} · ${CLASSES[me.cls].name} · B pour changer de classe`;
       } else if (!me.alive) {
         msg = 'Éliminé';

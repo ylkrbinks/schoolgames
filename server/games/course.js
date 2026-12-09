@@ -1,4 +1,4 @@
-// Bolides : course de voitures vue de dessus (1 à 8 joueurs), 3 tours.
+// Turbo : course de voitures en 3D, vue de derrière (1 à 8 joueurs), 3 tours.
 // Chaque navigateur calcule la physique de sa propre voiture et envoie sa position ;
 // le serveur la relaie aux autres 15 fois par seconde et gère départ / arrivée / classement.
 

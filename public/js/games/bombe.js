@@ -1,4 +1,6 @@
-// Bombe à mots : affichage.
+// Bombe à mots : affichage (même style que Chromo : tapis, places des joueurs, anneau de temps).
+import { SEAT_COLORS } from '../colors.js';
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -6,33 +8,54 @@ function el(tag, cls, text) {
   return e;
 }
 
-// Même normalisation que le serveur, pour surligner la syllabe.
+// Même normalisation que le serveur, pour surligner les lettres.
 const norm = (w) => w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/æ/g, 'ae');
 
 export default {
   mount(root, api) {
-    const players = el('div', 'b-players');
+    const seats = el('div', 'ch-seats b-seats');
+    const center = el('div', 'b-center');
+    const ring = el('div', 'b-ring');
     const bomb = el('div', 'b-bomb paused');
+    const fuse = el('i', 'b-fuse');
     const syl = el('div', 'b-syllable', '…');
-    bomb.append(syl);
+    bomb.append(fuse, syl);
+    ring.append(bomb);
+    const secs = el('div', 'b-secs');
+    center.append(ring, secs);
     const turn = el('div', 'b-turn');
     const typed = el('div', 'b-typed');
+    const form = el('div', 'b-form');
     const input = el('input', 'b-input');
     input.maxLength = 30;
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.setAttribute('autocapitalize', 'off');
-    input.placeholder = 'Tape ton mot puis Entrée';
+    input.setAttribute('enterkeyhint', 'send');
+    input.placeholder = 'Ton mot…';
+    const send = el('button', 'btn primary b-send', 'Valider');
+    form.append(input, send);
     const msg = el('div', 'b-msg');
     const flash = el('div', 'b-flash');
-    const help = el('div', 'b-help',
-      'Trouve un mot qui contient la syllabe. Les accents ne comptent pas. La mèche est cachée : sois rapide ! Un mot de 12 lettres ou plus redonne une vie.');
-    root.append(players, bomb, turn, typed, input, msg, flash, help);
+    const help = el('div', 'b-help');
+    help.append(
+      el('b', null, 'Comment jouer ?'),
+      el('span', null, ' Écris un mot qui contient les lettres de la bombe avant la fin du temps. Les accents ne comptent pas. Si le temps est écoulé, la bombe explose : tu perds un cœur ❤️.'),
+    );
+    root.append(seats, center, turn, typed, form, msg, flash, help);
 
     let s = null;
     let lastSent = '';
     let typeTimer = null;
+    let badTimer = null;
+    let raf = 0;
+    let turnEnds = 0;
     const typingByHolder = { text: '' };
+
+    const seatColor = (id) => {
+      const i = api.room()?.players.findIndex((p) => p.id === id) ?? 0;
+      return SEAT_COLORS[Math.max(0, i) % SEAT_COLORS.length];
+    };
 
     function highlight(word, syllable) {
       typed.replaceChildren();
@@ -46,36 +69,49 @@ export default {
     }
 
     function render() {
-      players.replaceChildren();
+      seats.replaceChildren();
       for (const p of s.players) {
         const dead = p.lives <= 0;
-        const box = el('div', 'b-player' + (p.id === s.holder && s.phase === 'play' ? ' turn' : '') + (dead ? ' dead' : ''));
-        box.append(el('div', null, p.id === api.me ? `${p.name} (toi)` : p.name));
-        box.append(el('div', 'lives', dead ? '—' : '♥'.repeat(p.lives)));
-        box.append(el('div', 'typing', p.id === s.holder && s.phase === 'play' ? typingByHolder.text : `${p.words} mot${p.words > 1 ? 's' : ''}`));
-        players.append(box);
+        const isTurn = p.id === s.holder && s.phase === 'play';
+        const seat = el('div', 'ch-seat b-seat' + (isTurn ? ' turn' : '') + (dead ? ' dead' : '') + (p.connected === false ? ' away' : ''));
+        seat.dataset.id = p.id;
+        const ava = el('div', 'ch-ava');
+        const inner = el('div', null, (p.name[0] || '?').toUpperCase());
+        inner.style.background = seatColor(p.id);
+        ava.append(inner);
+        const info = el('div', 'ch-seat-info');
+        info.append(el('div', 'ch-seat-name', p.id === api.me ? `${p.name} (toi)` : p.name));
+        const hearts = el('div', 'b-hearts');
+        for (let i = 0; i < s.maxLives; i++) hearts.append(el('i', i < p.lives ? 'on' : ''));
+        info.append(hearts);
+        const sub = el('div', 'b-sub', isTurn ? (typingByHolder.text || '…') : `${p.words} mot${p.words > 1 ? 's' : ''}`);
+        info.append(sub);
+        seat.append(ava, info);
+        seats.append(seat);
       }
 
       const mine = s.holder === api.me && s.phase === 'play';
       bomb.classList.toggle('paused', s.phase !== 'play');
       syl.textContent = s.phase === 'countdown' ? 'Prêts ?' : (s.syllable || '…').toUpperCase();
-      syl.style.fontSize = s.phase === 'countdown' ? '1.6rem' : '';
+      syl.classList.toggle('small', s.phase === 'countdown');
+      turnEnds = s.phase === 'play' ? Date.now() + s.timeLeft : 0;
 
       const holderName = s.players.find((p) => p.id === s.holder)?.name ?? '';
       if (s.phase === 'over') {
-        turn.textContent = s.winner ? (s.winner === api.me ? 'Tu as gagné !' : `${s.players.find((p) => p.id === s.winner)?.name} a gagné !`) : 'Partie terminée';
+        turn.textContent = s.winner ? (s.winner === api.me ? 'Tu as gagné ! 🎉' : `${s.players.find((p) => p.id === s.winner)?.name} a gagné !`) : 'Partie terminée';
         turn.className = 'b-turn';
       } else if (s.phase === 'play') {
-        turn.textContent = mine ? 'À toi ! Trouve un mot…' : `${holderName} cherche un mot…`;
+        turn.textContent = mine ? 'À toi ! Trouve un mot' : `${holderName} cherche un mot…`;
         turn.className = 'b-turn' + (mine ? ' mine' : '');
       } else if (s.phase === 'countdown') {
-        turn.textContent = 'La partie commence dans 3 secondes';
+        turn.textContent = 'La partie commence…';
         turn.className = 'b-turn';
       } else {
         turn.textContent = '';
+        turn.className = 'b-turn';
       }
 
-      input.classList.toggle('hidden', !mine);
+      form.classList.toggle('hidden', !mine);
       typed.classList.toggle('hidden', mine);
       if (mine) {
         if (document.activeElement !== input) input.focus();
@@ -83,24 +119,46 @@ export default {
         input.value = '';
         highlight(typingByHolder.text, s.syllable);
       }
-      flash.textContent = s.flash || '';
+      flash.replaceChildren();
+      if (s.flash) flash.append(el('div', null, s.flash));
+      if (s.examples?.length) {
+        const ex = el('div', 'b-examples');
+        ex.append(el('span', null, 'Ça marchait avec : '));
+        for (const w of s.examples) ex.append(el('b', null, w.toUpperCase()));
+        flash.append(ex);
+      }
       if (s.lastWord && !msg.classList.contains('bad')) {
-        msg.textContent = `Dernier mot : ${s.lastWord.word.toUpperCase()} (${s.lastWord.by})`;
+        msg.replaceChildren(document.createTextNode(`${s.lastWord.by} a trouvé `), el('b', null, s.lastWord.word.toUpperCase()));
       }
     }
 
+    // anneau de temps autour de la bombe + secondes restantes
+    function tick() {
+      raf = requestAnimationFrame(tick);
+      if (!s) return;
+      const left = turnEnds ? Math.max(0, turnEnds - Date.now()) : 0;
+      const p = s.phase === 'play' ? left / s.turnMs : 0;
+      ring.style.setProperty('--p', String(p * 100));
+      ring.classList.toggle('low', s.phase === 'play' && left < 5000);
+      secs.textContent = s.phase === 'play' ? `${Math.ceil(left / 1000)} s` : '';
+      const ava = seats.querySelector('.b-seat.turn .ch-ava');
+      if (ava) ava.style.setProperty('--p', String(p * 100));
+    }
+    raf = requestAnimationFrame(tick);
+
+    function submit() {
+      const w = input.value.trim();
+      if (w) api.send({ a: 'submit', word: w });
+      input.focus();
+    }
     input.addEventListener('input', () => {
       clearTimeout(typeTimer);
       typeTimer = setTimeout(() => {
         if (input.value !== lastSent) { lastSent = input.value; api.send({ a: 'type', text: input.value }); }
       }, 80);
     });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        const w = input.value.trim();
-        if (w) api.send({ a: 'submit', word: w });
-      }
-    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+    send.addEventListener('click', submit);
 
     return {
       onMessage(d) {
@@ -118,19 +176,19 @@ export default {
           typingByHolder.text = d.text;
           if (s && s.holder !== api.me) {
             highlight(d.text, s.syllable);
-            const box = players.querySelector('.b-player.turn .typing');
-            if (box) box.textContent = d.text;
+            const box = seats.querySelector('.b-seat.turn .b-sub');
+            if (box) box.textContent = d.text || '…';
           }
         } else if (d.type === 'bad') {
-          msg.textContent = `${d.word.toUpperCase()} : ${d.reason}`;
+          msg.replaceChildren(el('b', null, d.word.toUpperCase()), document.createTextNode(` : ${d.reason}`));
           msg.classList.add('bad');
           const target = s && s.holder === api.me ? input : typed;
           target.classList.remove('shake');
           void target.offsetWidth;
           target.classList.add('shake');
           if (s && s.holder === api.me) input.select();
-          clearTimeout(this.badTimer);
-          this.badTimer = setTimeout(() => msg.classList.remove('bad'), 1500);
+          clearTimeout(badTimer);
+          badTimer = setTimeout(() => msg.classList.remove('bad'), 1800);
         } else if (d.type === 'boom') {
           bomb.classList.remove('boom');
           void bomb.offsetWidth;
@@ -140,7 +198,7 @@ export default {
           root.classList.add('shake');
         }
       },
-      unmount() { clearTimeout(typeTimer); },
+      unmount() { clearTimeout(typeTimer); clearTimeout(badTimer); cancelAnimationFrame(raf); },
     };
   },
 };
