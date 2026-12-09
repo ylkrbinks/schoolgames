@@ -1,8 +1,11 @@
-// Arène : FPS en duel (1 ou 2 joueurs), en manches : le premier à 10 manches gagne.
+// Arène : FPS jusqu'à 8 joueurs. Trois modes (voir MODES dans shared.js) :
+//  - Duel et Équipes : en manches, une équipe gagne la manche quand l'autre est éliminée (pas de réapparition).
+//  - Chacun pour soi : on réapparaît, le premier à 25 éliminations gagne (ou le meilleur à la fin du temps).
+// Seul dans la partie : entraînement (on réapparaît, pas de chrono).
 // Chaque navigateur calcule les déplacements de son joueur et envoie sa position 30 fois/s.
 // Le serveur fait foi pour les combats : il vérifie chaque tir (avec compensation de latence),
 // gère la vie, les classes, les manches et le score.
-import { MAPS, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
@@ -15,24 +18,29 @@ const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 export class FpsGame {
-  constructor(room, ids) {
+  constructor(room, ids, opts = {}) {
     this.room = room;
     this.playerIds = [...ids];
-    this.map = MAPS[0];
+    this.mode = MODES[opts.mode] ? opts.mode : 'duel';
+    this.M = MODES[this.mode];
+    this.mapIndex = MAPS[Number(opts.map)] ? Number(opts.map) : 0;
+    this.map = MAPS[this.mapIndex];
     this.phase = 'countdown'; // countdown -> play -> roundEnd -> countdown ... -> over
     this.round = 0;
     this.phaseEnd = 0; // fin de la phase en cours (ms)
+    this.teamRounds = [0, 0];
     this.players = new Map();
+    // Équipes équilibrées (1 sur 2) ; en chacun pour soi, chacun sa couleur.
     ids.forEach((id, i) => {
       this.players.set(id, {
         id,
-        slot: i, // 0 = côté A, 1 = côté B
+        team: this.M.teams ? i % 2 : -1,
+        color: i,
         pos: [0, 0, 0],
         yaw: 0,
         pitch: 0,
         hp: PLAYER.maxHp,
         alive: true,
-        rounds: 0,
         kills: 0,
         deaths: 0,
         seq: 0, // numéro de vie (ignore les positions d'une vie précédente)
@@ -45,14 +53,21 @@ export class FpsGame {
         crouch: false,
         cls: 0,
         nextCls: 0,
+        knife: 0,
         weapon: 0,
       });
     });
+    const [x0, z0, x1, z1] = this.map.bounds;
+    this.limits = [x0 - 2, z0 - 2, x1 + 2, z1 + 2];
     this.timers = [];
     this.roundTimer = null;
   }
 
   get solo() { return this.playerIds.length < 2; }
+  get rounds() { return this.M.rounds && !this.solo; } // en manches (sinon on réapparaît)
+  connected(p) { return this.room.players.has(p.id); }
+  enemies(a, b) { return a !== b && (a.team < 0 || a.team !== b.team); }
+  lo(p) { return loadout(p.cls, p.knife); }
 
   start() {
     this.snapTimer = setInterval(() => this.snapshot(), SNAP_MS);
@@ -71,55 +86,81 @@ export class FpsGame {
     this.round += 1;
     this.phase = 'countdown';
     this.phaseEnd = Date.now() + RULES.countdownMs;
+    this.usedSpawns = new Set();
     for (const p of this.players.values()) {
       p.cls = p.nextCls;
-      p.weapon = loadout(p.cls)[0];
+      p.weapon = this.lo(p)[0];
       this.spawn(p, true);
     }
+    this.usedSpawns = null;
     if (first) for (const id of this.playerIds) this.sendInit(id);
     this.broadcastPhase();
     this.later(RULES.countdownMs, () => {
       this.phase = 'play';
-      this.phaseEnd = this.solo ? 0 : Date.now() + RULES.roundMs;
+      const ms = this.solo ? 0 : this.rounds ? this.M.roundMs : this.M.timeMs;
+      this.phaseEnd = ms ? Date.now() + ms : 0;
       this.broadcastPhase();
-      if (!this.solo) this.later(RULES.roundMs, () => this.endRound(this.timeoutWinner()));
+      if (!ms) return;
+      if (this.rounds) this.later(ms, () => this.endRound(this.timeoutWinner()));
+      else this.later(ms, () => this.finish());
     });
   }
 
-  // Temps écoulé : celui qui a le plus de vie gagne la manche (sinon égalité).
-  timeoutWinner() {
-    const ps = [...this.players.values()].filter((p) => this.room.players.has(p.id) && p.alive);
-    if (ps.length < 2) return ps[0] ?? null;
-    ps.sort((a, b) => b.hp - a.hp);
-    return ps[0].hp > ps[1].hp ? ps[0] : null;
+  alive(team) {
+    return [...this.players.values()].filter((p) => p.team === team && p.alive && this.connected(p));
   }
 
-  endRound(winner) {
+  // Temps écoulé : l'équipe qui a le plus de joueurs en vie (puis le plus de vie) gagne la manche.
+  timeoutWinner() {
+    const a = this.alive(0), b = this.alive(1);
+    if (a.length !== b.length) return a.length > b.length ? 0 : 1;
+    const ha = a.reduce((s, p) => s + p.hp, 0), hb = b.reduce((s, p) => s + p.hp, 0);
+    return ha === hb ? null : ha > hb ? 0 : 1;
+  }
+
+  endRound(team) {
     if (this.phase !== 'play') return;
     this.phase = 'roundEnd';
     this.phaseEnd = Date.now() + RULES.roundEndMs;
-    if (winner) winner.rounds += 1;
-    const done = winner && winner.rounds >= RULES.roundsToWin;
-    this.room.gbroadcast({ type: 'roundEnd', round: this.round, winner: winner?.id ?? null, scores: this.scores(), last: !!done });
+    if (team != null) this.teamRounds[team] += 1;
+    const done = team != null && this.teamRounds[team] >= this.M.roundsToWin;
+    this.room.gbroadcast({ type: 'roundEnd', round: this.round, team: team ?? null, teamRounds: this.teamRounds, scores: this.scores(), last: !!done });
     this.broadcastPhase();
     this.later(RULES.roundEndMs, () => (done ? this.finish() : this.nextRound()));
   }
 
+  // Après une élimination ou un départ : une équipe entièrement éliminée perd la manche.
+  checkRound() {
+    if (!this.rounds || this.phase !== 'play') return;
+    const a = this.alive(0).length, b = this.alive(1).length;
+    if (a && b) return;
+    this.endRound(a ? 0 : b ? 1 : null);
+  }
+
   // ---------- apparition ----------
   pickSpawn(p, first) {
-    const sp = this.map.spawns;
-    if (first) return sp[p.slot === 0 ? 0 : 3];
-    // Le point le plus loin des adversaires vivants.
-    const enemies = [...this.players.values()].filter((o) => o !== p && o.alive);
-    let best = sp[0], bestD = -1;
-    for (const s of sp) {
-      const d = enemies.length ? Math.min(...enemies.map((e) => len(sub(e.pos, s)))) : Math.random();
-      if (d > bestD) { bestD = d; best = s; }
+    const S = this.map.spawns;
+    if (first && p.team >= 0 && !this.solo) {
+      // Début de manche : chaque joueur d'une équipe à son point (côté A ou B).
+      const list = p.team === 0 ? S.a : S.b;
+      const mates = [...this.players.values()].filter((o) => o.team === p.team);
+      return list[mates.indexOf(p) % list.length];
     }
-    return best;
+    // Sinon : un des points les plus éloignés des adversaires vivants (un peu au hasard).
+    const foes = [...this.players.values()].filter((o) => this.enemies(o, p) && o.alive && this.connected(o));
+    const list = p.team >= 0 && this.solo ? S.a : S.ffa;
+    const scored = list.map((s) => {
+      let d = foes.length ? Math.min(...foes.map((e) => len(sub(e.pos, s)))) : 50 * Math.random();
+      if (this.usedSpawns?.has(s)) d -= 100;
+      return { s, d: d + Math.random() * 6 };
+    }).sort((x, y) => y.d - x.d);
+    const s = scored[0].s;
+    this.usedSpawns?.add(s);
+    return s;
   }
 
   spawn(p, first = false) {
+    if (!first) { p.cls = p.nextCls; p.weapon = this.lo(p)[0]; } // nouvelle classe à la réapparition
     const s = this.pickSpawn(p, first);
     p.pos = [s[0], s[1], s[2]];
     p.yaw = s[3];
@@ -133,7 +174,7 @@ export class FpsGame {
     const protect = first ? 0 : RULES.protectMs;
     p.protectUntil = Date.now() + protect;
     p.lastMove = Date.now();
-    this.room.gbroadcast({ type: 'spawn', id: p.id, seq: p.seq, pos: p.pos, yaw: p.yaw, protect, cls: p.cls });
+    this.room.gbroadcast({ type: 'spawn', id: p.id, seq: p.seq, pos: p.pos, yaw: p.yaw, protect, cls: p.cls, knife: p.knife });
   }
 
   // ---------- messages ----------
@@ -141,13 +182,16 @@ export class FpsGame {
     const now = Date.now();
     this.room.gsend(id, {
       type: 'init',
-      map: 0,
+      mode: this.mode,
+      map: this.mapIndex,
       phase: this.phase,
       round: this.round,
+      teamRounds: this.teamRounds,
+      solo: this.solo,
       phaseIn: this.phaseEnd ? this.phaseEnd - now : 0,
       players: [...this.players.values()].map((p) => ({
-        id: p.id, name: this.room.nameOf(p.id), slot: p.slot, rounds: p.rounds, kills: p.kills, deaths: p.deaths,
-        alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls,
+        id: p.id, name: this.room.nameOf(p.id), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
+        alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls, knife: p.knife,
       })),
     });
   }
@@ -157,13 +201,13 @@ export class FpsGame {
   }
 
   scores() {
-    return [...this.players.values()].map((p) => [p.id, p.rounds, p.kills, p.deaths]);
+    return [...this.players.values()].map((p) => [p.id, p.kills, p.deaths]);
   }
 
   snapshot() {
     const p = [];
     for (const pl of this.players.values()) {
-      if (!this.room.players.has(pl.id)) continue;
+      if (!this.connected(pl)) continue;
       p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, pl.hp, pl.crouch ? 1 : 0, pl.weapon]);
     }
     this.room.gbroadcast({ type: 'snap', t: Date.now(), p });
@@ -183,15 +227,24 @@ export class FpsGame {
       if (!Number.isInteger(d.c) || !CLASSES[d.c]) return;
       p.nextCls = d.c;
       // Pendant le compte à rebours (ou à l'entraînement), le changement est immédiat.
-      if (this.phase === 'countdown' || this.solo) { p.cls = d.c; p.weapon = loadout(p.cls)[0]; }
+      if (this.phase === 'countdown' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; }
       this.room.gsend(id, { type: 'cls', cls: p.cls, next: p.nextCls });
+      return;
+    }
+
+    if (d.a === 'knife') {
+      if (!Number.isInteger(d.k) || KNIVES[d.k] == null) return;
+      const holding = WEAPONS[p.weapon]?.knife;
+      p.knife = d.k;
+      if (holding) p.weapon = KNIVES[d.k];
       return;
     }
 
     if (d.a === 'st') {
       if (!p.alive || d.s !== p.seq || !Array.isArray(d.p) || d.p.length !== 3 || !d.p.every(finite)) return;
       if (!finite(d.y) || !finite(d.pi)) return;
-      const np = d.p.map((v) => Math.max(-60, Math.min(60, v)));
+      const [lx0, lz0, lx1, lz1] = this.limits;
+      const np = [Math.max(lx0, Math.min(lx1, d.p[0])), Math.max(-30, Math.min(40, d.p[1])), Math.max(lz0, Math.min(lz1, d.p[2]))];
       const dt = Math.max(0.03, (now - p.lastMove) / 1000);
       if (len(sub(np, p.pos)) > MAX_SPEED * dt + 1) {
         // Déplacement impossible : on renvoie le joueur à sa dernière position connue.
@@ -203,7 +256,7 @@ export class FpsGame {
       p.pitch = Math.max(-1.6, Math.min(1.6, d.pi));
       p.lastMove = now;
       p.crouch = d.c === 1;
-      if (loadout(p.cls).includes(d.w)) p.weapon = d.w;
+      if (this.lo(p).includes(d.w)) p.weapon = d.w;
       p.history.push({ t: now, pos: [...np], crouch: p.crouch });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
       return;
@@ -211,7 +264,7 @@ export class FpsGame {
 
     if (d.a === 'shot') {
       if (!p.alive || this.phase !== 'play') return;
-      if (!loadout(p.cls).includes(d.w)) return;
+      if (!this.lo(p).includes(d.w)) return;
       const w = WEAPONS[d.w];
       if (now - (p.lastShotBy[d.w] ?? 0) < w.fireDelay * 0.8 || now - p.lastShot < 50) return;
       if (!Array.isArray(d.o) || !Array.isArray(d.d) || !d.o.every(finite) || !d.d.every(finite)) return;
@@ -249,7 +302,8 @@ export class FpsGame {
     let hit = null, target = null;
     const rewind = Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
     for (const t of this.players.values()) {
-      if (t === shooter || !t.alive || !this.room.players.has(t.id)) continue;
+      // Pas de tir ami : les balles traversent les coéquipiers.
+      if (!this.enemies(shooter, t) || !t.alive || !this.connected(t)) continue;
       const past = this.posAt(t, now - rewind);
       const r = rayPlayer(o, d, past.pos, past.crouch);
       if (r && r.t < wall.t && r.t < W.range && (!hit || r.t < hit.t)) { hit = r; target = t; }
@@ -274,33 +328,46 @@ export class FpsGame {
     victim.alive = false;
     victim.deaths += 1;
     if (killer) killer.kills += 1;
-    this.room.gbroadcast({
-      type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon,
-      scores: this.scores(), respawn: this.solo ? RULES.respawnMs : 0,
-    });
-    if (this.solo) {
+    const respawn = this.rounds ? 0 : RULES.respawnMs;
+    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn });
+    if (!this.rounds) {
+      if (!this.solo && killer && killer.kills >= this.M.killsToWin) return this.finish();
       this.timers.push(setTimeout(() => {
         if (this.phase !== 'over' && this.players.has(victim.id)) this.spawn(victim);
       }, RULES.respawnMs));
       return;
     }
-    // En duel, une élimination termine la manche.
-    this.endRound(killer && killer !== victim ? killer : this.timeoutWinner());
+    this.checkRound();
   }
 
   finish() {
     if (this.phase === 'over') return;
     this.phase = 'over';
     clearTimeout(this.roundTimer);
-    const ranking = [...this.players.values()]
-      .filter((p) => this.room.players.has(p.id))
-      .sort((a, b) => b.rounds - a.rounds || b.kills - a.kills || a.deaths - b.deaths);
-    const tie = ranking.length > 1 && ranking[0].rounds === ranking[1].rounds;
-    this.room.gbroadcast({ type: 'over', winner: tie ? null : ranking[0]?.id ?? null, scores: this.scores() });
-    const results = ranking.map((p, i) => ({
-      name: this.room.nameOf(p.id),
-      info: `${i === 0 && !tie && ranking.length > 1 ? 'a gagné ! ' : ''}${p.rounds} manche${p.rounds > 1 ? 's' : ''} · ${p.kills} élim.`,
-    }));
+    const present = [...this.players.values()].filter((p) => this.connected(p));
+    const deaths = (p) => `${p.deaths} mort${p.deaths > 1 ? 's' : ''}`;
+    let winner = null, team = null, results;
+    if (this.M.teams) {
+      const [ra, rb] = this.teamRounds;
+      team = ra === rb ? null : ra > rb ? 0 : 1;
+      // En duel, le gagnant est un joueur ; en équipes, une équipe.
+      const ranking = present.sort((a, b) => (b.team === team) - (a.team === team) || b.kills - a.kills || a.deaths - b.deaths);
+      if (this.mode === 'duel' && team != null) winner = ranking.find((p) => p.team === team)?.id ?? null;
+      const teamName = (t) => (t === 0 ? 'Rouges' : 'Bleus');
+      results = ranking.map((p) => ({
+        name: this.room.nameOf(p.id),
+        info: `${team != null && p.team === team && present.length > 1 ? 'a gagné ! ' : ''}${this.mode === 'duel' ? '' : `${teamName(p.team)} · `}${p.kills} élim. · ${deaths(p)}`,
+      }));
+    } else {
+      const ranking = present.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+      const tie = ranking.length > 1 && ranking[0].kills === ranking[1].kills && ranking[0].deaths === ranking[1].deaths;
+      winner = tie ? null : ranking[0]?.id ?? null;
+      results = ranking.map((p, i) => ({
+        name: this.room.nameOf(p.id),
+        info: `${i === 0 && !tie && ranking.length > 1 ? 'a gagné ! ' : ''}${p.kills} élim. · ${deaths(p)}`,
+      }));
+    }
+    this.room.gbroadcast({ type: 'over', winner, team, teamRounds: this.teamRounds, scores: this.scores() });
     clearInterval(this.snapTimer);
     clearInterval(this.pingTimer);
     this.timers.push(setTimeout(() => this.room.endGame(results), 6000));
@@ -309,13 +376,23 @@ export class FpsGame {
   onRejoin(id) { this.sendInit(id); }
 
   onLeave(id) {
+    const p = this.players.get(id);
     this.players.delete(id);
     if (this.phase === 'over') return;
-    const left = [...this.players.values()].filter((p) => this.room.players.has(p.id));
+    const left = [...this.players.values()].filter((x) => this.connected(x));
     if (left.length === 0) return this.room.endGame(null);
-    // En duel, si l'adversaire part, l'autre gagne.
-    if (this.playerIds.length > 1 && left.length === 1) {
-      left[0].rounds = Math.max(left[0].rounds, RULES.roundsToWin);
+    if (this.playerIds.length < 2) return;
+    this.room.gbroadcast({ type: 'left', id });
+    if (this.M.teams) {
+      // Une équipe vide : l'autre gagne la partie.
+      for (const t of [0, 1]) {
+        if (!left.some((x) => x.team === t)) {
+          this.teamRounds[1 - t] = Math.max(this.teamRounds[1 - t], this.M.roundsToWin);
+          return this.finish();
+        }
+      }
+      if (p?.alive) this.checkRound();
+    } else if (left.length === 1) {
       this.finish();
     }
   }

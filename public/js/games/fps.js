@@ -1,12 +1,12 @@
-// Arène : FPS en duel, en manches (le premier à 10 manches gagne).
+// Arène : FPS jusqu'à 8 joueurs. Modes : Duel, Équipes (en manches) et Chacun pour soi. 3 cartes.
 // ZQSD/WASD : se déplacer · souris : viser · clic gauche : tirer · clic droit : viser / lunette
-// Espace : sauter · Maj ou C : s'accroupir (en courant = glissade)
+// Espace : sauter · Maj ou C : s'accroupir (en courant = glissade) · F : inspecter l'arme
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
-import { MAPS, PLAYER, WEAPONS, CLASSES, RULES, SWITCH_MS, loadout, rayMap, rayPlayer } from './fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, loadout, rayMap, rayPlayer } from './fps/shared.js';
 import { buildWorld, glowTexture } from './fps/world.js';
-import { createAvatar, TEAM_COLORS } from './fps/avatar.js';
+import { createAvatar, playerColor } from './fps/avatar.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
 
 // Physique du joueur (mètres, secondes)
@@ -39,10 +39,54 @@ const KEYS = {
   Space: 'jump', KeyR: 'reload', Tab: 'score',
   ShiftLeft: 'crouch', ShiftRight: 'crouch', KeyC: 'crouch',
   Digit1: 'w1', Digit2: 'w2', Digit3: 'w3', Numpad1: 'w1', Numpad2: 'w2', Numpad3: 'w3',
-  KeyB: 'class',
+  KeyB: 'class', KeyF: 'inspect',
 };
 const CROSS_COLORS = { blanc: '#ffffff', vert: '#3dff8a', cyan: '#36e6ff', jaune: '#ffe23d', rose: '#ff5cc8', rouge: '#ff3b4a' };
-const DEFAULTS = { sens: 1, adsSens: 0.7, fov: 80, quality: 'haute', cross: 'blanc', fullscreen: true, showFps: false, bob: true };
+const CROSS_STYLES = [['croix', 'Croix'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['point', 'Point'], ['cercle', 'Cercle'], ['cerclepoint', 'Cercle + point']];
+const DEFAULTS = {
+  sens: 1, adsSens: 0.7, fov: 80, quality: 'haute', fullscreen: true, showFps: false, bob: true, knife: 0,
+  // viseur
+  crossStyle: 'croix', crossColor: '#ffffff', crossSize: 9, crossThick: 2, crossGap: 5, crossOutline: true, crossDyn: true, crossAlpha: 1,
+};
+const TEAM_NAMES = ['Rouges', 'Bleus'];
+const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
+const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+
+// Dessine le viseur au centre d'un canvas de 160 px. gap = écart au centre (px).
+function drawCross(cv, o, gap, melee) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const S = 160;
+  if (cv.width !== S * dpr) cv.width = cv.height = S * dpr;
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, S, S);
+  const c = S / 2, t = o.crossThick, L = o.crossSize, gp = Math.round(gap);
+  const style = melee ? 'point' : o.crossStyle;
+  const rects = [];
+  let circle = 0;
+  if (style === 'croix' || style === 'croixpoint' || style === 't') {
+    const a = Math.round(c - t / 2);
+    if (style !== 't') rects.push([a, c - gp - L, t, L]);
+    rects.push([a, c + gp, t, L], [c - gp - L, a, L, t], [c + gp, a, L, t]);
+  }
+  if (style === 'cercle' || style === 'cerclepoint') circle = gp + L * 0.6;
+  if (style === 'point' || style.endsWith('point')) {
+    const d = Math.max(2, t + (melee ? 2 : 0));
+    rects.push([Math.round(c - d / 2), Math.round(c - d / 2), d, d]);
+  }
+  g.globalAlpha = o.crossAlpha;
+  const paint = (color, grow) => {
+    g.fillStyle = color;
+    for (const [x, y, w, h] of rects) g.fillRect(x - grow, y - grow, w + grow * 2, h + grow * 2);
+    if (circle) {
+      g.strokeStyle = color;
+      g.lineWidth = Math.max(1, t * 0.75) + grow * 2;
+      g.beginPath(); g.arc(c, c, circle, 0, Math.PI * 2); g.stroke();
+    }
+  };
+  if (o.crossOutline) paint('rgba(0,0,0,0.85)', 1);
+  paint(o.crossColor, 0);
+}
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -58,7 +102,12 @@ const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 function loadSettings() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('fps-settings') || '{}') }; } catch { return { ...DEFAULTS }; }
+  let s;
+  try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('fps-settings') || '{}') }; } catch { s = { ...DEFAULTS }; }
+  if (s.cross && CROSS_COLORS[s.cross] && s.crossColor === DEFAULTS.crossColor) s.crossColor = CROSS_COLORS[s.cross]; // ancien réglage
+  delete s.cross;
+  if (!KNIVES[s.knife]) s.knife = 0;
+  return s;
 }
 
 export default {
@@ -70,8 +119,8 @@ export default {
     // ---------- interface ----------
     const canvas = el('canvas', 'f-canvas');
     const hud = el('div', 'f-hud');
-    const cross = el('div', 'f-cross');
-    for (let i = 0; i < 4; i++) cross.append(el('i'));
+    const cross = el('canvas', 'f-cross');
+    let crossKey = '';
     const hitm = el('div', 'f-hit');
     for (let i = 0; i < 4; i++) hitm.append(el('i'));
     const scope = el('div', 'f-scope hidden');
@@ -152,9 +201,12 @@ export default {
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
       crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpReady: true, airCap: 0, ads: false, adsK: 0,
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
+      knife: settings.knife, inspectT: 0, inspectDur: 0, drawT: 0, team: 0, color: 0,
     };
     const remotes = new Map(); // id -> { avatar, snaps, ... }
-    const info = new Map(); // id -> { name, slot, rounds, kills, deaths }
+    const info = new Map(); // id -> { name, team, color, kills, deaths }
+    let mode = 'duel', M = MODES.duel, mapIndex = 0, solo = true, teamRounds = [0, 0];
+    let spect = null; // coéquipier regardé quand on est éliminé (en manches)
     const keys = {};
     let firing = false; // clic gauche maintenu
     let fireQueued = false; // un clic (armes semi-automatiques)
@@ -178,7 +230,7 @@ export default {
     // ---------- armes en main ----------
     const views = new Map(); // index d'arme -> vue
     let view = null;
-    let teamColor = TEAM_COLORS[0];
+    let teamColor = playerColor(0, 0);
     function getView(wi) {
       if (views.has(wi)) return views.get(wi);
       const w = WEAPONS[wi];
@@ -221,16 +273,18 @@ export default {
 
     function applyLoadout(cls) {
       me.cls = cls;
-      const lo = loadout(cls);
+      const lo = loadout(cls, me.knife);
       me.ammo = {};
       for (const wi of lo) me.ammo[wi] = WEAPONS[wi].mag;
       me.reloadEnd = 0;
       selectSlot(0, true);
     }
     function selectSlot(slot, instant = false) {
-      const lo = loadout(me.cls);
+      const lo = loadout(me.cls, me.knife);
       const wi = lo[slot];
       if (wi == null || (wi === me.weapon && view && !instant)) return;
+      stopInspect();
+      if (WEAPONS[wi].knife && !instant) me.drawT = performance.now();
       me.slot = slot;
       me.weapon = wi;
       me.reloadEnd = 0;
@@ -238,6 +292,31 @@ export default {
       me.switchEnd = performance.now() + (instant ? 0 : SWITCH_MS);
       me.nextShot = Math.max(me.nextShot, me.switchEnd);
       showView(wi);
+    }
+
+    // Inspection (touche F) : on regarde son arme sous toutes les coutures.
+    function startInspect() {
+      const now = performance.now();
+      if (!me.alive || phase === 'over' || me.reloadEnd || now < me.switchEnd || me.ads || !view) return;
+      if (me.inspectT && now - me.inspectT < me.inspectDur * 0.85) return;
+      me.drawT = 0;
+      me.inspectT = now;
+      me.inspectDur = W().knife ? 2700 : 2300;
+    }
+    function stopInspect() {
+      if (!me.inspectT) return;
+      me.inspectT = 0;
+      view?.trick?.(0, 'inspect');
+    }
+    function chooseKnife(k) {
+      if (KNIVES[k] == null) return;
+      settings.knife = k;
+      saveSettings();
+      me.knife = k;
+      api.send({ a: 'knife', k });
+      if (me.slot === 2) { me.weapon = -1; selectSlot(2); }
+      renderSlots();
+      renderMenu();
     }
 
     // ---------- carte et collisions ----------
@@ -402,6 +481,7 @@ export default {
       fireQueued = false;
       if (me.reloadEnd) return;
       if (!w.melee && me.ammo[me.weapon] <= 0) { startReload(now); return; }
+      stopInspect();
       if (!w.melee) me.ammo[me.weapon] -= 1;
       me.nextShot = now + w.fireDelay;
       const d = aimDir(currentSpread());
@@ -442,6 +522,7 @@ export default {
     function startReload(now) {
       const w = W();
       if (w.melee || me.reloadEnd || me.ammo[me.weapon] === w.mag || !me.alive) return;
+      stopInspect();
       me.reloadEnd = now + w.reloadMs;
     }
 
@@ -522,8 +603,10 @@ export default {
     function addFeed(killer, victim, head, w) {
       const row = el('div', 'row');
       const k = info.get(killer), v = info.get(victim);
-      const kn = el('b', 's' + (k?.slot ?? 0), k ? k.name : '');
-      const vn = el('b', 's' + (v?.slot ?? 0), v ? v.name : '?');
+      const kn = el('b', null, k ? k.name : '');
+      const vn = el('b', null, v ? v.name : '?');
+      if (k) kn.style.color = hex(playerColor(k.team, k.color));
+      if (v) vn.style.color = hex(playerColor(v.team, v.color));
       row.append(kn, el('span', 'gun', (WEAPONS[w]?.name ?? '') + (head ? ' · tête' : '')), vn);
       if (!killer) row.replaceChildren(vn, el('span', 'gun', 's’est éliminé'));
       feed.prepend(row);
@@ -532,40 +615,64 @@ export default {
       while (feed.children.length > 5) feed.lastChild.remove();
     }
     function setScores(scores) {
-      for (const [id, r, k, dd] of scores) { const p = info.get(id); if (p) { p.rounds = r; p.kills = k; p.deaths = dd; } }
+      for (const [id, k, dd] of scores) { const p = info.get(id); if (p) { p.kills = k; p.deaths = dd; } }
       renderScores();
     }
+    const teamLabel = (t) => (mode === 'duel' ? [...info.values()].find((p) => p.team === t)?.name ?? TEAM_NAMES[t] : TEAM_NAMES[t]);
     function renderScores() {
-      const ids = [...info.keys()].sort((a, b) => info.get(a).slot - info.get(b).slot);
-      const box = (id, elx) => {
+      const ids = [...info.keys()];
+      const fill = (elx, title, value, pips, mine, color) => {
         elx.replaceChildren();
-        if (!id) { elx.classList.add('empty'); elx.append(el('span', null, 'Entraînement')); return; }
-        const p = info.get(id);
         elx.classList.remove('empty');
-        const pips = el('div', 'pips');
-        for (let i = 0; i < RULES.roundsToWin; i++) pips.append(el('i', i < p.rounds ? 'on' : ''));
+        elx.style.setProperty('--tc', hex(color));
         const txt = el('div', 'txt');
-        txt.append(el('span', 'n', p.name + (id === api.me ? ' (toi)' : '')), pips);
-        elx.append(txt, el('b', null, String(p.rounds)));
+        txt.append(el('span', 'n', title + (mine ? ' (toi)' : '')));
+        if (pips) {
+          const row = el('div', 'pips');
+          for (let i = 0; i < pips[1]; i++) row.append(el('i', i < pips[0] ? 'on' : ''));
+          txt.append(row);
+        }
+        elx.append(txt, el('b', null, String(value)));
       };
-      box(ids[0], scoreL);
-      box(ids[1], scoreR);
+      top.classList.toggle('ffa', !M.teams && !solo);
+      if (solo) {
+        scoreL.replaceChildren(el('span', null, 'Entraînement'));
+        scoreL.classList.add('empty');
+        scoreR.replaceChildren();
+        scoreR.classList.add('empty');
+      } else if (M.teams) {
+        for (const t of [0, 1]) fill(t ? scoreR : scoreL, teamLabel(t), teamRounds[t], [teamRounds[t], M.roundsToWin], me.team === t, playerColor(t, 0));
+      } else {
+        // Chacun pour soi : moi à gauche, le meilleur des autres à droite
+        const mine = info.get(api.me);
+        const best = ids.filter((id) => id !== api.me).sort((a, b) => info.get(b).kills - info.get(a).kills)[0];
+        if (mine) fill(scoreL, mine.name, mine.kills, null, true, playerColor(-1, mine.color));
+        if (best) { const p = info.get(best); fill(scoreR, p.name, p.kills, null, false, playerColor(-1, p.color)); }
+        else { scoreR.replaceChildren(); scoreR.classList.add('empty'); }
+      }
       // tableau détaillé (Tab)
-      board.replaceChildren(el('h3', null, `Duel : premier à ${RULES.roundsToWin} manches`));
+      const title = solo ? 'Entraînement' : M.teams ? `${M.name} : ${mode === 'duel' ? 'premier' : 'première équipe'} à ${M.roundsToWin} manches` : `${M.name} : premier à ${M.killsToWin} éliminations`;
+      board.replaceChildren(el('h3', null, `${title} · ${MAPS[mapIndex].name}`));
       const head = el('div', 'row head');
-      head.append(el('span', 'n', 'Joueur'), el('span', null, 'Manches'), el('span', null, 'Élim.'), el('span', null, 'Morts'));
+      head.append(el('span', 'n', 'Joueur'), el('span', null, 'Élim.'), el('span', null, 'Morts'));
       board.append(head);
-      for (const id of ids) {
+      const order = ids.sort((a, b) => {
+        const pa = info.get(a), pb = info.get(b);
+        return (M.teams ? pa.team - pb.team : 0) || pb.kills - pa.kills || pa.deaths - pb.deaths;
+      });
+      for (const id of order) {
         const p = info.get(id);
-        const row = el('div', 'row s' + p.slot);
-        row.append(el('span', 'n', p.name), el('span', null, String(p.rounds)), el('span', null, String(p.kills)), el('span', null, String(p.deaths)));
+        const row = el('div', 'row' + (id === api.me ? ' me' : ''));
+        const n = el('span', 'n', p.name);
+        n.style.color = hex(playerColor(p.team, p.color));
+        row.append(n, el('span', null, String(p.kills)), el('span', null, String(p.deaths)));
         board.append(row);
       }
     }
     function renderSlots() {
       slots.replaceChildren();
-      loadout(me.cls).forEach((wi, i) => {
-        const s = el('span', i === me.slot ? 'on' : '', `${i + 1} ${WEAPONS[wi].name}`);
+      loadout(me.cls, me.knife).forEach((wi, i) => {
+        const s = el('span', i === me.slot ? 'on' : '', `${i + 1} ${WEAPONS[wi].short ?? WEAPONS[wi].name}`);
         slots.append(s);
       });
     }
@@ -574,7 +681,7 @@ export default {
     function renderMenu() {
       menuBox.replaceChildren();
       const tabs = el('div', 'tabs');
-      for (const [id, t] of [['jouer', 'Jouer'], ['classe', 'Classe'], ['params', 'Paramètres'], ['touches', 'Commandes']]) {
+      for (const [id, t] of [['jouer', 'Jouer'], ['classe', 'Classe'], ['viseur', 'Viseur'], ['params', 'Paramètres'], ['touches', 'Commandes']]) {
         const b = el('button', 'tab' + (menuTab === id ? ' on' : ''), t);
         b.onclick = () => { menuTab = id; renderMenu(); };
         tabs.append(b);
@@ -587,14 +694,21 @@ export default {
       play.onclick = () => lock();
 
       if (menuTab === 'jouer') {
-        body.append(el('h2', null, 'Arène : Duel'));
+        body.append(el('h2', null, `Arène : ${solo ? 'Entraînement' : M.name}`));
+        body.append(el('p', 'mapname', `Carte : ${MAPS[mapIndex].name}`));
         if (isTouch) body.append(el('p', 'warn', 'Ce jeu se joue sur ordinateur, avec un clavier et une souris.'));
-        body.append(el('p', 'goal', `Une élimination = une manche gagnée. Le premier à ${RULES.roundsToWin} manches gagne.`));
+        let goal;
+        if (solo) goal = 'Tu es seul : entraîne-toi à viser et à te déplacer sur la carte. Invite des potes pour jouer pour de vrai !';
+        else if (mode === 'duel') goal = `Une élimination = une manche gagnée. Le premier à ${M.roundsToWin} manches gagne.`;
+        else if (M.teams) goal = `Tu es chez les ${TEAM_NAMES[me.team]}. Élimine toute l’équipe adverse pour gagner la manche (pas de réapparition pendant la manche). Première équipe à ${M.roundsToWin} manches.`;
+        else goal = `Tout le monde contre tout le monde. On réapparaît 2 s après avoir été éliminé. Le premier à ${M.killsToWin} éliminations gagne (${Math.round(M.timeMs / 60000)} min max).`;
+        body.append(el('p', 'goal', goal));
         const c = CLASSES[me.cls];
-        body.append(el('p', 'goal', `Classe : ${c.name}${me.nextCls !== me.cls ? ` → ${CLASSES[me.nextCls].name} à la prochaine manche` : ''} (touche B pour changer).`));
+        const later = M.rounds && !solo ? 'à la prochaine manche' : 'à ta prochaine apparition';
+        body.append(el('p', 'goal', `Classe : ${c.name}${me.nextCls !== me.cls ? ` → ${CLASSES[me.nextCls].name} ${later}` : ''} (touche B pour changer).`));
         body.append(play);
       } else if (menuTab === 'classe') {
-        body.append(el('p', 'goal', 'Choisis ta classe. Elle s’applique à la prochaine manche (tout de suite pendant le compte à rebours).'));
+        body.append(el('p', 'goal', M.rounds && !solo ? 'Choisis ta classe. Elle s’applique à la prochaine manche (tout de suite pendant le compte à rebours).' : 'Choisis ta classe. Elle s’applique à ta prochaine apparition.'));
         const list = el('div', 'classes');
         const pics = weaponPreviews(RoomEnvironment);
         const img = (wi, cls) => {
@@ -627,7 +741,7 @@ export default {
           }
           info.append(stats);
           const extra = el('div', 'extra');
-          for (const wi of loadout(i).slice(1)) {
+          for (const wi of loadout(i, me.knife).slice(1)) {
             const x = el('span');
             x.append(img(wi, 'mini'), el('em', null, WEAPONS[wi].name));
             extra.append(x);
@@ -637,7 +751,20 @@ export default {
           card.onclick = () => chooseClass(i);
           list.append(card);
         });
-        body.append(list, play);
+        body.append(list);
+        // Choix du couteau (même dégâts, seul le style change)
+        body.append(el('h3', 'sub', 'Ton couteau'));
+        const kl = el('div', 'knives');
+        KNIVES.forEach((wi, k) => {
+          const b = el('button', 'knife' + (k === me.knife ? ' on' : ''));
+          b.append(img(wi, 'kimg'), el('b', null, WEAPONS[wi].name));
+          b.onclick = () => chooseKnife(k);
+          kl.append(b);
+        });
+        body.append(kl, el('p', 'hint', 'Touche F : inspecter ton arme (et faire tourner ton couteau).'), play);
+      } else if (menuTab === 'viseur') {
+        renderCrossTab(body);
+        body.append(play);
       } else if (menuTab === 'params') {
         const range = (label, key, min, max, step, fmt) => {
           const row = el('label', 'set');
@@ -665,7 +792,6 @@ export default {
           range('Sensibilité en visant', 'adsSens', 0.2, 1.5, 0.05, (v) => v.toFixed(2)),
           range('Champ de vision', 'fov', 65, 105, 1, (v) => `${v}°`),
           select('Qualité', 'quality', [['haute', 'Haute (ombres)'], ['basse', 'Basse (PC lent)']]),
-          select('Viseur', 'cross', Object.keys(CROSS_COLORS).map((k) => [k, k[0].toUpperCase() + k.slice(1)])),
           select('Plein écran', 'fullscreen', [['true', 'Oui'], ['false', 'Non']]),
           select('Balancement', 'bob', [['true', 'Oui'], ['false', 'Non']]),
           select('Images/s', 'showFps', [['false', 'Masquer'], ['true', 'Afficher']]),
@@ -678,7 +804,7 @@ export default {
         for (const [k, v] of [
           ['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser'], ['Clic gauche', 'Tirer'], ['Clic droit', 'Viser / lunette'],
           ['Espace', 'Sauter'], ['Maj / C', "S'accroupir · glisser"], ['1 2 3 / molette', 'Changer d’arme'],
-          ['R', 'Recharger'], ['B', 'Choisir sa classe'], ['Tab', 'Scores'], ['Échap', 'Menu'],
+          ['R', 'Recharger'], ['F', 'Inspecter l’arme'], ['B', 'Classe et couteau'], ['Tab', 'Scores'], ['Échap', 'Menu'],
         ]) {
           const r = el('div');
           r.append(el('kbd', null, k), el('span', null, v));
@@ -686,6 +812,77 @@ export default {
         }
         body.append(ctl, play);
       }
+    }
+
+    // Onglet Viseur : forme, taille, écart, épaisseur, couleur, contour, aperçu en direct.
+    function renderCrossTab(body) {
+      const wrap = el('div', 'crosstab');
+      const prev = el('div', 'crossprev');
+      const pc = el('canvas');
+      prev.append(pc);
+      const redraw = () => { drawCross(pc, settings, settings.crossGap, false); crossKey = ''; saveSettings(); };
+      const ctl = el('div', 'crossctl');
+      const styles = el('div', 'chips');
+      for (const [v, t] of CROSS_STYLES) {
+        const b = el('button', 'chip' + (settings.crossStyle === v ? ' on' : ''), t);
+        b.onclick = () => { settings.crossStyle = v; redraw(); for (const x of styles.children) x.classList.toggle('on', x === b); };
+        styles.append(b);
+      }
+      ctl.append(el('span', 'lbl', 'Forme'), styles);
+      const colors = el('div', 'chips colors');
+      const picker = el('input');
+      picker.type = 'color';
+      picker.value = settings.crossColor;
+      picker.title = 'Couleur perso';
+      const mark = () => { for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); };
+      for (const [name, c] of Object.entries(CROSS_COLORS)) {
+        const b = el('button', 'sw');
+        b.style.background = c;
+        b.dataset.c = c;
+        b.title = name;
+        b.onclick = () => { settings.crossColor = c; picker.value = c; mark(); redraw(); };
+        colors.append(b);
+      }
+      picker.oninput = () => { settings.crossColor = picker.value; mark(); redraw(); };
+      colors.append(picker);
+      mark();
+      ctl.append(el('span', 'lbl', 'Couleur'), colors);
+      const slider = (label, key, min, max, step, fmt = (v) => String(v)) => {
+        const row = el('label', 'set');
+        const val = el('span', 'val', fmt(settings[key]));
+        const r = el('input');
+        r.type = 'range'; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(settings[key]);
+        r.oninput = () => { settings[key] = Number(r.value); val.textContent = fmt(settings[key]); redraw(); };
+        row.append(el('span', null, label), r, val);
+        return row;
+      };
+      const toggle = (label, key) => {
+        const row = el('label', 'set check');
+        const c = el('input');
+        c.type = 'checkbox';
+        c.checked = !!settings[key];
+        c.onchange = () => { settings[key] = c.checked; redraw(); };
+        row.append(el('span', null, label), c);
+        return row;
+      };
+      ctl.append(
+        slider('Longueur', 'crossSize', 2, 24, 1, (v) => `${v} px`),
+        slider('Écart', 'crossGap', 0, 20, 1, (v) => `${v} px`),
+        slider('Épaisseur', 'crossThick', 1, 6, 1, (v) => `${v} px`),
+        slider('Opacité', 'crossAlpha', 0.2, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
+        toggle('Contour noir', 'crossOutline'),
+        toggle('S’écarte quand on bouge ou qu’on tire', 'crossDyn'),
+      );
+      const reset = el('button', 'btn small', 'Viseur par défaut');
+      reset.onclick = () => {
+        for (const k of Object.keys(DEFAULTS)) if (k.startsWith('cross')) settings[k] = DEFAULTS[k];
+        redraw();
+        renderMenu();
+      };
+      ctl.append(reset);
+      wrap.append(prev, ctl);
+      body.append(wrap);
+      redraw();
     }
 
     function chooseClass(i) {
@@ -696,7 +893,7 @@ export default {
     }
 
     function applySettings(quality = false) {
-      cross.style.setProperty('--c', CROSS_COLORS[settings.cross] || '#fff');
+      crossKey = '';
       fpsBox.classList.toggle('hidden', !settings.showFps);
       if (quality) applyQuality();
     }
@@ -738,26 +935,36 @@ export default {
 
     function ensureRemote(p) {
       if (p.id === api.me || remotes.has(p.id)) return;
-      const avatar = createAvatar(TEAM_COLORS[p.slot % 2], p.name);
+      const avatar = createAvatar(playerColor(p.team, p.color), p.name);
       world.scene.add(avatar.root);
       avatar.root.position.set(p.pos[0], p.pos[1], p.pos[2]);
-      remotes.set(p.id, { ...avatar, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false });
+      remotes.set(p.id, { ...avatar, id: p.id, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });
       avatar.setDead(!p.alive);
-      avatar.setWeapon(loadout(p.cls ?? 0)[0]);
+      avatar.setWeapon(loadout(p.cls ?? 0, p.knife ?? 0)[0]);
+    }
+    function dropRemote(id) {
+      const r = remotes.get(id);
+      if (r) { world?.scene.remove(r.root); r.dispose(); remotes.delete(id); }
+      if (spect === id) spect = null;
     }
 
     function setPhase(p, r, inMs) {
       phase = p;
       if (r) round = r;
       phaseEnd = inMs ? performance.now() + inMs : 0;
-      if (p === 'countdown') { roundMsg = null; clearFx(); }
+      if (p === 'countdown') { roundMsg = null; clearFx(); stopSpectate(); }
     }
 
     function onInit(d) {
-      setupWorld(d.map);
+      mode = MODES[d.mode] ? d.mode : 'duel';
+      M = MODES[mode];
+      mapIndex = MAPS[d.map] ? d.map : 0;
+      solo = !!d.solo;
+      teamRounds = d.teamRounds || [0, 0];
+      setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
       for (const p of d.players) {
-        info.set(p.id, { name: p.name, slot: p.slot, rounds: p.rounds, kills: p.kills, deaths: p.deaths });
+        info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths });
         if (p.id === api.me) {
           me.pos = [...p.pos];
           me.vel = [0, 0, 0];
@@ -767,7 +974,11 @@ export default {
           me.alive = p.alive;
           me.hp = p.hp;
           me.nextCls = p.nextCls;
-          if (teamColor !== TEAM_COLORS[p.slot % 2]) { teamColor = TEAM_COLORS[p.slot % 2]; resetViews(); }
+          me.team = p.team;
+          me.color = p.color;
+          const col = playerColor(p.team, p.color);
+          if (teamColor !== col) { teamColor = col; resetViews(); }
+          if (p.knife !== me.knife) api.send({ a: 'knife', k: me.knife }); // couteau choisi dans les réglages
           applyLoadout(p.cls);
         } else {
           ensureRemote(p);
@@ -792,6 +1003,7 @@ export default {
         me.eyeOffset = 0;
         me.crouch = false; me.crouchK = 0; me.slideT = 0;
         me.protectUntil = performance.now() + d.protect;
+        stopSpectate();
         applyLoadout(d.cls ?? me.cls);
         renderSlots();
         if (!locked) renderMenu();
@@ -801,7 +1013,7 @@ export default {
       if (!r) return;
       r.alive = true;
       r.setDead(false);
-      r.snaps = [{ t: performance.now(), pos: [...d.pos], yaw: d.yaw, pitch: 0, crouch: false, w: loadout(d.cls ?? 0)[0] }];
+      r.snaps = [{ t: performance.now(), pos: [...d.pos], yaw: d.yaw, pitch: 0, crouch: false, w: loadout(d.cls ?? 0, d.knife ?? 0)[0] }];
       r.root.position.set(...d.pos);
       r.root.rotation.y = d.yaw;
       r.protectUntil = performance.now() + d.protect;
@@ -832,11 +1044,12 @@ export default {
           break;
         }
         case 'roundEnd': {
+          teamRounds = d.teamRounds || teamRounds;
           setScores(d.scores);
-          const mine = d.winner === api.me;
-          const text = d.winner === null ? 'Égalité' : mine ? 'Manche gagnée !' : 'Manche perdue';
-          const who = d.winner ? info.get(d.winner)?.name ?? '' : '';
-          roundMsg = { text, cls: d.winner === null ? '' : mine ? 'win' : 'lose', sub: d.last ? 'Fin du duel…' : d.winner ? `${who} remporte la manche ${d.round}` : 'Personne ne marque' };
+          const mine = d.team === me.team;
+          const text = d.team === null ? 'Égalité' : mine ? 'Manche gagnée !' : 'Manche perdue';
+          const who = d.team === null ? '' : mode === 'duel' ? `${teamLabel(d.team)} remporte` : `Les ${TEAM_NAMES[d.team]} remportent`;
+          roundMsg = { text, cls: d.team === null ? '' : mine ? 'win' : 'lose', sub: d.last ? 'Fin de la partie…' : d.team !== null ? `${who} la manche ${d.round}` : 'Personne ne marque' };
           firing = fireQueued = false;
           break;
         }
@@ -865,18 +1078,28 @@ export default {
             me.hp = 0;
             me.deathAt = performance.now();
             me.respawnAt = d.respawn ? performance.now() + d.respawn : 0;
+            stopInspect();
             me.killer = d.killer && d.killer !== api.me ? info.get(d.killer)?.name ?? '' : '';
             firing = fireQueued = false;
           } else {
             const r = remotes.get(d.victim);
             if (r) { r.alive = false; r.setDead(true); }
+            if (spect === d.victim) stopSpectate();
           }
           break;
         }
+        case 'left': {
+          dropRemote(d.id);
+          info.delete(d.id);
+          renderScores();
+          break;
+        }
         case 'over': {
+          if (d.teamRounds) teamRounds = d.teamRounds;
           setScores(d.scores);
           phase = 'over';
-          over = { winner: d.winner };
+          over = { winner: d.winner, team: d.team };
+          stopSpectate();
           firing = fireQueued = false;
           if (document.pointerLockElement === canvas) document.exitPointerLock();
           renderMenu();
@@ -896,7 +1119,8 @@ export default {
           const k = b === a ? 0 : Math.min(1, (t - a.t) / Math.max(1, b.t - a.t));
           r.root.position.set(a.pos[0] + (b.pos[0] - a.pos[0]) * k, a.pos[1] + (b.pos[1] - a.pos[1]) * k, a.pos[2] + (b.pos[2] - a.pos[2]) * k);
           r.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
-          r.setAim(a.pitch + (b.pitch - a.pitch) * k);
+          r.pitch = a.pitch + (b.pitch - a.pitch) * k;
+          r.setAim(r.pitch);
           const near = k < 0.5 ? a : b;
           r.crouch = near.crouch;
           r.setCrouch(r.crouch);
@@ -926,16 +1150,40 @@ export default {
       if (me.reloadEnd) reloadK = Math.sin(clamp01(1 - (me.reloadEnd - now) / w.reloadMs) * Math.PI);
       const drawK = clamp01((me.switchEnd - now) / SWITCH_MS); // 1 = arme encore baissée
       const a = me.adsK, free = 1 - 0.85 * a;
+      // Inspection : on amène l'arme au centre et on la tourne ; le couteau fait son tour.
+      let ins = 0, it = 0;
+      if (me.inspectT) {
+        it = (now - me.inspectT) / me.inspectDur;
+        if (it >= 1 || me.ads || !me.alive) { stopInspect(); it = 0; } else ins = ease(Math.min(it / 0.15, (1 - it) / 0.15, 1));
+      }
+      if (v.trick) {
+        if (me.inspectT) v.trick(clamp01((it - 0.18) / 0.62), 'inspect');
+        else if (me.drawT) {
+          const k = (now - me.drawT) / 650;
+          v.trick(clamp01(k), 'draw');
+          if (k >= 1) me.drawT = 0;
+        }
+      }
       const p = v.hip.clone().lerp(v.ads, a);
+      if (ins) {
+        if (w.knife) p.add(new THREE.Vector3(-0.045 * ins, 0.045 * ins, -0.01 * ins));
+        else p.add(new THREE.Vector3(-0.05 * ins, 0.03 * ins, 0.04 * ins));
+      }
       p.x += (Math.sin(v.bob) * 0.012 * moving + v.swayX) * free;
       p.y += (Math.abs(Math.cos(v.bob)) * 0.01 * moving - v.swayY + (me.grounded ? 0 : 0.012)) * free - reloadK * 0.08 - drawK * 0.25;
       p.z += v.kick * (w.id === 'sniper' ? 0.08 : 0.045) * (1 - 0.5 * a);
       v.holder.position.copy(p);
       const swing = me.swingT > 0 ? Math.sin((1 - me.swingT) * Math.PI) : 0;
+      // Rotation d'inspection : couteau tourné pour montrer la lame, arme penchée d'un côté puis de l'autre.
+      const side = Math.cos(Math.PI * clamp01((it - 0.2) / 0.6));
+      const sway = Math.sin(it * Math.PI * 3) * 0.12;
+      const insX = w.knife ? (-0.2 + sway * 0.5) * ins : -0.12 * ins;
+      const insY = w.knife ? (1.3 + sway) * ins : 0.75 * ins;
+      const insZ = w.knife ? (0.3 + sway * 0.6) * ins : 0.5 * side * ins;
       v.holder.rotation.set(
-        (v.cfg.rotX || 0) + v.kick * (w.id === 'pistol' ? 0.25 : 0.07) * free - reloadK * 0.5 - drawK * 0.9 - swing * 0.9,
-        v.cfg.rotY * (1 - a) + v.swayX * 2 * free + swing * 0.7,
-        (v.cfg.rotZ || 0) + reloadK * 0.4 + (me.slideT > 0 ? 0.22 : 0) * (1 - a) - swing * 0.6,
+        (v.cfg.rotX || 0) + v.kick * (w.id === 'pistol' ? 0.25 : 0.07) * free - reloadK * 0.5 - drawK * 0.9 - swing * 0.9 + insX,
+        v.cfg.rotY * (1 - a) + v.swayX * 2 * free + swing * 0.7 + insY,
+        (v.cfg.rotZ || 0) + reloadK * 0.4 + (me.slideT > 0 ? 0.22 : 0) * (1 - a) - swing * 0.6 + insZ,
       );
       // Petites animations : culasse du pistolet, levier du sniper.
       if (v.slide) v.slide.position.z = v.kick * 0.03;
@@ -957,10 +1205,10 @@ export default {
       const scoped = w.scope && me.adsK > 0.92 && me.alive;
       scope.classList.toggle('hidden', !scoped);
       // Viseur qui s'écarte avec l'imprécision
-      const gap = 5 + currentSpread() * 600;
-      cross.style.setProperty('--g', `${Math.min(70, gap)}px`);
+      const gap = Math.min(60, settings.crossGap + (settings.crossDyn ? currentSpread() * 600 - 3 : 0));
+      const key = `${Math.round(Math.max(0, gap))}|${!!w.melee}`;
+      if (key !== crossKey) { crossKey = key; drawCross(cross, settings, Math.max(0, gap), !!w.melee); }
       cross.classList.toggle('hidden', !me.alive || phase === 'over' || (!w.scope && me.adsK > 0.6) || scoped);
-      cross.classList.toggle('dot', !!w.melee);
       hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
       hpFill.style.width = `${Math.max(0, me.hp)}%`;
       health.classList.toggle('low', me.hp <= 30);
@@ -972,24 +1220,29 @@ export default {
       ammo.classList.toggle('low', !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4));
       ammoHint.textContent = me.reloadEnd ? 'Rechargement…' : !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4) ? 'R pour recharger' : '';
       const left = phaseEnd ? phaseEnd - now : 0;
-      roundLbl.textContent = remotes.size || info.size > 1 ? `Manche ${round}` : 'Entraînement';
-      clock.textContent = phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? fmtClock(RULES.roundMs) : '0:00';
+      roundLbl.textContent = solo ? 'Entraînement' : M.rounds ? `Manche ${round}` : M.name;
+      clock.textContent = phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '0:00';
       clockBox.classList.toggle('low', phase === 'play' && phaseEnd > 0 && left < 20000);
 
       let msg = '', sub = '', cls = '';
       if (phase === 'over' && over) {
-        msg = over.winner === null ? 'Égalité !' : over.winner === api.me ? 'Victoire !' : 'Défaite';
-        cls = over.winner === api.me ? 'win' : 'lose';
-        sub = over.winner && over.winner !== api.me ? `${info.get(over.winner)?.name ?? ''} gagne le duel` : 'Retour au salon dans un instant…';
+        const tie = M.teams ? over.team == null : over.winner == null;
+        const won = M.teams ? over.team === me.team : over.winner === api.me;
+        msg = tie ? 'Égalité !' : won ? 'Victoire !' : 'Défaite';
+        cls = tie ? '' : won ? 'win' : 'lose';
+        if (!tie && !won) sub = mode === 'equipes' ? `Les ${TEAM_NAMES[over.team]} gagnent la partie` : `${info.get(over.winner)?.name ?? ''} gagne la partie`;
+        else sub = 'Retour au salon dans un instant…';
       } else if (phase === 'roundEnd' && roundMsg) {
         msg = roundMsg.text; cls = roundMsg.cls; sub = roundMsg.sub;
       } else if (phase === 'countdown') {
         const s = Math.ceil(left / 1000);
         msg = s > 0 ? String(s) : 'Combattez !';
-        sub = `Manche ${round} · ${CLASSES[me.cls].name} · B pour changer de classe`;
+        const what = solo ? 'Entraînement' : M.rounds ? `Manche ${round}` : `Premier à ${M.killsToWin} éliminations`;
+        sub = `${what} · ${CLASSES[me.cls].name} · B pour changer de classe`;
       } else if (!me.alive) {
-        msg = 'Éliminé';
-        sub = (me.killer ? `par ${me.killer}` : '') + (me.respawnAt ? ` · retour dans ${Math.max(0, Math.ceil((me.respawnAt - now) / 1000))} s` : '');
+        msg = spect ? '' : 'Éliminé';
+        sub = (me.killer ? `Éliminé par ${me.killer}` : '') + (me.respawnAt ? ` · retour dans ${Math.max(0, Math.ceil((me.respawnAt - now) / 1000))} s` : '');
+        if (spect) sub = `Tu regardes ${info.get(spect)?.name ?? ''}${me.killer ? ` · éliminé par ${me.killer}` : ''}`;
       } else if (now < me.protectUntil) {
         sub = 'Protégé quelques instants';
       }
@@ -997,6 +1250,23 @@ export default {
       if (msg) center.append(el('b', cls, msg));
       if (sub) center.append(el('span', null, sub));
       board.classList.toggle('hidden', !(keys.score || phase === 'over'));
+    }
+
+    // ---------- spectateur ----------
+    function stopSpectate() {
+      if (!spect) return;
+      const r = remotes.get(spect);
+      if (r) r.root.visible = true;
+      spect = null;
+    }
+    function updateSpectate(now) {
+      if (me.alive || !M.rounds || solo || phase === 'over' || now - me.deathAt < 1500) { if (me.alive) stopSpectate(); return; }
+      if (spect && remotes.get(spect)?.alive) return;
+      stopSpectate();
+      const mate = [...remotes.values()].find((r) => r.alive && info.get(r.id)?.team === me.team);
+      if (!mate) return;
+      spect = mate.id;
+      mate.root.visible = false; // on est « dans sa tête »
     }
 
     let mouseDX = 0, mouseDY = 0;
@@ -1032,11 +1302,20 @@ export default {
         eye = eyeHeight() - k * (eyeHeight() - 0.3);
         roll = k * 0.35;
       }
-      camera.position.set(me.pos[0], me.pos[1] + eye, me.pos[2]);
-      camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + (me.slideT > 0 ? 0.04 : 0));
-      camera.updateMatrixWorld();
-
       updateRemotes(dt, now);
+      updateSpectate(now);
+      const sp = spect && remotes.get(spect);
+      if (sp) {
+        // Éliminé en manches : on regarde un coéquipier encore en vie.
+        camera.position.set(sp.root.position.x, sp.root.position.y + (sp.crouch ? PLAYER.crouchEye : PLAYER.eye), sp.root.position.z);
+        camera.rotation.set(sp.pitch, sp.root.rotation.y, 0);
+      } else {
+        camera.position.set(me.pos[0], me.pos[1] + eye, me.pos[2]);
+        camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + (me.slideT > 0 ? 0.04 : 0));
+      }
+      camera.updateMatrixWorld();
+      world.follow?.(camera.position.x, camera.position.z);
+
       updateFx(dt);
       updateGun(dt, now, mouseDX, mouseDY);
       mouseDX = mouseDY = 0;
@@ -1067,6 +1346,7 @@ export default {
       if (k === 'class') { if (phase !== 'over') { if (!locked && menuTab === 'classe') lock(); else openMenu('classe'); } return; }
       if (!locked && menuTab === 'classe' && k[0] === 'w') { chooseClass(Number(k[1]) - 1); return; }
       if (k === 'reload') startReload(performance.now());
+      if (k === 'inspect' && locked) startInspect();
       if (k === 'w1' || k === 'w2' || k === 'w3') selectSlot(Number(k[1]) - 1);
       keys[k] = true;
       if (k[0] === 'w') renderSlots();
@@ -1139,7 +1419,8 @@ export default {
     renderMenu();
     if (TEST) {
       window.__fps = {
-        me, remotes, keys, lock, camera, openMenu, chooseClass, selectSlot,
+        me, remotes, keys, lock, camera, openMenu, chooseClass, chooseKnife, selectSlot, startInspect, settings,
+        get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         get phase() { return phase; }, get round() { return round; }, info,
       };
@@ -1169,7 +1450,7 @@ export default {
         resetViews();
         world?.scene.traverse((o) => {
           o.geometry?.dispose();
-          if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
+          for (const m of [o.material].flat()) { if (!m) continue; m.map?.dispose?.(); m.dispose(); }
         });
         roomEnv.dispose();
         pmrem.dispose();

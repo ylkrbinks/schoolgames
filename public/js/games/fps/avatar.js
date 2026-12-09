@@ -8,6 +8,9 @@ import { HITBOX } from './shared.js';
 import { BUILDERS } from './guns.js';
 
 export const TEAM_COLORS = [0xff4d5e, 0x4c8bff];
+// Chacun pour soi : une couleur par joueur.
+export const FFA_COLORS = [0xff4d5e, 0x4c8bff, 0x3ccf6e, 0xffc23d, 0xb46bff, 0xff8a3d, 0x3de0e0, 0xff6bc8];
+export const playerColor = (team, color) => (team >= 0 ? TEAM_COLORS[team] : FFA_COLORS[color % FFA_COLORS.length]);
 
 const HIP = 0.92, THIGH = 0.45, SHIN = 0.45;
 const CROUCH_ANGLE = Math.acos((HIP - HITBOX.crouchDrop - 0.02) / (THIGH + SHIN));

@@ -21,6 +21,13 @@ function mats() {
     glove: std(0x2b2b2d, 0, 0.88),
     sleeve: std(0x3a4150, 0, 0.95),
     skin: std(0xc89b7b, 0, 0.75),
+    // couteaux
+    edge: std(0xd5dae2, 1, 0.16), // acier poli (fil de la lame)
+    satin: std(0x8b9098, 1, 0.34), // acier satiné (dos de la lame)
+    pin: std(0xe8d7a8, 1, 0.25), // vis laiton
+    g10: std(0x3b4430, 0.05, 0.62), // manche en composite vert
+    blueAl: std(0x2a64b8, 0.85, 0.3), // alu anodisé bleu
+    wood: std(0x5b301a, 0.02, 0.5), // bois
   };
   return MATS;
 }
@@ -308,36 +315,154 @@ export function buildPistol(detail = true) {
   };
 }
 
-// ---------- karambit ----------
-export function buildKnife() {
-  const M = mats();
-  const g = new THREE.Group();
-  // Lame courbée (en griffe), dans le plan (u, v)
-  g.add(profile([[0.0, 0.0], ['q', 0.08, 0.02, 0.14, -0.04], ['q', 0.15, -0.06, 0.13, -0.055], ['q', 0.08, -0.015, 0.0, -0.022]], 0.005, M.metalLight, 0.0012));
-  g.add(profile([[0.005, -0.004], ['q', 0.07, 0.008, 0.12, -0.035], ['q', 0.07, -0.008, 0.005, -0.012]], 0.0062, M.metal, 0.0006));
-  // Manche courbé + anneau
-  g.add(profile([[0.0, 0.004], [0.0, -0.026], ['q', -0.05, -0.03, -0.09, -0.005], [-0.095, 0.016], ['q', -0.05, -0.004, 0.0, 0.004]], 0.02, M.polymer, 0.004));
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0065, 10, 24), M.metal);
-  ring.rotation.y = Math.PI / 2;
-  ring.position.set(0, 0.025, 0.11);
-  g.add(ring);
-  for (const [u, v] of [[-0.025, -0.012], [-0.06, -0.008]]) {
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.022, 10), M.metalLight);
+// ---------- couteaux ----------
+// Chaque couteau renvoie aussi trick(k, kind) : animation de ses pièces (k de 0 à 1)
+// pour l'inspection (kind = 'inspect') et quand on le sort (kind = 'draw').
+const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
+const clamp01 = (k) => Math.max(0, Math.min(1, k));
+function pins(g, list, w, mat) {
+  for (const [u, v] of list) {
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, w, 12), mat);
     pin.rotation.z = Math.PI / 2;
     pin.position.set(0, v, -u);
     g.add(pin);
   }
+}
+// Place les pièces d'un groupe autour d'un pivot (les formes sont dessinées en coordonnées absolues).
+function pivotAt(u, v) {
+  const p = new THREE.Group();
+  p.position.set(0, v, -u);
+  const inner = new THREE.Group();
+  inner.position.set(0, -v, u);
+  p.add(inner);
+  return [p, inner];
+}
+
+// Karambit : lame en griffe, anneau au bout du manche (on le fait tourner autour du doigt).
+export function buildKarambit() {
+  const M = mats();
+  const g = new THREE.Group();
+  const RU = -0.104, RV = -0.014; // centre de l'anneau
+  const [spin, k] = pivotAt(RU, RV);
+  g.add(spin);
+  // Lame : fil poli + dos satiné
+  k.add(profile([[0.0, 0.009], ['q', 0.066, 0.032, 0.114, -0.047], ['q', 0.064, -0.006, 0.006, -0.012], [0.0, -0.012]], 0.0036, M.edge, 0.0008));
+  k.add(profile([[0.0, 0.009], ['q', 0.066, 0.032, 0.114, -0.047], ['q', 0.07, 0.01, 0.0, 0.0]], 0.005, M.satin, 0.0007));
+  // Mitre + manche courbé
+  k.add(rbox(0.018, 0.027, 0.008, M.satin, 0, -0.0015, 0.002, 0.003));
+  k.add(profile([[0.0, 0.012], ['q', -0.046, 0.015, -0.088, -0.003], [-0.093, -0.022], ['q', -0.05, -0.024, -0.03, -0.016], ['q', -0.018, -0.022, 0.0, -0.016]], 0.017, M.g10, 0.003));
+  k.add(profile([[-0.004, 0.0095], ['q', -0.046, 0.012, -0.084, -0.003], [-0.088, -0.019], ['q', -0.05, -0.021, -0.004, -0.013]], 0.0185, M.rubber, 0.0015));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0058, 12, 28), M.satin);
+  ring.rotation.y = Math.PI / 2;
+  ring.position.set(0, RV, -RU);
+  k.add(ring);
+  pins(k, [[-0.028, -0.002], [-0.062, -0.006]], 0.02, M.pin);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return {
     group: g,
     sight: new THREE.Vector3(0, 0, 0),
-    muzzle: new THREE.Vector3(0, -0.03, -0.14),
-    grip: new THREE.Vector3(0, -0.015, 0.05),
+    muzzle: new THREE.Vector3(0, -0.03, -0.1),
+    grip: new THREE.Vector3(0, -0.008, 0.05),
     fore: null,
+    // Inspection : deux tours autour de l'anneau ; en le sortant : un tour.
+    trick(t, kind) {
+      const turns = kind === 'draw' ? 1 : 2;
+      spin.rotation.x = -Math.PI * 2 * turns * ease(t);
+    },
   };
 }
 
-export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKnife];
+// Couteau papillon : deux manches qui pivotent autour de la lame (on l'ouvre et on le ferme en le faisant tourner).
+export function buildPapillon() {
+  const M = mats();
+  const g = new THREE.Group();
+  const PU = -0.004, VA = 0.0045, VB = -0.0045; // pivots : manche « sûr » (A) en haut, manche « mordant » (B) en bas
+  const handle = (x) => {
+    const h = new THREE.Group();
+    const holes = [
+      [[-0.016, -0.0035], [-0.05, -0.0035], [-0.05, 0.0035], [-0.016, 0.0035]],
+      [[-0.06, -0.0035], [-0.1, -0.0035], [-0.1, 0.0035], [-0.06, 0.0035]],
+    ];
+    const m = profile([[0.008, 0.0095], [-0.118, 0.0095], ['q', -0.124, 0.0095, -0.124, 0.004], [-0.124, -0.004], ['q', -0.124, -0.0095, -0.118, -0.0095], [0.008, -0.0095], ['q', 0.012, 0, 0.008, 0.0095]], 0.0052, M.blueAl, 0.0012, holes);
+    m.position.x = x;
+    h.add(m);
+    const cap = rbox(0.0056, 0.019, 0.006, M.satin, x, 0, 0.121, 0.002);
+    h.add(cap);
+    return h;
+  };
+  // Manche B (tenu en main, fixe)
+  const hb = handle(0.0046);
+  hb.position.y = 0;
+  g.add(hb);
+  // Lame (pivote autour de B) et manche A (pivote autour de la lame)
+  const [blade, bi] = pivotAt(PU, VB);
+  g.add(blade);
+  bi.add(profile([[-0.012, 0.008], [0.064, 0.0102], ['q', 0.096, 0.0102, 0.114, 0.002], ['q', 0.1, -0.011, 0.072, -0.0108], [0.012, -0.0108], ['q', -0.004, -0.0108, -0.012, -0.003]], 0.0034, M.satin, 0.0006));
+  bi.add(profile([[0.014, -0.0035], [0.076, -0.0035], ['q', 0.1, -0.003, 0.112, 0.0015], ['q', 0.1, -0.0105, 0.072, -0.0103], [0.014, -0.0103]], 0.0041, M.edge, 0.0005));
+  const [safe, si] = pivotAt(PU, VA); // dans le repère de la lame
+  bi.add(safe);
+  si.add(handle(-0.0046));
+  pins(g, [[PU, VB]], 0.0158, M.pin);
+  pins(si, [[PU, VA]], 0.0158, M.pin);
+  // loquet au bout du manche B
+  g.add(rbox(0.016, 0.004, 0.012, M.satin, 0, -0.011, 0.114, 0.0015));
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const set = (a) => {
+    blade.rotation.x = a;
+    safe.rotation.x = -a + Math.sin(a) * 0.95; // le manche libre « flotte » pendant la rotation
+  };
+  set(0);
+  return {
+    group: g,
+    sight: new THREE.Vector3(0, 0, 0),
+    muzzle: new THREE.Vector3(0, 0, -0.11),
+    grip: new THREE.Vector3(0, -0.004, 0.06),
+    fore: null,
+    // Inspection : fermé puis rouvert deux fois ; en le sortant : on l'ouvre (de fermé à ouvert).
+    trick(t, kind) {
+      if (kind === 'draw') set(Math.PI + Math.PI * ease(t));
+      else set(Math.PI * 4 * ease(t));
+    },
+  };
+}
+
+// Couteau pliant : la lame se replie dans le manche, on l'ouvre d'un coup de doigt sur l'ergot.
+export function buildPliant() {
+  const M = mats();
+  const g = new THREE.Group();
+  const PU = 0.004, PV = 0.002;
+  // Manche : deux plaquettes en bois + entretoise en acier
+  const scale = [[0.012, 0.0105], [-0.09, 0.0105], ['q', -0.108, 0.0105, -0.108, -0.002], ['q', -0.106, -0.013, -0.094, -0.013], [-0.03, -0.013], ['q', -0.012, -0.018, 0.0, -0.012], ['q', 0.012, -0.012, 0.012, 0.0105]];
+  for (const x of [-0.0047, 0.0047]) { const m = profile(scale, 0.004, M.wood, 0.0012); m.position.x = x; g.add(m); }
+  g.add(profile([[-0.03, 0.0095], [-0.098, 0.0095], [-0.098, 0.003], [-0.03, 0.003]], 0.0055, M.satin, 0.0005));
+  g.add(rbox(0.002, 0.004, 0.06, M.satin, 0.0072, 0.004, 0.06, 0.0008)); // clip de poche
+  pins(g, [[PU, PV], [-0.098, 0.004]], 0.0142, M.pin);
+  // Lame (pivot à l'avant du manche) avec son ergot
+  const [blade, bi] = pivotAt(PU, PV);
+  g.add(blade);
+  bi.add(profile([[-0.005, 0.005], ['q', 0.0, 0.0115, 0.014, 0.0112], [0.07, 0.0112], ['q', 0.096, 0.0105, 0.108, -0.002], ['q', 0.092, -0.0115, 0.062, -0.0115], [0.012, -0.0115], [0.006, -0.02], [-0.002, -0.019], ['q', -0.007, -0.01, -0.005, 0.005]], 0.0034, M.satin, 0.0006));
+  bi.add(profile([[0.016, -0.004], [0.072, -0.004], ['q', 0.096, -0.0035, 0.106, 0.0], ['q', 0.091, -0.0108, 0.062, -0.0108], [0.016, -0.0108]], 0.0041, M.edge, 0.0005));
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const set = (a) => { blade.rotation.x = a; };
+  return {
+    group: g,
+    sight: new THREE.Vector3(0, 0, 0),
+    muzzle: new THREE.Vector3(0, 0, -0.1),
+    grip: new THREE.Vector3(0, -0.005, 0.05),
+    fore: null,
+    // Inspection : on referme la lame puis on la rouvre d'un coup sec ; en le sortant : ouverture.
+    trick(t, kind) {
+      if (kind === 'draw') { set(-Math.PI * (1 - ease(clamp01(t * 1.6)))); return; }
+      const close = ease(clamp01(t / 0.4)), open = ease(clamp01((t - 0.55) / 0.13));
+      const over = t > 0.68 ? Math.sin(clamp01((t - 0.68) / 0.2) * Math.PI) * 0.12 : 0;
+      set(-Math.PI * 0.97 * close * (1 - open) + over);
+    },
+  };
+}
+
+export const buildKnife = buildKarambit;
+
+export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKarambit, buildPapillon, buildPliant];
 
 // Position de chaque arme dans la vue (repère de la caméra) : hanche, distance de visée, échelle, orientation.
 export const VIEWMODEL = {
@@ -345,7 +470,9 @@ export const VIEWMODEL = {
   sniper: { hip: [0.12, -0.135, -0.2], adsDist: 0.12, scale: 0.95, rotY: 0.04 },
   smg: { hip: [0.12, -0.125, -0.27], adsDist: 0.2, scale: 1, rotY: 0.06 },
   pistol: { hip: [0.12, -0.125, -0.3], adsDist: 0.3, scale: 1, rotY: 0.08 },
-  knife: { hip: [0.13, -0.13, -0.25], adsDist: 0.3, scale: 1.1, rotY: 0.35, rotX: 0.5, rotZ: -0.3 },
+  karambit: { hip: [0.105, -0.095, -0.25], adsDist: 0.3, scale: 1.1, rotY: 0.35, rotX: 0.5, rotZ: -0.3 },
+  papillon: { hip: [0.105, -0.095, -0.26], adsDist: 0.3, scale: 1.1, rotY: 0.3, rotX: 0.35, rotZ: -0.3 },
+  pliant: { hip: [0.105, -0.095, -0.26], adsDist: 0.3, scale: 1.1, rotY: 0.3, rotX: 0.35, rotZ: -0.3 },
 };
 
 // ---------- bras (vue à la première personne) ----------

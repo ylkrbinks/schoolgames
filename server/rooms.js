@@ -6,6 +6,18 @@ const MAX_PLAYERS = 8;
 const MAX_ROOMS = 5000;
 const GRACE_MS = 20000; // temps laissé à un joueur déconnecté pour revenir
 
+// Options d'un jeu (ex. Arène : mode et carte), choisies par l'hôte dans le salon.
+function defaultOptions(gameId) {
+  const def = GAMES[gameId];
+  const o = {};
+  for (const d of def.options ?? []) o[d.key] = d.choices[0][0];
+  return def.fixOptions ? def.fixOptions(o, null) : o;
+}
+function limitsOf(gameId, options) {
+  const def = GAMES[gameId];
+  return def.limits ? def.limits(options) : { min: def.min, max: def.max };
+}
+
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
 const randomId = () => Math.random().toString(36).slice(2, 10);
 
@@ -22,6 +34,7 @@ class Room {
     this.players = new Map(); // id -> { id, token, name, ws, connected, timer }
     this.hostId = null;
     this.gameId = 'cartes';
+    this.options = defaultOptions('cartes');
     this.game = null;
     this.results = null;
   }
@@ -46,6 +59,9 @@ class Room {
       code: this.code,
       hostId: this.hostId,
       gameId: this.gameId,
+      options: this.options,
+      optionDefs: GAMES[this.gameId].options ?? [],
+      limits: limitsOf(this.gameId, this.options),
       playing: !!this.game,
       gamePlayers: this.game ? this.game.playerIds : [],
       results: this.results,
@@ -105,10 +121,11 @@ class Room {
     if (byId !== this.hostId || this.game) return;
     const def = GAMES[this.gameId];
     const ids = [...this.players.values()].filter((p) => p.connected).map((p) => p.id);
-    if (ids.length < def.min) return { error: `Il faut au moins ${def.min} joueurs pour ${def.name}.` };
-    if (ids.length > def.max) return { error: `${def.name} se joue à ${def.max} joueurs maximum.` };
+    const { min, max } = limitsOf(this.gameId, this.options);
+    if (ids.length < min) return { error: `Il faut au moins ${min} joueurs pour ${def.name}.` };
+    if (ids.length > max) return { error: `${def.name} se joue à ${max} joueurs maximum dans ce mode.` };
     this.results = null;
-    this.game = new def.Game(this, ids);
+    this.game = new def.Game(this, ids, { ...this.options });
     this.broadcast({ t: 'start', gameId: this.gameId });
     this.sync();
     this.game.start();
@@ -190,10 +207,23 @@ export function handleConnection(ws) {
       }
       case 'select':
         if (player.id === room.hostId && !room.game && GAMES[msg.gameId]) {
+          if (room.gameId !== msg.gameId) room.options = defaultOptions(msg.gameId);
           room.gameId = msg.gameId;
           room.sync();
         }
         break;
+      case 'opt': {
+        const defs = GAMES[room.gameId].options ?? [];
+        const d = defs.find((x) => x.key === msg.key);
+        if (player.id !== room.hostId || room.game || !d) break;
+        const v = String(msg.value);
+        if (!d.choices.some((c) => c[0] === v)) break;
+        const fix = GAMES[room.gameId].fixOptions;
+        room.options = { ...room.options, [d.key]: v };
+        if (fix) room.options = fix(room.options, d.key);
+        room.sync();
+        break;
+      }
       case 'start': {
         const res = room.start(player.id);
         if (res?.error) error(res.error);

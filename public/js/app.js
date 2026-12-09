@@ -8,7 +8,7 @@ const GAMES = {
   cartes: { name: 'Chromo', color: 'r', ico: '🃏', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
   bombe: { name: 'Bombe à mots', color: 'b', ico: '💣', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
   course: { name: 'Turbo', color: 'v', ico: '🏎️', desc: 'Course de voitures en 3D, vue de derrière la voiture. 3 tours.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
-  fps: { name: 'Arène', color: 'j', ico: '🎯', desc: 'FPS en duel sur ordinateur, en manches : le premier à 10 gagne. 3 classes. Seul : entraînement.', players: '1 à 2', min: 1, max: 2, module: lazy(() => import('./games/fps.js')) },
+  fps: { name: 'Arène', color: 'j', ico: '🎯', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 3 cartes, 3 classes, 3 couteaux. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
 };
 
 // Jeu chargé seulement quand on le lance (les jeux en 3D pèsent lourd).
@@ -154,14 +154,33 @@ function renderLobby() {
     gl.append(card);
   }
 
-  const g = GAMES[r.gameId];
+  // Options du jeu choisi (ex. Arène : mode et carte), modifiables par l'hôte
+  const opts = $('game-options');
+  opts.replaceChildren();
+  opts.classList.toggle('hidden', !r.optionDefs?.length);
+  for (const d of r.optionDefs ?? []) {
+    const row = el('label', 'opt');
+    const sel = el('select');
+    sel.disabled = !isHost || r.playing;
+    for (const [v, t] of d.choices) {
+      const o = el('option', null, t);
+      o.value = v;
+      if (r.options?.[d.key] === v) o.selected = true;
+      sel.append(o);
+    }
+    sel.onchange = () => net.send({ t: 'opt', key: d.key, value: sel.value });
+    row.append(el('span', null, d.label), sel);
+    opts.append(row);
+  }
+
+  const g = { ...GAMES[r.gameId], ...(r.limits || {}) };
   const n = r.players.filter((p) => p.connected).length;
   $('btn-start').classList.toggle('hidden', !isHost || r.playing);
   let hint = '';
   if (r.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
   else if (!isHost) hint = "En attente de l'hôte pour lancer la partie.";
   else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code !`;
-  else if (n > g.max) hint = `${g.name} se joue à ${g.max} maximum.`;
+  else if (n > g.max) hint = `${g.name} se joue à ${g.max} maximum${r.optionDefs?.length ? ' dans ce mode' : ''}.`;
   $('lobby-hint').textContent = hint;
   $('btn-start').disabled = n < g.min || n > g.max;
 
