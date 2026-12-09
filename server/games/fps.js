@@ -11,7 +11,12 @@ const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
 const MAX_REWIND_MS = 300;
 const INTERP_MS = 100; // retard d'affichage des adversaires chez le client
-const MAX_SPEED = 30; // m/s toléré (sauts, chutes)
+const MAX_HSPEED = 34; // m/s toléré à l'horizontale (glissades enchaînées : ~28 m/s au plus)
+const MAX_VSPEED = 60; // chutes
+const REGEN_DELAY = 3500; // la vie remonte après 3,5 s sans dégâts
+const REGEN_RATE = 15; // PV par seconde
+// Points : élimination, tête, en glissade, en l'air.
+const POINTS = { kill: 100, head: 50, drift: 25, air: 25 };
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
@@ -43,6 +48,8 @@ export class FpsGame {
         alive: true,
         kills: 0,
         deaths: 0,
+        score: 0,
+        lastHurt: 0,
         seq: 0, // numéro de vie (ignore les positions d'une vie précédente)
         history: [],
         lastShot: 0,
@@ -71,7 +78,10 @@ export class FpsGame {
 
   start() {
     this.snapTimer = setInterval(() => this.snapshot(), SNAP_MS);
-    this.pingTimer = setInterval(() => this.room.gbroadcast({ type: 'ping', t: Date.now() }), 2000);
+    // Ping : le serveur renvoie à chacun sa latence mesurée au tour précédent.
+    this.pingTimer = setInterval(() => {
+      for (const p of this.players.values()) if (this.connected(p)) this.room.gsend(p.id, { type: 'ping', t: Date.now(), rtt: Math.round(p.rtt) });
+    }, 2000);
     this.nextRound(true);
   }
 
@@ -170,7 +180,7 @@ export class FpsGame {
     p.seq += 1;
     p.crouch = false;
     p.lastShotBy = {};
-    p.history = [{ t: Date.now(), pos: [...p.pos], crouch: false }];
+    p.history = [{ t: Date.now(), pos: [...p.pos], crouch: false, yaw: p.yaw }];
     const protect = first ? 0 : RULES.protectMs;
     p.protectUntil = Date.now() + protect;
     p.lastMove = Date.now();
@@ -201,14 +211,21 @@ export class FpsGame {
   }
 
   scores() {
-    return [...this.players.values()].map((p) => [p.id, p.kills, p.deaths]);
+    return [...this.players.values()].map((p) => [p.id, p.kills, p.deaths, p.score]);
   }
 
   snapshot() {
+    const now = Date.now();
+    // Régénération : +15 PV/s après 3,5 s sans dégâts.
+    if (this.phase === 'play' || this.phase === 'roundEnd') {
+      for (const pl of this.players.values()) {
+        if (pl.alive && pl.hp < PLAYER.maxHp && now - pl.lastHurt > REGEN_DELAY) pl.hp = Math.min(PLAYER.maxHp, pl.hp + (REGEN_RATE * SNAP_MS) / 1000);
+      }
+    }
     const p = [];
     for (const pl of this.players.values()) {
       if (!this.connected(pl)) continue;
-      p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, pl.hp, pl.crouch ? 1 : 0, pl.weapon]);
+      p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, Math.ceil(pl.hp), pl.crouch ? 1 : 0, pl.weapon]);
     }
     this.room.gbroadcast({ type: 'snap', t: Date.now(), p });
   }
@@ -246,7 +263,7 @@ export class FpsGame {
       const [lx0, lz0, lx1, lz1] = this.limits;
       const np = [Math.max(lx0, Math.min(lx1, d.p[0])), Math.max(-30, Math.min(40, d.p[1])), Math.max(lz0, Math.min(lz1, d.p[2]))];
       const dt = Math.max(0.03, (now - p.lastMove) / 1000);
-      if (len(sub(np, p.pos)) > MAX_SPEED * dt + 1) {
+      if (Math.hypot(np[0] - p.pos[0], np[2] - p.pos[2]) > MAX_HSPEED * dt + 1 || Math.abs(np[1] - p.pos[1]) > MAX_VSPEED * dt + 1) {
         // Déplacement impossible : on renvoie le joueur à sa dernière position connue.
         this.room.gsend(id, { type: 'tp', seq: p.seq, pos: p.pos });
         return;
@@ -257,7 +274,7 @@ export class FpsGame {
       p.lastMove = now;
       p.crouch = d.c === 1;
       if (this.lo(p).includes(d.w)) p.weapon = d.w;
-      p.history.push({ t: now, pos: [...np], crouch: p.crouch });
+      p.history.push({ t: now, pos: [...np], crouch: p.crouch, yaw: p.yaw });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
       return;
     }
@@ -266,7 +283,8 @@ export class FpsGame {
       if (!p.alive || this.phase !== 'play') return;
       if (!this.lo(p).includes(d.w)) return;
       const w = WEAPONS[d.w];
-      if (now - (p.lastShotBy[d.w] ?? 0) < w.fireDelay * 0.8 || now - p.lastShot < 50) return;
+      const heavy = !!(d.h && w.melee && w.heavyDelay); // coup puissant au couteau (clic droit)
+      if (now - (p.lastShotBy[d.w] ?? 0) < (heavy ? w.heavyDelay : w.fireDelay) * 0.8 || now - p.lastShot < 50) return;
       if (!Array.isArray(d.o) || !Array.isArray(d.d) || !d.o.every(finite) || !d.d.every(finite)) return;
       const dl = len(d.d);
       if (dl < 0.5) return;
@@ -276,60 +294,84 @@ export class FpsGame {
       p.lastShot = now;
       p.lastShotBy[d.w] = now;
       p.weapon = d.w;
-      this.shoot(p, d.o, dir, now, d.w);
+      // Bonus déclarés par le tireur (glissade, en l'air) : purement cosmétiques, ils ne changent que le score.
+      this.shoot(p, d.o, dir, now, d.w, heavy, { drift: d.sl === 1, air: d.air === 1 });
     }
   }
 
   // Position (et posture) d'un joueur à un instant passé (compensation de latence).
   posAt(p, t) {
     const h = p.history;
-    if (!h.length) return { pos: p.pos, crouch: p.crouch };
+    if (!h.length) return { pos: p.pos, crouch: p.crouch, yaw: p.yaw };
     if (t <= h[0].t) return h[0];
     for (let i = h.length - 1; i >= 0; i--) {
       if (h[i].t <= t) {
         const a = h[i], b = h[i + 1];
         if (!b) return a;
         const k = (t - a.t) / Math.max(1, b.t - a.t);
-        return { pos: [0, 1, 2].map((j) => a.pos[j] + (b.pos[j] - a.pos[j]) * k), crouch: k < 0.5 ? a.crouch : b.crouch };
+        const dy = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
+        return { pos: [0, 1, 2].map((j) => a.pos[j] + (b.pos[j] - a.pos[j]) * k), crouch: k < 0.5 ? a.crouch : b.crouch, yaw: a.yaw + dy * k };
       }
     }
-    return { pos: p.pos, crouch: p.crouch };
+    return { pos: p.pos, crouch: p.crouch, yaw: p.yaw };
   }
 
-  shoot(shooter, o, d, now, wi) {
-    const W = WEAPONS[wi];
+  shoot(shooter, o, d, now, wi, heavy = false, style = {}) {
+    const W0 = WEAPONS[wi];
+    const W = heavy ? { ...W0, range: W0.heavyRange } : W0;
     const wall = rayMap(this.map, o, d, W.range);
-    let hit = null, target = null;
+    let hit = null, target = null, past = null;
     const rewind = Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
     for (const t of this.players.values()) {
       // Pas de tir ami : les balles traversent les coéquipiers.
       if (!this.enemies(shooter, t) || !t.alive || !this.connected(t)) continue;
-      const past = this.posAt(t, now - rewind);
-      const r = rayPlayer(o, d, past.pos, past.crouch);
-      if (r && r.t < wall.t && r.t < W.range && (!hit || r.t < hit.t)) { hit = r; target = t; }
+      const at = this.posAt(t, now - rewind);
+      const r = rayPlayer(o, d, at.pos, at.crouch, at.yaw ?? t.yaw, Math.min(wall.t, W.range));
+      if (r && (!hit || r.t < hit.t)) { hit = r; target = t; past = at; }
     }
     const endT = hit ? hit.t : Math.min(wall.t, W.range);
     const end = [o[0] + d[0] * endT, o[1] + d[1] * endT, o[2] + d[2] * endT];
     // Les autres voient la traînée de la balle (ou le coup de couteau).
     for (const id of this.playerIds) {
-      if (id !== shooter.id) this.room.gsend(id, { type: 'shot', id: shooter.id, o, e: end, n: hit || W.melee || wall.t > W.range ? null : wall.n, flesh: !!hit, w: wi });
+      if (id !== shooter.id) this.room.gsend(id, { type: 'shot', id: shooter.id, o, e: end, n: hit || W.melee || wall.t > W.range ? null : wall.n, flesh: !!hit, w: wi, h: heavy ? 1 : 0 });
     }
     if (!target || now < target.protectUntil) return;
 
-    const dmg = hit.head ? W.headDamage : W.damage;
+    let dmg;
+    let back = false;
+    if (heavy) {
+      // Coup puissant : dans le dos (la victime regarde dans le même sens que le coup), il élimine d'un coup.
+      const fx = -Math.sin(past.yaw ?? target.yaw), fz = -Math.cos(past.yaw ?? target.yaw);
+      const hx = past.pos[0] - shooter.pos[0], hz = past.pos[2] - shooter.pos[2];
+      const hl = Math.hypot(hx, hz) || 1;
+      back = (fx * hx + fz * hz) / hl > 0.3;
+      dmg = back ? W0.heavyBack : W0.heavyDamage;
+    } else {
+      dmg = hit.zone === 'head' ? W.headDamage : hit.zone === 'legs' ? W.legDamage ?? W.damage : W.damage;
+    }
     target.hp = Math.max(0, target.hp - dmg);
+    target.lastHurt = now;
     const kill = target.hp <= 0;
-    this.room.gsend(shooter.id, { type: 'hit', head: hit.head, kill, dmg });
-    this.room.gsend(target.id, { type: 'hurt', hp: target.hp, from: [shooter.pos[0], shooter.pos[2]] });
-    if (kill) this.kill(target, shooter, hit.head, wi);
+    this.room.gsend(shooter.id, { type: 'hit', head: hit.head, zone: hit.zone, kill, dmg, back });
+    this.room.gsend(target.id, { type: 'hurt', hp: Math.ceil(target.hp), from: [shooter.pos[0], shooter.pos[2]] });
+    if (kill) this.kill(target, shooter, hit.head, wi, style);
   }
 
-  kill(victim, killer, head, weapon = 0) {
+  kill(victim, killer, head, weapon = 0, style = {}) {
     victim.alive = false;
     victim.deaths += 1;
-    if (killer) killer.kills += 1;
+    // Points : +100 l'élimination, +50 à la tête, +25 en glissade, +25 en l'air.
+    const bonus = [];
+    if (killer) {
+      killer.kills += 1;
+      bonus.push(['kill', POINTS.kill]);
+      if (head) bonus.push(['head', POINTS.head]);
+      if (style.drift) bonus.push(['drift', POINTS.drift]);
+      if (style.air) bonus.push(['air', POINTS.air]);
+      killer.score += bonus.reduce((s, b) => s + b[1], 0);
+    }
     const respawn = this.rounds ? 0 : RULES.respawnMs;
-    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn });
+    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus });
     if (!this.rounds) {
       if (!this.solo && killer && killer.kills >= this.M.killsToWin) return this.finish();
       this.timers.push(setTimeout(() => {
@@ -356,7 +398,7 @@ export class FpsGame {
       const teamName = (t) => (t === 0 ? 'Rouges' : 'Bleus');
       results = ranking.map((p) => ({
         name: this.room.nameOf(p.id),
-        info: `${team != null && p.team === team && present.length > 1 ? 'a gagné ! ' : ''}${this.mode === 'duel' ? '' : `${teamName(p.team)} · `}${p.kills} élim. · ${deaths(p)}`,
+        info: `${team != null && p.team === team && present.length > 1 ? 'a gagné ! ' : ''}${this.mode === 'duel' ? '' : `${teamName(p.team)} · `}${p.score} pts · ${p.kills} élim. · ${deaths(p)}`,
       }));
     } else {
       const ranking = present.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
@@ -364,7 +406,7 @@ export class FpsGame {
       winner = tie ? null : ranking[0]?.id ?? null;
       results = ranking.map((p, i) => ({
         name: this.room.nameOf(p.id),
-        info: `${i === 0 && !tie && ranking.length > 1 ? 'a gagné ! ' : ''}${p.kills} élim. · ${deaths(p)}`,
+        info: `${i === 0 && !tie && ranking.length > 1 ? 'a gagné ! ' : ''}${p.score} pts · ${p.kills} élim. · ${deaths(p)}`,
       }));
     }
     this.room.gbroadcast({ type: 'over', winner, team, teamRounds: this.teamRounds, scores: this.scores() });

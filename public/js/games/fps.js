@@ -1,33 +1,37 @@
 // Arène : FPS jusqu'à 8 joueurs. Modes : Duel, Équipes (en manches) et Chacun pour soi. 3 cartes.
 // ZQSD/WASD : se déplacer · souris : viser · clic gauche : tirer · clic droit : viser / lunette
-// Espace : sauter · Maj ou C : s'accroupir (en courant = glissade) · F : inspecter l'arme
+// Espace : sauter (maintenu = sauts enchaînés) · Maj ou C : s'accroupir (en courant = glissade) · F : inspecter l'arme
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, loadout, rayMap, rayPlayer } from './fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
 
-// Physique du joueur (mètres, secondes)
+// Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
 const MOVE = {
-  speed: 8.2, // vitesse max au sol
-  crouchSpeed: 3.6, // accroupi
-  adsSpeed: 5.6, // en visant
-  accel: 12,
-  airSteer: 1.8, // contrôle en l'air (jamais plus vite qu'au décollage : pas de bunny hop)
-  friction: 7,
-  stopSpeed: 2.2,
-  jump: 7.6,
-  gravity: 21,
+  speed: 7.5, // vitesse de course (multipliée par l'arme en main)
+  accel: 85, // accélération au sol (m/s²) : pleine vitesse en ~90 ms
+  friction: 14, // freinage au sol quand on lâche ZQSD : arrêt en ~120 ms
+  stopSpeed: 4,
+  crouchSpeed: 3.4,
+  adsMul: 0.65, // en visant
+  gravity: 28, // gravité lourde : chute sèche
+  jump: 10.2, // ~1,85 m : on monte sur les caisses de 1,5 m
+  jumpBuffer: 0.1, // appuyer sur Espace 100 ms avant de toucher le sol suffit
+  fastFall: 16, // accroupi en l'air : on retombe plus vite
+  slideMin: 5, // vitesse mini pour glisser
+  slideTime: 0.45,
+  slideFriction: 1.2,
+  slideBoost: 0.12, // +12 % à chaque glissade…
+  softCap: 28, // …de moins en moins près de 28 m/s
+  airAccel: 2, // en l'air, avancer / reculer ne fait presque rien
+  airControl: 22, // Q ou D + tourner la souris : la trajectoire suit le regard
   step: 0.55, // hauteur de marche franchie automatiquement
-  slideMin: 5.5, // vitesse mini pour glisser
-  slideBoost: 2.6,
-  slideFriction: 1.1,
-  slideTime: 0.75,
-  maxHoriz: 15, // plafond de vitesse (le serveur tolère 30 m/s)
+  maxHoriz: 30,
 };
-const SUBSTEP = 1 / 120;
+const FIXED_DT = 1 / 60;
 const SEND_MS = 33;
 const INTERP_MS = 100;
 const BASE_SENS = 0.0022;
@@ -41,12 +45,12 @@ const KEYS = {
   Digit1: 'w1', Digit2: 'w2', Digit3: 'w3', Numpad1: 'w1', Numpad2: 'w2', Numpad3: 'w3',
   KeyB: 'class', KeyF: 'inspect',
 };
-const CROSS_COLORS = { blanc: '#ffffff', vert: '#3dff8a', cyan: '#36e6ff', jaune: '#ffe23d', rose: '#ff5cc8', rouge: '#ff3b4a' };
-const CROSS_STYLES = [['croix', 'Croix'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['point', 'Point'], ['cercle', 'Cercle'], ['cerclepoint', 'Cercle + point']];
+const CROSS_COLORS = { blanc: '#ffffff', 'vert fluo': '#39ff14', cyan: '#00e5ff', rouge: '#ff2b3b', jaune: '#ffe600' };
+const CROSS_STYLES = [['croix', 'Croix'], ['point', 'Point seul'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['cercle', 'Cercle']];
 const DEFAULTS = {
-  sens: 1, adsSens: 0.7, fov: 80, quality: 'haute', fullscreen: true, showFps: false, bob: true, knife: 0,
+  v: 2, sens: 1, adsSens: 0.7, fov: 90, quality: 'haute', fullscreen: true, bob: true, knife: 0, hitSound: true,
   // viseur
-  crossStyle: 'croix', crossColor: '#ffffff', crossSize: 9, crossThick: 2, crossGap: 5, crossOutline: true, crossDyn: true, crossAlpha: 1,
+  crossStyle: 'croix', crossColor: '#ffffff', crossSize: 8, crossThick: 2, crossGap: 4, crossOutline: 1, crossDyn: true, crossAlpha: 1,
 };
 const TEAM_NAMES = ['Rouges', 'Bleus'];
 const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
@@ -56,15 +60,25 @@ const easeOutBack = (k) => { k = Math.min(1, Math.max(0, k)); const c = 1.9; ret
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 
 // Dessine le viseur au centre d'un canvas de 160 px. gap = écart au centre (px).
-function drawCross(cv, o, gap, melee) {
+// reload (0 à 1) : à la place du viseur, un cercle blanc qui se remplit pendant le rechargement.
+function drawCross(cv, o, gap, reload = -1) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const S = 160;
   if (cv.width !== S * dpr) cv.width = cv.height = S * dpr;
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, S, S);
-  const c = S / 2, t = o.crossThick, L = o.crossSize, gp = Math.round(gap);
-  const style = melee ? 'point' : o.crossStyle;
+  const c = S / 2;
+  if (reload >= 0) {
+    const arc = (color, w, a1) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.arc(c, c, 11, -Math.PI / 2, a1); g.stroke(); };
+    g.lineCap = 'round';
+    arc('rgba(0,0,0,0.5)', 5, Math.PI * 1.5);
+    arc('rgba(255,255,255,0.22)', 3, Math.PI * 1.5);
+    if (reload > 0) arc('#fff', 3, -Math.PI / 2 + Math.PI * 2 * reload);
+    return;
+  }
+  const t = o.crossThick, L = o.crossSize, gp = Math.round(gap), ol = Math.max(0, Math.min(3, Number(o.crossOutline) || 0));
+  const style = o.crossStyle;
   const rects = [];
   let circle = 0;
   if (style === 'croix' || style === 'croixpoint' || style === 't') {
@@ -72,9 +86,9 @@ function drawCross(cv, o, gap, melee) {
     if (style !== 't') rects.push([a, c - gp - L, t, L]);
     rects.push([a, c + gp, t, L], [c - gp - L, a, L, t], [c + gp, a, L, t]);
   }
-  if (style === 'cercle' || style === 'cerclepoint') circle = gp + L * 0.6;
-  if (style === 'point' || style.endsWith('point')) {
-    const d = Math.max(2, t + (melee ? 2 : 0));
+  if (style === 'cercle') circle = gp + L * 0.6;
+  if (style === 'point' || style === 'croixpoint') {
+    const d = Math.max(2, t);
     rects.push([Math.round(c - d / 2), Math.round(c - d / 2), d, d]);
   }
   g.globalAlpha = o.crossAlpha;
@@ -87,7 +101,7 @@ function drawCross(cv, o, gap, melee) {
       g.beginPath(); g.arc(c, c, circle, 0, Math.PI * 2); g.stroke();
     }
   };
-  if (o.crossOutline) paint('rgba(0,0,0,0.85)', 1);
+  if (ol) paint('rgba(0,0,0,0.9)', ol);
   paint(o.crossColor, 0);
 }
 
@@ -99,16 +113,27 @@ function el(tag, cls, text) {
 }
 const fmtClock = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
+// Petite icône « tir à la tête » (tête + viseur), pour le fil des éliminations.
+const HEAD_SVG = '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 0v6M10 14v6M0 10h6M14 10h6" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg>';
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+// Champ de vision : on règle l'angle horizontal mesuré sur un écran 4:3 (comme la plupart des FPS),
+// three.js veut l'angle vertical.
+const vfov = (h) => (2 * Math.atan(Math.tan((h * Math.PI) / 360) * 0.75) * 180) / Math.PI;
 
 function loadSettings() {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('fps-settings') || '{}') }; } catch { s = { ...DEFAULTS }; }
-  if (s.cross && CROSS_COLORS[s.cross] && s.crossColor === DEFAULTS.crossColor) s.crossColor = CROSS_COLORS[s.cross]; // ancien réglage
   delete s.cross;
+  // Anciens réglages : champ de vision mesuré autrement, contour oui/non, formes retirées.
+  if (s.v !== DEFAULTS.v) { s.fov = DEFAULTS.fov; s.v = DEFAULTS.v; }
+  if (typeof s.crossOutline === 'boolean') s.crossOutline = s.crossOutline ? 1 : 0;
+  if (!CROSS_STYLES.some(([id]) => id === s.crossStyle)) s.crossStyle = s.crossStyle === 'cerclepoint' ? 'cercle' : DEFAULTS.crossStyle;
+  s.crossSize = Math.max(2, Math.min(20, s.crossSize));
+  s.crossGap = Math.max(0, Math.min(20, s.crossGap));
+  delete s.showFps;
   if (!KNIVES[s.knife]) s.knife = 0;
   return s;
 }
@@ -130,32 +155,49 @@ export default {
     scope.append(el('div', 'lens'));
     const vignette = el('div', 'f-vignette');
     const dmgRing = el('div', 'f-dmg');
+    // Haut, au centre : manches gagnées par équipe (modes en manches)
     const top = el('div', 'f-top');
-    const clockBox = el('div', 'f-clock');
-    const roundLbl = el('small', null, 'Manche 1');
-    const clock = el('b', null, '2:00');
-    clockBox.append(roundLbl, clock);
     const scoreL = el('div', 'f-score a');
     const scoreR = el('div', 'f-score b');
-    top.append(scoreL, clockBox, scoreR);
+    top.append(scoreL, scoreR);
+    // Haut gauche : chrono, images/s et ping
+    const tl = el('div', 'f-tl');
+    const clockBox = el('div', 'f-clock');
+    const clock = el('b', null, '04:00');
+    const roundLbl = el('small', null, '');
+    clockBox.append(clock, roundLbl);
+    const netBox = el('div', 'f-net', '— FPS · — ms');
+    tl.append(clockBox, netBox);
+    // Haut droite : fil des éliminations + les 3 premiers
+    const tr = el('div', 'f-tr');
     const feed = el('div', 'f-feed');
+    const mini = el('div', 'f-mini');
+    tr.append(feed, mini);
     const center = el('div', 'f-center');
+    const pops = el('div', 'f-pops'); // +100 ÉLIMINATION…
+    // Bas gauche : classe, vie
     const health = el('div', 'f-health');
+    const clsIco = el('div', 'cls');
     const hpNum = el('b', null, '100');
     const hpBar = el('div', 'bar');
     const hpFill = el('div');
     hpBar.append(hpFill);
-    health.append(el('span', 'ico', '+'), hpNum, hpBar);
+    const hpCol = el('div', 'hpcol');
+    hpCol.append(hpNum, hpBar);
+    health.append(clsIco, hpCol);
+    // Bas droite : munitions + emplacements
     const ammo = el('div', 'f-ammo');
     const wname = el('div', 'wname');
+    const ammoLine = el('div', 'line');
     const ammoNum = el('b', null, '30');
     const ammoMax = el('span', null, '/ 30');
+    ammoLine.append(ammoNum, ammoMax);
     const ammoHint = el('div', 'hint');
     const slots = el('div', 'slots');
-    ammo.append(wname, ammoNum, ammoMax, ammoHint, slots);
-    const fpsBox = el('div', 'f-fps hidden');
+    ammo.append(wname, ammoLine, ammoHint, slots);
     const board = el('div', 'f-board hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, feed, center, health, ammo, fpsBox, board);
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, tl, tr, center, pops, health, ammo, board);
+    let ping = null;
 
     const menu = el('div', 'f-menu');
     const menuBox = el('div', 'box');
@@ -202,7 +244,7 @@ export default {
       grounded: false, alive: true, hp: PLAYER.maxHp, seq: 0,
       reloadEnd: 0, nextShot: 0, bloom: 0, protectUntil: 0,
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
-      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpReady: true, airCap: 0, ads: false, adsK: 0,
+      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, prev: null, rpos: [0, 0, 0],
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
       knife: settings.knife, inspectT: 0, inspectDur: 0, drawT: 0, team: 0, color: 0,
     };
@@ -251,7 +293,7 @@ export default {
       holder.scale.setScalar(cfg.scale);
       const s = cfg.scale;
       const v = {
-        ...model, holder, arms, flash, cfg,
+        ...model, holder, arms, flash, cfg, w,
         hip: new THREE.Vector3(...cfg.hip),
         ads: new THREE.Vector3(-model.sight.x * s, -model.sight.y * s, -model.sight.z * s - cfg.adsDist),
         kick: 0, bob: 0, flashT: 0,
@@ -296,39 +338,34 @@ export default {
       const wi = lo[slot];
       if (wi == null || (wi === me.weapon && view && !instant)) return;
       stopInspect();
-      if (WEAPONS[wi].knife && !instant) me.drawT = performance.now();
+      const now = performance.now();
       me.slot = slot;
       me.weapon = wi;
       me.reloadEnd = 0;
       me.boltUntil = 0;
-      me.switchEnd = performance.now() + (instant ? 0 : SWITCH_MS);
+      me.pendingMelee = null;
+      // 90 ms pour baisser l'arme en main, puis 110 ms pour lever la nouvelle (on ne tire pas entre les deux).
+      me.switchAt = instant || !view ? 0 : now;
+      me.switchEnd = now + (instant ? 0 : SWITCH_MS);
       me.nextShot = Math.max(me.nextShot, me.switchEnd);
-      showView(wi);
+      me.drawT = WEAPONS[wi].knife && !instant ? now + (me.switchAt ? SWITCH_DOWN : 0) : 0; // le karambit tourne en arrivant
+      if (!me.switchAt) showView(wi);
     }
 
     // Inspection (touche F) : on regarde son arme sous toutes les coutures.
     function startInspect() {
       const now = performance.now();
       if (!me.alive || phase === 'over' || me.reloadEnd || now < me.switchEnd || me.ads || !view) return;
-      if (me.inspectT && now - me.inspectT < me.inspectDur * 0.85) return;
+      me.inspectHold = now;
+      if (me.inspectT && (W().knife || now - me.inspectT < me.inspectDur * 0.85)) return; // karambit : appuyer encore = un tour de plus
       me.drawT = 0;
       me.inspectT = now;
-      me.inspectDur = W().knife ? 2700 : 2300;
+      me.inspectDur = 2300;
     }
     function stopInspect() {
       if (!me.inspectT) return;
       me.inspectT = 0;
-      view?.trick?.(0, 'inspect');
-    }
-    function chooseKnife(k) {
-      if (KNIVES[k] == null) return;
-      settings.knife = k;
-      saveSettings();
-      me.knife = k;
-      api.send({ a: 'knife', k });
-      if (me.slot === 2) { me.weapon = -1; selectSlot(2); }
-      renderSlots();
-      renderMenu();
+      for (const v of views.values()) v.spinTo?.(0);
     }
 
     // ---------- carte et collisions ----------
@@ -371,13 +408,40 @@ export default {
       return best;
     }
 
+    // Accélération « à la Quake » : on ne gagne de la vitesse que dans la direction voulue, jusqu'à wishSpeed.
     function accelerate(dx, dz, wishSpeed, accel, dt) {
       const cur = me.vel[0] * dx + me.vel[2] * dz;
       const add = wishSpeed - cur;
       if (add <= 0) return;
-      const a = Math.min(accel * dt * MOVE.speed, add);
+      const a = Math.min(accel * dt, add);
       me.vel[0] += a * dx;
       me.vel[2] += a * dz;
+    }
+    const hspeed = () => Math.hypot(me.vel[0], me.vel[2]);
+    function scaleH(k) { me.vel[0] *= k; me.vel[2] *= k; }
+
+    // Glissade : +12 % de vitesse (de moins en moins près de 28 m/s), dirigée en partie vers le regard.
+    function startSlide() {
+      const sp = hspeed();
+      me.slideReady = false;
+      me.slideT = MOVE.slideTime;
+      me.slideKick = 1;
+      const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+      let dx = me.vel[0] / sp, dz = me.vel[2] / sp;
+      const dot = dx * fx + dz * fz;
+      if (dot > 0) { dx += fx * dot; dz += fz * dot; const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
+      const ns = sp * (1 + MOVE.slideBoost * Math.max(0, 1 - sp / MOVE.softCap));
+      me.vel[0] = dx * ns; me.vel[2] = dz * ns;
+    }
+    function doJump(run) {
+      me.vel[1] = MOVE.jump;
+      me.grounded = false;
+      me.jumpKick = 1;
+      me.jumpBuf = 0;
+      me.slideReady = true; // on pourra glisser en retombant
+      // Saut pendant une glissade : on garde tout l'élan. Sinon on repart à la vitesse de course.
+      if (me.slideT <= 0) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
+      me.slideT = 0;
     }
 
     function physics(dt) {
@@ -396,51 +460,62 @@ export default {
       else if (me.crouch && !blockedAt(me.pos[0], me.pos[1], me.pos[2], PLAYER.height)) me.crouch = false;
       if (!me.crouch) me.slideT = 0;
 
-      const sp = Math.hypot(me.vel[0], me.vel[2]);
-      // Glissade : s'accroupir en pleine course (ou en retombant d'un saut)
-      if (me.grounded && me.crouch && me.slideReady && sp > MOVE.slideMin) {
-        me.slideReady = false;
-        me.slideT = MOVE.slideTime;
-        const k = Math.min(sp + MOVE.slideBoost, MOVE.speed * W().speed + MOVE.slideBoost) / sp;
-        me.vel[0] *= k; me.vel[2] *= k;
+      const run = MOVE.speed * W().speed;
+      me.jumpBuf = Math.max(0, me.jumpBuf - dt);
+      const wantJump = canMove && (keys.jump || me.jumpBuf > 0); // Espace maintenu = saut automatique
+      const wasGrounded = me.grounded;
+
+      if (me.grounded) {
+        if (me.crouch && me.slideReady && hspeed() > MOVE.slideMin) startSlide();
+        if (wantJump) doJump(run);
+      }
+      if (me.grounded) {
+        const sp = hspeed();
+        if (me.slideT > 0) {
+          // Glissade : presque pas de frottement, on peut juste infléchir un peu.
+          if (sp > 0) scaleH(Math.max(0, sp - sp * MOVE.slideFriction * dt) / sp);
+          if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel * 3, dt);
+        } else if (wl > 0) {
+          const max = (me.crouch ? MOVE.crouchSpeed : run) * (me.ads ? MOVE.adsMul : 1);
+          if (sp > max) scaleH(Math.max(max, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
+          // On va vers la vitesse voulue (demi-tour net, sans glisser).
+          let dx = wx * max - me.vel[0], dz = wz * max - me.vel[2];
+          const dl = Math.hypot(dx, dz), a = MOVE.accel * dt;
+          if (dl > a) { dx *= a / dl; dz *= a / dl; }
+          me.vel[0] += dx; me.vel[2] += dz;
+        } else if (sp > 0) {
+          scaleH(Math.max(0, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
+        }
+      } else {
+        // En l'air : avancer/reculer ne fait presque rien…
+        if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel, dt);
+        // …mais Q ou D en tournant la souris du même côté courbe la trajectoire vers le regard (sans perdre de vitesse).
+        const sp = hspeed();
+        if (s !== 0 && sp > 1) {
+          const fx = -sy, fz = -cy;
+          const vr = (me.vel[0] * cy - me.vel[2] * sy) / sp; // part de la vitesse vers la droite du regard
+          if (s * vr < 0.02 && me.vel[0] * fx + me.vel[2] * fz > -0.2 * sp) {
+            const k = MOVE.airControl * dt * 0.12;
+            const dx = me.vel[0] / sp + fx * k, dz = me.vel[2] / sp + fz * k;
+            const l = Math.hypot(dx, dz);
+            me.vel[0] = (dx / l) * sp; me.vel[2] = (dz / l) * sp;
+          }
+          me.strafeT = 0.15;
+        }
       }
       me.slideT = Math.max(0, me.slideT - dt);
-
-      const wSpeed = W().speed;
-      const wasGrounded = me.grounded;
-      if (!keys.jump) me.jumpReady = true;
-      if (me.grounded && canMove && keys.jump && me.jumpReady) {
-        // Saut : il faut relâcher Espace entre deux sauts (pas de sauts enchaînés)
-        me.jumpReady = false;
-        me.vel[1] = MOVE.jump;
-        me.jumpKick = 1;
-        me.grounded = false;
-        me.slideT = 0;
-        me.airCap = Math.max(MOVE.speed * wSpeed, sp);
-      } else if (me.grounded) {
-        if (sp > 0) {
-          const fr = me.slideT > 0 ? MOVE.slideFriction : MOVE.friction;
-          const drop = Math.max(sp, MOVE.stopSpeed) * fr * dt;
-          const k = Math.max(0, sp - drop) / sp;
-          me.vel[0] *= k; me.vel[2] *= k;
-        }
-        const max = me.slideT > 0 ? 0 : (me.crouch ? MOVE.crouchSpeed : me.ads ? MOVE.adsSpeed : MOVE.speed) * wSpeed;
-        if (wl > 0 && max > 0) accelerate(wx, wz, max, MOVE.accel, dt);
-      } else if (wl > 0) {
-        accelerate(wx, wz, MOVE.speed * wSpeed, MOVE.airSteer, dt); // avancer / tourner un peu en l'air
-      }
-      // En l'air, on ne gagne jamais de vitesse (pas de bunny hop ni de « strafe jump »).
-      const cap = me.grounded ? MOVE.maxHoriz : Math.min(MOVE.maxHoriz, me.airCap || MOVE.speed * wSpeed);
-      const hs = Math.hypot(me.vel[0], me.vel[2]);
-      if (hs > cap) { me.vel[0] *= cap / hs; me.vel[2] *= cap / hs; }
-      me.vel[1] -= MOVE.gravity * dt;
+      me.strafeT = Math.max(0, (me.strafeT || 0) - dt);
+      const hs = hspeed();
+      if (hs > MOVE.maxHoriz) scaleH(MOVE.maxHoriz / hs);
+      const gy = MOVE.gravity + (!me.grounded && me.crouch ? MOVE.fastFall : 0);
+      me.vel[1] -= gy * dt;
 
       moveAxis(0, me.vel[0] * dt, wasGrounded);
       moveAxis(2, me.vel[2] * dt, wasGrounded);
       const jumping = me.vel[1] > 0;
       const vyBefore = me.vel[1];
       me.grounded = false;
-      moveAxis(1, me.vel[1] * dt, false);
+      moveAxis(1, (me.vel[1] + (gy * dt) / 2) * dt, false); // vitesse moyenne du pas : la courbe du saut est exacte
       // Descente des marches sans « sauter »
       if (!me.grounded && wasGrounded && !jumping) {
         const g = groundBelow(MOVE.step);
@@ -451,15 +526,15 @@ export default {
           me.grounded = true;
         }
       }
-      // À l'atterrissage, on retombe à la vitesse de course (impossible d'enchaîner les sauts pour accélérer).
       if (me.grounded && !wasGrounded) {
         // Atterrissage : petit tassement de la caméra et de l'arme, proportionnel à la chute.
         const fall = Math.max(0, -vyBefore);
-        if (fall > 2) { me.eyeOffset -= Math.min(0.14, fall * 0.011); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 12)); }
-        const run = MOVE.speed * wSpeed, h2 = Math.hypot(me.vel[0], me.vel[2]);
-        if (h2 > run) { me.vel[0] *= run / h2; me.vel[2] *= run / h2; }
+        if (fall > 2) { me.eyeOffset -= Math.min(0.14, fall * 0.008); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 14)); }
+        // Accroupi en touchant le sol assez vite : glissade. Saut prévu : il part à cette image même.
+        if (me.crouch && hspeed() > MOVE.slideMin) startSlide();
+        if (canMove && (keys.jump || me.jumpBuf > 0)) doJump(run);
       }
-      if (me.pos[1] < -20) { me.pos = [0, 3, 0]; me.vel = [0, 0, 0]; } // sécurité
+      if (me.pos[1] < -20) { me.pos = [0, 3, 0]; me.vel = [0, 0, 0]; me.prev = null; } // sécurité
     }
 
     // ---------- tir ----------
@@ -493,33 +568,47 @@ export default {
 
     function tryFire(now) {
       const w = W();
-      const want = w.auto ? firing || fireQueued : fireQueued;
+      const heavy = !!(w.melee && w.heavyDelay && firing2 && !firing);
+      const want = heavy || (w.auto ? firing || fireQueued : fireQueued);
       if (!want || !locked || !me.alive || phase !== 'play' || now < me.nextShot || now < me.switchEnd) return;
       fireQueued = false;
       if (me.reloadEnd) return;
       if (!w.melee && me.ammo[me.weapon] <= 0) { startReload(now); return; }
       stopInspect();
       if (!w.melee) me.ammo[me.weapon] -= 1;
-      me.nextShot = now + w.fireDelay;
+      me.nextShot = now + (heavy ? w.heavyDelay : w.fireDelay);
+      if (w.melee) {
+        // Le coup part au moment où la lame passe (coup rapide : 70 ms, coup puissant : 330 ms).
+        if (heavy) me.stabT = 1;
+        else me.swingT = 1;
+        me.pendingMelee = { at: now + (heavy ? 330 : 70), heavy, wi: me.weapon };
+        return;
+      }
+      shootNow(w, false);
+    }
+    function shootNow(w, heavy) {
+      const now = performance.now();
       const d = aimDir(currentSpread());
       const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
-      api.send({ a: 'shot', w: me.weapon, o: o.map((v) => +v.toFixed(3)), d: [d.x, d.y, d.z].map((v) => +v.toFixed(4)) });
+      api.send({
+        a: 'shot', w: me.weapon, o: o.map((v) => +v.toFixed(3)), d: [d.x, d.y, d.z].map((v) => +v.toFixed(4)),
+        ...(heavy ? { h: 1 } : {}), ...(me.slideT > 0 ? { sl: 1 } : {}), ...(!me.grounded ? { air: 1 } : {}),
+      });
 
       // Effet local immédiat (le serveur confirme les touches).
       const dir = [d.x, d.y, d.z];
-      const wall = rayMap(map, o, dir, w.range);
-      let endT = Math.min(wall.t, w.range), flesh = false;
+      const range = heavy ? w.heavyRange : w.range;
+      const wall = rayMap(map, o, dir, range);
+      let endT = Math.min(wall.t, range), flesh = false;
       for (const r of remotes.values()) {
         if (!r.alive) continue;
-        const h = rayPlayer(o, dir, [r.root.position.x, r.root.position.y, r.root.position.z], r.crouch);
+        const h = rayPlayer(o, dir, [r.root.position.x, r.root.position.y, r.root.position.z], r.crouch, r.root.rotation.y, endT);
         if (h && h.t < endT) { endT = h.t; flesh = true; }
       }
       const end = new THREE.Vector3(o[0] + dir[0] * endT, o[1] + dir[1] * endT, o[2] + dir[2] * endT);
       if (w.melee) {
-        me.swingT = 1;
-        me.swingDir = -(me.swingDir || -1); // un coup de droite à gauche, le suivant en revers
         if (flesh) addSparks(end, null, true);
-        else if (wall.t <= w.range) addSparks(end, wall.n, false);
+        else if (wall.t <= range) addSparks(end, wall.n, false);
         return;
       }
       const scoped = w.scope && me.adsK > 0.9;
@@ -649,10 +738,39 @@ export default {
     }
 
     // ---------- interface ----------
+    // Repère de touche : croix blanche de 12 px (120 ms), rouge et plus grande à la tête. Petit « tac » discret.
+    let audio = null;
+    function hitSound(head) {
+      if (!settings.hitSound) return;
+      try {
+        audio ??= new AudioContext();
+        const t = audio.currentTime;
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(head ? 1500 : 1000, t);
+        o.frequency.exponentialRampToValueAtTime(head ? 900 : 600, t + 0.04);
+        g.gain.setValueAtTime(0.05, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+        o.connect(g).connect(audio.destination);
+        o.start(t);
+        o.stop(t + 0.06);
+      } catch { /* pas de son */ }
+    }
     function showHit(head, kill) {
-      hitm.className = 'f-hit on' + (kill ? ' kill' : '') + (head ? ' head' : '');
+      hitm.className = 'f-hit on' + (head ? ' head' : '') + (kill ? ' kill' : '');
       clearTimeout(hitTimer);
-      hitTimer = setTimeout(() => { hitm.className = 'f-hit'; }, kill ? 350 : 140);
+      hitTimer = setTimeout(() => { hitm.className = 'f-hit'; }, kill ? 220 : 120);
+      hitSound(head);
+    }
+    const BONUS = { kill: 'ÉLIMINATION', head: 'TÊTE', drift: 'EN GLISSADE', air: 'EN PLEIN VOL' };
+    function showPoints(list) {
+      list.forEach(([k, pts], i) => {
+        const row = el('div', 'pop ' + k);
+        row.append(el('b', null, `+${pts}`), el('span', null, BONUS[k] ?? k));
+        row.style.animationDelay = `${i * 90}ms`;
+        pops.append(row);
+        setTimeout(() => row.remove(), 1700 + i * 90);
+      });
     }
     function showHurt(from) {
       vignette.classList.remove('hurt');
@@ -668,22 +786,37 @@ export default {
         dmgRing.classList.add('on');
       }
     }
+    let pics = null;
+    const getPics = () => (pics ??= weaponPreviews(RoomEnvironment));
+    function weaponIcon(wi) {
+      const src = getPics()[wi];
+      if (!src) return el('span', 'gun', WEAPONS[wi]?.short ?? WEAPONS[wi]?.name ?? '');
+      const im = el('img', 'gun');
+      im.src = src;
+      im.alt = WEAPONS[wi]?.name ?? '';
+      return im;
+    }
+    // Fil des éliminations : [tueur] [arme] [tête] [victime], les 4 derniers.
     function addFeed(killer, victim, head, w) {
-      const row = el('div', 'row');
+      const row = el('div', 'row' + (killer === api.me || victim === api.me ? ' mine' : ''));
       const k = info.get(killer), v = info.get(victim);
       const kn = el('b', null, k ? k.name : '');
       const vn = el('b', null, v ? v.name : '?');
       if (k) kn.style.color = hex(playerColor(k.team, k.color));
       if (v) vn.style.color = hex(playerColor(v.team, v.color));
-      row.append(kn, el('span', 'gun', (WEAPONS[w]?.name ?? '') + (head ? ' · tête' : '')), vn);
-      if (!killer) row.replaceChildren(vn, el('span', 'gun', 's’est éliminé'));
+      if (!killer) row.append(vn, el('span', 'gun', 's’est éliminé'));
+      else {
+        row.append(kn, weaponIcon(w));
+        if (head) { const hs = el('span', 'hs'); hs.innerHTML = HEAD_SVG; row.append(hs); }
+        row.append(vn);
+      }
       feed.prepend(row);
-      setTimeout(() => row.classList.add('out'), 4000);
-      setTimeout(() => row.remove(), 4600);
-      while (feed.children.length > 5) feed.lastChild.remove();
+      setTimeout(() => row.classList.add('out'), 5000);
+      setTimeout(() => row.remove(), 5600);
+      while (feed.children.length > 4) feed.lastChild.remove();
     }
     function setScores(scores) {
-      for (const [id, k, dd] of scores) { const p = info.get(id); if (p) { p.kills = k; p.deaths = dd; } }
+      for (const [id, k, dd, sc] of scores) { const p = info.get(id); if (p) { p.kills = k; p.deaths = dd; p.score = sc ?? 0; } }
       renderScores();
     }
     const teamLabel = (t) => (mode === 'duel' ? [...info.values()].find((p) => p.team === t)?.name ?? TEAM_NAMES[t] : TEAM_NAMES[t]);
@@ -702,47 +835,50 @@ export default {
         }
         elx.append(txt, el('b', null, String(value)));
       };
-      top.classList.toggle('ffa', !M.teams && !solo);
-      if (solo) {
-        scoreL.replaceChildren(el('span', null, 'Entraînement'));
-        scoreL.classList.add('empty');
-        scoreR.replaceChildren();
-        scoreR.classList.add('empty');
-      } else if (M.teams) {
+      // Manches gagnées (en haut au centre) seulement dans les modes en manches.
+      top.classList.toggle('hidden', solo || !M.teams);
+      if (!solo && M.teams) {
         for (const t of [0, 1]) fill(t ? scoreR : scoreL, teamLabel(t), teamRounds[t], [teamRounds[t], M.roundsToWin], me.team === t, playerColor(t, 0));
-      } else {
-        // Chacun pour soi : moi à gauche, le meilleur des autres à droite
-        const mine = info.get(api.me);
-        const best = ids.filter((id) => id !== api.me).sort((a, b) => info.get(b).kills - info.get(a).kills)[0];
-        if (mine) fill(scoreL, mine.name, mine.kills, null, true, playerColor(-1, mine.color));
-        if (best) { const p = info.get(best); fill(scoreR, p.name, p.kills, null, false, playerColor(-1, p.color)); }
-        else { scoreR.replaceChildren(); scoreR.classList.add('empty'); }
       }
+      // Les 3 premiers (en haut à droite)
+      const byScore = (a, b) => info.get(b).score - info.get(a).score || info.get(b).kills - info.get(a).kills || info.get(a).deaths - info.get(b).deaths;
+      mini.replaceChildren();
+      [...ids].sort(byScore).slice(0, 3).forEach((id, i) => {
+        const p = info.get(id);
+        const row = el('div', 'row' + (id === api.me ? ' me' : ''));
+        row.style.borderLeftColor = hex(playerColor(p.team, p.color));
+        row.append(el('i', null, String(i + 1)), el('span', 'n', p.name), el('b', null, String(p.score)));
+        mini.append(row);
+      });
       // tableau détaillé (Tab)
       const title = solo ? 'Entraînement' : M.teams ? `${M.name} : ${mode === 'duel' ? 'premier' : 'première équipe'} à ${M.roundsToWin} manches` : `${M.name} : premier à ${M.killsToWin} éliminations`;
       board.replaceChildren(el('h3', null, `${title} · ${MAPS[mapIndex].name}`));
+      // Tableau complet (Tab) : rang, pseudo, score, éliminations, morts, ratio.
       const head = el('div', 'row head');
-      head.append(el('span', 'n', 'Joueur'), el('span', null, 'Élim.'), el('span', null, 'Morts'));
+      head.append(el('span', null, '#'), el('span', 'n', 'Joueur'), el('span', null, 'Score'), el('span', null, 'Élim.'), el('span', null, 'Morts'), el('span', null, 'Ratio'));
       board.append(head);
-      const order = ids.sort((a, b) => {
-        const pa = info.get(a), pb = info.get(b);
-        return (M.teams ? pa.team - pb.team : 0) || pb.kills - pa.kills || pa.deaths - pb.deaths;
-      });
-      for (const id of order) {
+      const order = [...ids].sort((a, b) => (M.teams && !solo ? info.get(a).team - info.get(b).team : 0) || byScore(a, b));
+      order.forEach((id, i) => {
         const p = info.get(id);
-        const row = el('div', 'row' + (id === api.me ? ' me' : ''));
+        const row = el('div', 'row' + (id === api.me ? ' me' : '') + (M.teams && !solo ? ` s${p.team}` : ''));
         const n = el('span', 'n', p.name);
         n.style.color = hex(playerColor(p.team, p.color));
-        row.append(n, el('span', null, String(p.kills)), el('span', null, String(p.deaths)));
+        const kd = p.deaths ? (p.kills / p.deaths).toFixed(2) : p.kills.toFixed(2);
+        row.append(el('span', 'rk', String(i + 1)), n, el('b', null, String(p.score)), el('span', null, String(p.kills)), el('span', null, String(p.deaths)), el('span', null, kd));
         board.append(row);
-      }
+      });
     }
     function renderSlots() {
       slots.replaceChildren();
       loadout(me.cls, me.knife).forEach((wi, i) => {
-        const s = el('span', i === me.slot ? 'on' : '', `${i + 1} ${WEAPONS[wi].short ?? WEAPONS[wi].name}`);
+        const s = el('span', i === me.slot ? 'on' : '');
+        s.append(el('kbd', null, String(i + 1)), el('em', null, WEAPONS[wi].short ?? WEAPONS[wi].name));
         slots.append(s);
       });
+      // icône de la classe (bas gauche)
+      const src = getPics()[CLASSES[me.cls].primary];
+      clsIco.style.backgroundImage = src ? `url(${src})` : '';
+      clsIco.title = CLASSES[me.cls].name;
     }
 
     // ---------- menu (Jouer / Classe / Paramètres / Commandes) ----------
@@ -778,7 +914,7 @@ export default {
       } else if (menuTab === 'classe') {
         body.append(el('p', 'goal', M.rounds && !solo ? 'Choisis ta classe. Elle s’applique à la prochaine manche (tout de suite pendant le compte à rebours).' : 'Choisis ta classe. Elle s’applique à ta prochaine apparition.'));
         const list = el('div', 'classes');
-        const pics = weaponPreviews(RoomEnvironment);
+        const pics = getPics();
         const img = (wi, cls) => {
           const im = el('img', cls);
           if (pics[wi]) im.src = pics[wi];
@@ -820,16 +956,7 @@ export default {
           list.append(card);
         });
         body.append(list);
-        // Choix du couteau (même dégâts, seul le style change)
-        body.append(el('h3', 'sub', 'Ton couteau'));
-        const kl = el('div', 'knives');
-        KNIVES.forEach((wi, k) => {
-          const b = el('button', 'knife' + (k === me.knife ? ' on' : ''));
-          b.append(img(wi, 'kimg'), el('b', null, WEAPONS[wi].name));
-          b.onclick = () => chooseKnife(k);
-          kl.append(b);
-        });
-        body.append(kl, el('p', 'hint', 'Touche F : inspecter ton arme (et faire tourner ton couteau).'), play);
+        body.append(el('p', 'hint', 'Couteau : clic gauche = coup rapide, clic droit = coup puissant. Touche F : inspecter.'), play);
       } else if (menuTab === 'viseur') {
         renderCrossTab(body);
         body.append(play);
@@ -858,11 +985,11 @@ export default {
         body.append(
           range('Sensibilité', 'sens', 0.2, 3, 0.05, (v) => v.toFixed(2)),
           range('Sensibilité en visant', 'adsSens', 0.2, 1.5, 0.05, (v) => v.toFixed(2)),
-          range('Champ de vision', 'fov', 65, 105, 1, (v) => `${v}°`),
+          range('Champ de vision', 'fov', 70, 110, 1, (v) => `${v}°`),
           select('Qualité', 'quality', [['haute', 'Haute (ombres)'], ['basse', 'Basse (PC lent)']]),
           select('Plein écran', 'fullscreen', [['true', 'Oui'], ['false', 'Non']]),
           select('Balancement', 'bob', [['true', 'Oui'], ['false', 'Non']]),
-          select('Images/s', 'showFps', [['false', 'Masquer'], ['true', 'Afficher']]),
+          select('Son des touches', 'hitSound', [['true', 'Oui'], ['false', 'Non']]),
         );
         const reset = el('button', 'btn small', 'Valeurs par défaut');
         reset.onclick = () => { Object.assign(settings, DEFAULTS); saveSettings(); applySettings(true); renderMenu(); };
@@ -871,8 +998,8 @@ export default {
         const ctl = el('div', 'controls');
         for (const [k, v] of [
           ['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser'], ['Clic gauche', 'Tirer'], ['Clic droit', 'Viser / lunette'],
-          ['Espace', 'Sauter'], ['Maj / C', "S'accroupir · glisser"], ['1 2 3 / molette', 'Changer d’arme'],
-          ['R', 'Recharger'], ['F', 'Inspecter l’arme'], ['B', 'Classe et couteau'], ['Tab', 'Scores'], ['Échap', 'Menu'],
+          ['Espace', 'Sauter (maintenir)'], ['Maj / C', "S'accroupir · glisser"], ['1 2 3 / molette', 'Changer d’arme'],
+          ['R', 'Recharger'], ['F', 'Inspecter l’arme'], ['B', 'Classe'], ['Tab', 'Scores'], ['Échap', 'Menu'],
         ]) {
           const r = el('div');
           r.append(el('kbd', null, k), el('span', null, v));
@@ -888,7 +1015,7 @@ export default {
       const prev = el('div', 'crossprev');
       const pc = el('canvas');
       prev.append(pc);
-      const redraw = () => { drawCross(pc, settings, settings.crossGap, false); crossKey = ''; saveSettings(); };
+      const redraw = () => { drawCross(pc, settings, settings.crossGap); crossKey = ''; saveSettings(); };
       const ctl = el('div', 'crossctl');
       const styles = el('div', 'chips');
       for (const [v, t] of CROSS_STYLES) {
@@ -902,7 +1029,13 @@ export default {
       picker.type = 'color';
       picker.value = settings.crossColor;
       picker.title = 'Couleur perso';
-      const mark = () => { for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); };
+      const hexIn = el('input', 'hex');
+      hexIn.value = settings.crossColor;
+      hexIn.maxLength = 7;
+      hexIn.spellcheck = false;
+      hexIn.title = 'Couleur en hexadécimal (#rrggbb)';
+      const mark = () => { for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); hexIn.value = settings.crossColor; };
+      hexIn.oninput = () => { const v = hexIn.value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) { settings.crossColor = v.toLowerCase(); picker.value = settings.crossColor; for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); redraw(); } };
       for (const [name, c] of Object.entries(CROSS_COLORS)) {
         const b = el('button', 'sw');
         b.style.background = c;
@@ -912,7 +1045,7 @@ export default {
         colors.append(b);
       }
       picker.oninput = () => { settings.crossColor = picker.value; mark(); redraw(); };
-      colors.append(picker);
+      colors.append(picker, hexIn);
       mark();
       ctl.append(el('span', 'lbl', 'Couleur'), colors);
       const slider = (label, key, min, max, step, fmt = (v) => String(v)) => {
@@ -934,12 +1067,12 @@ export default {
         return row;
       };
       ctl.append(
-        slider('Longueur', 'crossSize', 2, 24, 1, (v) => `${v} px`),
+        slider('Longueur', 'crossSize', 2, 20, 1, (v) => `${v} px`),
         slider('Écart', 'crossGap', 0, 20, 1, (v) => `${v} px`),
         slider('Épaisseur', 'crossThick', 1, 6, 1, (v) => `${v} px`),
+        slider('Contour noir', 'crossOutline', 0, 3, 1, (v) => `${v} px`),
         slider('Opacité', 'crossAlpha', 0.2, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
-        toggle('Contour noir', 'crossOutline'),
-        toggle('S’écarte quand on bouge ou qu’on tire', 'crossDyn'),
+        toggle('S’écarte quand on bouge (4 → 14 px)', 'crossDyn'),
       );
       const reset = el('button', 'btn small', 'Viseur par défaut');
       reset.onclick = () => {
@@ -962,7 +1095,6 @@ export default {
 
     function applySettings(quality = false) {
       crossKey = '';
-      fpsBox.classList.toggle('hidden', !settings.showFps);
       if (quality) applyQuality();
     }
 
@@ -1032,9 +1164,10 @@ export default {
       setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
       for (const p of d.players) {
-        info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths });
+        info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0 });
         if (p.id === api.me) {
           me.pos = [...p.pos];
+          me.prev = null;
           me.vel = [0, 0, 0];
           me.yaw = p.yaw;
           me.pitch = 0;
@@ -1046,7 +1179,6 @@ export default {
           me.color = p.color;
           const col = playerColor(p.team, p.color);
           if (teamColor !== col) { teamColor = col; resetViews(); }
-          if (p.knife !== me.knife) api.send({ a: 'knife', k: me.knife }); // couteau choisi dans les réglages
           applyLoadout(p.cls);
         } else {
           ensureRemote(p);
@@ -1060,6 +1192,7 @@ export default {
     function onSpawn(d) {
       if (d.id === api.me) {
         me.pos = [...d.pos];
+        me.prev = null;
         me.vel = [0, 0, 0];
         me.yaw = d.yaw;
         me.pitch = 0;
@@ -1103,7 +1236,7 @@ export default {
         case 'init': onInit(d); break;
         case 'spawn': if (world) onSpawn(d); break;
         case 'snap': if (world) onSnap(d); break;
-        case 'ping': api.send({ a: 'pong', t: d.t }); break;
+        case 'ping': api.send({ a: 'pong', t: d.t }); if (Number.isFinite(d.rtt)) ping = d.rtt; break;
         case 'phase': setPhase(d.phase, d.round, d.phaseIn); if (!locked) renderMenu(); break;
         case 'cls': {
           me.nextCls = d.next;
@@ -1121,7 +1254,7 @@ export default {
           firing = fireQueued = false;
           break;
         }
-        case 'tp': if (d.seq === me.seq) { me.pos = [...d.pos]; me.vel = [0, 0, 0]; } break;
+        case 'tp': if (d.seq === me.seq) { me.pos = [...d.pos]; me.prev = null; me.vel = [0, 0, 0]; } break;
         case 'hit': showHit(d.head, d.kill); break;
         case 'hurt': me.hp = d.hp; showHurt(d.from); break;
         case 'shot': {
@@ -1141,6 +1274,7 @@ export default {
         case 'kill': {
           setScores(d.scores);
           addFeed(d.killer, d.victim, d.head, d.w);
+          if (d.killer === api.me && d.killer !== d.victim && d.bonus?.length) showPoints(d.bonus);
           if (d.victim === api.me) {
             me.alive = false;
             me.hp = 0;
@@ -1202,17 +1336,48 @@ export default {
       }
     }
 
+    // Animation par images clés : keys = [[t, [x, y, z, rx, ry, rz], easing], ...] de t = 0 à 1.
+    const POSE0 = [0, 0, 0, 0, 0, 0];
+    function keyAnim(t, keys) {
+      let prev = [0, POSE0];
+      for (const k of keys) {
+        if (t <= k[0]) {
+          const u = (k[2] || ease)(clamp01((t - prev[0]) / Math.max(1e-6, k[0] - prev[0])));
+          return prev[1].map((a, i) => a + (k[1][i] - a) * u);
+        }
+        prev = k;
+      }
+      return prev[1];
+    }
+    // Karambit, coup rapide (400 ms) : on arme à droite, entaille horizontale sèche vers la gauche, retour.
+    const SLASH = [
+      [0.16, [0.05, 0.025, 0.02, 0.1, -0.45, -0.25], easeOut],
+      [0.4, [-0.15, 0.0, -0.06, -0.05, 0.95, 0.35], easeOut],
+      [1, POSE0, ease],
+    ];
+    // Coup puissant (850 ms) : lame levée au-dessus, estocade plantée de haut en bas, retour.
+    const STAB = [
+      [0.38, [-0.03, 0.1, 0.05, 0.95, 0.1, 0.15], ease],
+      [0.5, [-0.05, -0.025, -0.13, -0.75, 0.05, -0.05], easeOut],
+      [0.62, [-0.05, -0.03, -0.12, -0.7, 0.05, -0.05], ease],
+      [1, POSE0, ease],
+    ];
+    const KNIFE_IN = 1000, KNIFE_SPIN = 550, KNIFE_OUT = 350; // inspection du karambit (ms)
+
     function updateGun(dt, now, mouseDX, mouseDY) {
+      // Changement d'arme : l'ancienne descend (90 ms), puis on montre la nouvelle.
+      if (me.switchAt && now >= me.switchAt + SWITCH_DOWN && (!view || view !== views.get(me.weapon))) showView(me.weapon);
       if (!view) return;
-      const w = W();
       const v = view;
+      const w = v.w;
       const speed = Math.hypot(me.vel[0], me.vel[2]);
       const bobOn = settings.bob ? 1 : 0.3;
       const moving = me.grounded && me.slideT <= 0 ? Math.min(1, speed / MOVE.speed) * bobOn : 0;
-      v.bob += dt * (2.2 + speed * 1.05);
+      v.bob += dt * (2.2 + Math.min(speed, 10) * 1.05);
       v.kick = Math.max(0, v.kick - dt * (w.id === 'sniper' ? 5 : 12));
-      me.swingT = Math.max(0, me.swingT - dt * 3.2);
-      const a = me.adsK, free = 1 - 0.85 * a;
+      me.swingT = Math.max(0, me.swingT - dt / 0.4);
+      me.stabT = Math.max(0, (me.stabT || 0) - dt / 0.85);
+      const a = me.adsK, free = 1 - a; // en visée : l'arme ne bouge plus
 
       // --- Ressorts : l'arme « traîne » derrière les mouvements puis revient en place, avec un léger rebond.
       const sx = Math.sin(me.yaw), cx = Math.cos(me.yaw);
@@ -1222,17 +1387,18 @@ export default {
       const look = dt > 0 ? (mouseDY * BASE_SENS * settings.sens) / dt : 0;
       const lim = (x, m) => Math.max(-m, Math.min(m, x));
       const tp = [
-        (lim(-turn * 0.006, 0.035) - vRight * 0.0025) * free,
+        (lim(-turn * 0.006, 0.035) + lim(-vRight * 0.0025, 0.03)) * free,
         (lim(look * 0.004, 0.025) + (me.grounded ? 0 : lim(-me.vel[1] * 0.0035, 0.03))) * free,
-        (vFwd > 0 ? vFwd * 0.0022 : 0) * free,
+        lim(vFwd > 0 ? vFwd * 0.0022 : 0, 0.03) * free,
       ];
       const tr = [
         lim(look * 0.02, 0.09) * free,
         lim(-turn * 0.03, 0.14) * free,
-        (lim(turn * 0.02, 0.1) - vRight * 0.012) * free,
+        (lim(turn * 0.02, 0.1) + lim(-vRight * 0.012, 0.1)) * free,
       ];
-      if (me.landKick) { v.spv[1] -= 0.55 * me.landKick; v.srv[0] -= 2.5 * me.landKick; me.landKick = 0; }
-      if (me.jumpKick) { v.spv[1] -= 0.25; v.srv[0] += 1.2; me.jumpKick = 0; }
+      if (me.landKick) { v.spv[1] -= 0.55 * me.landKick * free; v.srv[0] -= 2.5 * me.landKick * free; me.landKick = 0; }
+      if (me.jumpKick) { v.spv[1] -= 0.25 * free; v.srv[0] += 1.2 * free; me.jumpKick = 0; }
+      if (me.slideKick) { v.spv[1] -= 0.3 * free; v.srv[2] += 1.5 * free; me.slideKick = 0; }
       const K = 210, C = 2 * 0.58 * Math.sqrt(K); // raideur, amortissement (un peu sous-amorti = vivant)
       for (let i = 0; i < 3; i++) {
         v.spv[i] += (K * (tp[i] - v.sp[i]) - C * v.spv[i]) * dt;
@@ -1241,59 +1407,81 @@ export default {
         v.sr[i] += v.srv[i] * dt;
       }
 
-      // --- Changement d'arme : elle remonte du bas en tournant et se pose avec un petit rebond.
-      const drawK = clamp01((me.switchEnd - now) / SWITCH_MS); // 1 = arme encore baissée
-      const dk = 1 - easeOutBack(1 - drawK);
+      // --- Changement d'arme : 90 ms vers le bas, 110 ms pour remonter (petit rebond à l'arrivée).
+      let dk = 0;
+      if (me.switchAt && now < me.switchEnd) {
+        const t = now - me.switchAt;
+        dk = t < SWITCH_DOWN ? ease(t / SWITCH_DOWN) : 1 - easeOutBack((t - SWITCH_DOWN) / (SWITCH_MS - SWITCH_DOWN));
+      } else me.switchAt = 0;
       // --- Rechargement : l'arme plonge hors de l'écran en pivotant, puis remonte.
       let rk = 0;
-      if (me.reloadEnd) {
+      if (me.reloadEnd && !w.melee) {
         const t = clamp01(1 - (me.reloadEnd - now) / w.reloadMs);
         rk = t < 0.7 ? ease(t / 0.24) : 1 - easeOutBack((t - 0.7) / 0.3);
       }
-      // --- Coup de couteau : arc rapide puis retour plus lent, une fois à droite, une fois en revers.
-      const sp = 1 - me.swingT;
-      const swing = me.swingT > 0 ? (sp < 0.38 ? easeOut(sp / 0.38) : 1 - ease((sp - 0.38) / 0.62)) : 0;
-      const sd = me.swingDir || 1;
-      // entaille en travers de l'écran (sd > 0) ou estoc vers l'avant (sd < 0)
-      const S = sd > 0 ? [-0.11, 0.025, -0.02, 0.1, 0.75, -0.55] : [-0.05, 0.04, -0.09, 0.35, 0.3, 0.35];
-
-      // Inspection : on amène l'arme au centre et on la tourne ; le couteau fait son tour.
-      let ins = 0, it = 0;
-      if (me.inspectT) {
-        it = (now - me.inspectT) / me.inspectDur;
-        if (it >= 1 || me.ads || !me.alive) { stopInspect(); it = 0; } else ins = ease(Math.min(it / 0.15, (1 - it) / 0.15, 1));
+      // --- Karambit : coups
+      let S = POSE0;
+      if (w.knife) {
+        if (me.stabT > 0) S = keyAnim(1 - me.stabT, STAB);
+        else if (me.swingT > 0) S = keyAnim(1 - me.swingT, SLASH);
       }
-      if (v.trick) {
-        if (me.inspectT) v.trick(clamp01((it - 0.18) / 0.62), 'inspect');
-        else if (me.drawT) {
-          const k = (now - me.drawT) / 650;
-          v.trick(clamp01(k), 'draw');
-          if (k >= 1) me.drawT = 0;
+
+      // --- Inspection (F)
+      let ins = 0, it = 0, roll = 0, turns = 0;
+      if (me.inspectT && (me.ads || !me.alive || me.swingT > 0 || me.stabT > 0)) stopInspect();
+      if (me.inspectT) {
+        const e = now - me.inspectT;
+        if (w.knife) {
+          // Le poignet tourne pour montrer les deux faces, puis la lame tourne autour de l'index :
+          // un tour de plus tant que F est maintenue (ou à chaque nouvel appui).
+          if (keys.inspect) me.inspectHold = now;
+          const n = Math.max(1, Math.ceil((me.inspectHold - me.inspectT - KNIFE_IN) / KNIFE_SPIN + 0.05));
+          const end = KNIFE_IN + n * KNIFE_SPIN + KNIFE_OUT;
+          if (e >= end) stopInspect();
+          else {
+            ins = ease(Math.min(e / 200, (end - e) / KNIFE_OUT, 1));
+            roll = e < KNIFE_IN ? Math.sin((Math.PI * 2 * e) / KNIFE_IN) * ease(Math.min(1, e / 250)) : 0;
+            const u = Math.min(n, Math.max(0, (e - KNIFE_IN) / KNIFE_SPIN));
+            turns = Math.floor(u) + easeOut(u - Math.floor(u)) * (u < n ? 1 : 0) + (u >= n ? 0 : 0);
+          }
+        } else {
+          it = e / me.inspectDur;
+          if (it >= 1) { stopInspect(); it = 0; } else ins = ease(Math.min(it / 0.15, (1 - it) / 0.15, 1));
         }
+      }
+      // Tours du karambit : en arrivant (350 ms, en remontant du bas de l'écran) ou pendant l'inspection.
+      let drawRise = 0;
+      if (v.spinTo) {
+        if (me.drawT && now >= me.drawT) {
+          const k = clamp01((now - me.drawT) / 350);
+          v.spinTo(1 - (1 - k) ** 2.4);
+          drawRise = 1 - easeOut(k);
+          if (k >= 1) me.drawT = 0;
+        } else if (me.drawT) { v.spinTo(0); drawRise = 1; }
+        else v.spinTo(turns);
       }
       const p = v.hip.clone().lerp(v.ads, a);
       if (ins) {
-        if (w.knife) p.add(new THREE.Vector3(-0.045 * ins, 0.045 * ins, -0.01 * ins));
+        if (w.knife) p.add(new THREE.Vector3(-0.04 * ins, 0.035 * ins, 0));
         else p.add(new THREE.Vector3(-0.05 * ins, 0.03 * ins, 0.04 * ins));
       }
-      // Balancement de marche en « 8 » + respiration au repos
-      const breath = Math.sin(now * 0.0016) * 0.0025 * (1 - moving) * free;
-      p.x += (Math.sin(v.bob) * 0.013 * moving) * free + v.sp[0] + dk * 0.05 + rk * 0.03 + swing * S[0];
-      p.y += (-Math.abs(Math.sin(v.bob)) * 0.011 * moving + breath) * free + v.sp[1] - dk * 0.3 - rk * 0.3 + swing * S[1];
-      p.z += v.sp[2] + rk * 0.04 + swing * S[2];
+      // Balancement de marche (surtout de côté) + respiration au repos (2 mm)
+      const breath = Math.sin(now * 0.0018) * 0.002 * (1 - moving) * free;
+      p.x += Math.sin(v.bob) * 0.014 * moving * free + v.sp[0] + dk * 0.04 + rk * 0.03 + S[0];
+      p.y += (-Math.abs(Math.sin(v.bob)) * 0.006 * moving + breath) * free + v.sp[1] - dk * 0.28 - drawRise * 0.1 - rk * 0.3 + S[1];
+      p.z += v.sp[2] + rk * 0.04 + S[2];
       p.z += v.kick * (w.id === 'sniper' ? 0.02 : 0.01) * (1 - 0.5 * a);
       v.holder.position.copy(p);
-      // Rotation d'inspection : couteau tourné pour montrer la lame, arme penchée d'un côté puis de l'autre.
+      // Rotation d'inspection des armes à feu : penchée d'un côté puis de l'autre.
       const side = Math.cos(Math.PI * clamp01((it - 0.2) / 0.6));
-      const sway = Math.sin(it * Math.PI * 3) * 0.12;
-      const insX = w.knife ? (-0.2 + sway * 0.5) * ins : -0.12 * ins;
-      const insY = w.knife ? (1.3 + sway) * ins : 0.75 * ins;
-      const insZ = w.knife ? (0.3 + sway * 0.6) * ins : 0.5 * side * ins;
-      const bobRoll = Math.sin(v.bob) * 0.025 * moving * free;
+      const insX = w.knife ? -0.15 * ins : -0.12 * ins;
+      const insY = w.knife ? 0.55 * ins : 0.75 * ins;
+      const insZ = w.knife ? (0.25 + roll * 0.8) * ins : 0.5 * side * ins;
+      const bobRoll = Math.sin(v.bob) * 0.02 * moving * free;
       v.holder.rotation.set(
-        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 + swing * S[3] + insX,
-        v.cfg.rotY * (1 - a) + v.sr[1] + rk * 0.3 + dk * 0.25 + swing * S[4] + insY,
-        (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + (me.slideT > 0 ? 0.22 : 0) * (1 - a) + swing * S[5] + insZ,
+        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 - drawRise * 0.4 + S[3] + insX,
+        (v.cfg.rotY || 0) * (1 - a) + v.sr[1] + rk * 0.3 + dk * 0.25 + S[4] + insY,
+        (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + me.roll * 2.5 * free + S[5] + insZ,
       );
       // Petites animations : culasse du pistolet, levier du sniper.
       if (v.slide) v.slide.position.z = v.kick * 0.03;
@@ -1310,28 +1498,34 @@ export default {
       if (v.dot) v.dot.material.opacity = 0.4 + a * 0.6;
     }
 
-    function updateHud(now) {
+    function updateHud(now, dt) {
       const w = W();
       const scoped = w.scope && me.adsK > 0.92 && me.alive;
       scope.classList.toggle('hidden', !scoped);
-      // Viseur qui s'écarte avec l'imprécision
-      const gap = Math.min(60, settings.crossGap + (settings.crossDyn ? currentSpread() * 600 - 3 : 0));
-      const key = `${Math.round(Math.max(0, gap))}|${!!w.melee}`;
-      if (key !== crossKey) { crossKey = key; drawCross(cross, settings, Math.max(0, gap), !!w.melee); }
-      cross.classList.toggle('hidden', !me.alive || phase === 'over' || (!w.scope && me.adsK > 0.6) || scoped);
+      // Viseur : 4 px à l'arrêt, s'écarte jusqu'à 14 px en mouvement (ou en l'air), se referme en visant.
+      const run = MOVE.speed * w.speed;
+      const moveK = me.grounded ? clamp01(Math.hypot(me.vel[0], me.vel[2]) / run) : 1;
+      me.crossMove = (me.crossMove || 0) + (moveK - (me.crossMove || 0)) * Math.min(1, dt * 14);
+      const dyn = settings.crossDyn ? 10 * me.crossMove + me.bloom * 300 : 0;
+      const gap = Math.max(0, (settings.crossGap + dyn) * (1 - me.adsK));
+      const reload = me.reloadEnd && !w.melee ? clamp01(1 - (me.reloadEnd - now) / w.reloadMs) : -1;
+      const key = reload >= 0 ? `r${Math.round(reload * 80)}` : `${Math.round(gap * 2)}`;
+      if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
+      cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped);
       hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
       hpFill.style.width = `${Math.max(0, me.hp)}%`;
+      health.dataset.lvl = me.hp > 60 ? 'ok' : me.hp > 30 ? 'mid' : 'low';
       health.classList.toggle('low', me.hp <= 30);
       vignette.classList.toggle('low', me.alive && me.hp <= 30);
       wname.textContent = w.name;
       ammo.classList.toggle('melee', !!w.melee);
       ammoNum.textContent = w.melee ? '∞' : String(me.ammo[me.weapon] ?? 0);
-      ammoMax.textContent = w.melee ? '' : `/ ${w.mag}`;
+      ammoMax.textContent = w.melee ? '' : ` / ${w.mag}`;
       ammo.classList.toggle('low', !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4));
       ammoHint.textContent = me.reloadEnd ? 'Rechargement…' : !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4) ? 'R pour recharger' : '';
       const left = phaseEnd ? phaseEnd - now : 0;
       roundLbl.textContent = solo ? 'Entraînement' : M.rounds ? `Manche ${round}` : M.name;
-      clock.textContent = phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '0:00';
+      clock.textContent = phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00';
       clockBox.classList.toggle('low', phase === 'play' && phaseEnd > 0 && left < 20000);
 
       let msg = '', sub = '', cls = '';
@@ -1379,7 +1573,7 @@ export default {
       mate.root.visible = false; // on est « dans sa tête »
     }
 
-    let mouseDX = 0, mouseDY = 0;
+    let mouseDX = 0, mouseDY = 0, physAcc = 0;
     function frame(ts) {
       raf = requestAnimationFrame(frame);
       if (!world) return;
@@ -1387,22 +1581,44 @@ export default {
       const dt = Math.min(0.05, (ts - (lastFrame || ts)) / 1000);
       lastFrame = ts;
       fpsCount++;
-      if (now - fpsTime > 500) { fpsBox.textContent = `${Math.round((fpsCount * 1000) / (now - fpsTime))} i/s`; fpsCount = 0; fpsTime = now; }
+      if (now - fpsTime > 500) { netBox.textContent = `${Math.round((fpsCount * 1000) / (now - fpsTime))} FPS · ${solo ? '—' : ping ?? '…'} ms`; fpsCount = 0; fpsTime = now; }
 
-      let left = dt;
-      while (left > 1e-6) { const h = Math.min(SUBSTEP, left); physics(h); left -= h; }
+      // Physique à pas fixe (1/60 s) ; l'affichage interpole entre les deux derniers pas.
+      physAcc = Math.min(physAcc + dt, FIXED_DT * 4);
+      while (physAcc >= FIXED_DT) {
+        if (me.prev) { me.prev[0] = me.pos[0]; me.prev[1] = me.pos[1]; me.prev[2] = me.pos[2]; } else me.prev = [...me.pos];
+        physics(FIXED_DT);
+        physAcc -= FIXED_DT;
+      }
+      const al = physAcc / FIXED_DT, pv = me.prev || me.pos;
+      for (let i = 0; i < 3; i++) me.rpos[i] = pv[i] + (me.pos[i] - pv[i]) * al;
 
       const w = W();
       if (me.reloadEnd && now >= me.reloadEnd) { me.reloadEnd = 0; me.ammo[me.weapon] = w.mag; }
       tryFire(now);
+      if (me.pendingMelee && now >= me.pendingMelee.at) {
+        const pm = me.pendingMelee;
+        me.pendingMelee = null;
+        if (me.alive && phase === 'play' && me.weapon === pm.wi) shootNow(w, pm.heavy);
+      }
       me.recoil *= Math.exp(-7 * dt);
       me.bloom = Math.max(0, me.bloom - dt * 0.06);
       me.eyeOffset *= Math.exp(-14 * dt);
-      me.crouchK += ((me.crouch ? 1 : 0) - me.crouchK) * Math.min(1, dt * 14);
+      me.crouchK = me.crouch ? Math.min(1, me.crouchK + dt / 0.08) : Math.max(0, me.crouchK - dt / 0.08); // 80 ms
       me.ads = firing2 && me.alive && locked && !w.melee && !me.reloadEnd && now >= me.switchEnd && now >= me.boltUntil && phase !== 'over';
-      me.adsK += ((me.ads ? 1 : 0) - me.adsK) * Math.min(1, dt * (w.scope ? 12 : 16));
-      const fov = settings.fov + (w.adsFov - settings.fov) * (w.scope ? (me.adsK > 0.92 ? 1 : me.adsK * 0.3) : me.adsK * 0.7);
+      // Visée : 110 ms, départ rapide puis on se pose (ease-out).
+      me.adsT = clamp01(me.adsT + (me.ads ? dt : -dt) / 0.11);
+      me.adsK = easeOut(me.adsT);
+      // Le champ de vision s'élargit (jusqu'à +12°) quand on file en glissades enchaînées.
+      const hsp = Math.hypot(me.vel[0], me.vel[2]);
+      me.fovBoost = (me.fovBoost || 0) + (clamp01((hsp - MOVE.speed * 1.05) / 12) - (me.fovBoost || 0)) * Math.min(1, dt * 5);
+      const baseFov = settings.fov + 12 * me.fovBoost;
+      const hfov = baseFov + (w.adsFov - baseFov) * (w.scope ? (me.adsK > 0.92 ? 1 : me.adsK * 0.3) : me.adsK);
+      const fov = vfov(hfov);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      // Inclinaison de 3° en glissade ou en virage aérien (jamais en visant).
+      const rollT = (me.slideT > 0 ? -0.052 : !me.grounded && me.strafeT > 0 ? -0.052 * (keys.r ? 1 : -1) : 0) * (1 - me.adsK);
+      me.roll = (me.roll || 0) + (rollT - (me.roll || 0)) * Math.min(1, dt * 10);
 
       // Caméra
       let eye = eyeHeight() + me.eyeOffset;
@@ -1420,8 +1636,8 @@ export default {
         camera.position.set(sp.root.position.x, sp.root.position.y + (sp.crouch ? PLAYER.crouchEye : PLAYER.eye), sp.root.position.z);
         camera.rotation.set(sp.pitch, sp.root.rotation.y, 0);
       } else {
-        camera.position.set(me.pos[0], me.pos[1] + eye, me.pos[2]);
-        camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + (me.slideT > 0 ? 0.04 : 0));
+        camera.position.set(me.rpos[0], me.rpos[1] + eye, me.rpos[2]);
+        camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + me.roll);
       }
       camera.updateMatrixWorld();
       world.follow?.(camera.position.x, camera.position.z);
@@ -1429,7 +1645,7 @@ export default {
       updateFx(dt);
       updateGun(dt, now, mouseDX, mouseDY);
       mouseDX = mouseDY = 0;
-      updateHud(now);
+      updateHud(now, dt);
 
       renderer.clear();
       renderer.render(world.scene, camera);
@@ -1455,6 +1671,7 @@ export default {
       if (e.repeat && k !== 'f' && k !== 'b' && k !== 'l' && k !== 'r') { keys[k] = true; return; }
       if (k === 'class') { if (phase !== 'over') { if (!locked && menuTab === 'classe') lock(); else openMenu('classe'); } return; }
       if (!locked && menuTab === 'classe' && k[0] === 'w') { chooseClass(Number(k[1]) - 1); return; }
+      if (k === 'jump') me.jumpBuf = MOVE.jumpBuffer;
       if (k === 'reload') startReload(performance.now());
       if (k === 'inspect' && locked) startInspect();
       if (k === 'w1' || k === 'w2' || k === 'w3') selectSlot(Number(k[1]) - 1);
@@ -1529,7 +1746,8 @@ export default {
     renderMenu();
     if (TEST) {
       window.__fps = {
-        me, remotes, keys, lock, camera, openMenu, chooseClass, chooseKnife, selectSlot, startInspect, settings,
+        me, remotes, keys, lock, camera, openMenu, chooseClass, selectSlot, startInspect, settings, views,
+        rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { me.pos = [...p]; me.prev = null; me.vel = [0, 0, 0]; },
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },

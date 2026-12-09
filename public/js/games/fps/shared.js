@@ -3,63 +3,66 @@
 // [minX, minY, minZ, maxX, maxY, maxZ, matériau]. Unité : le mètre.
 
 export const PLAYER = {
-  half: 0.35, // demi-largeur de la boîte de collision
+  // Collision : cylindre de rayon 0,45 m, approché par une boîte de même surface (demi-côté 0,40 m).
+  half: 0.4,
   height: 1.8,
   eye: 1.6, // hauteur des yeux
-  crouchHeight: 1.25,
-  crouchEye: 1.05,
+  crouchHeight: 1.1,
+  crouchEye: 0.95,
   maxHp: 100,
 };
 
-// Zones de tir (le serveur s'en sert pour savoir si un tir touche).
+// Zones de tir : boîtes autour des pieds, tournées avec le joueur. [demi-largeur x, bas, demi-profondeur z, haut]
+// Tête 0,52 m de côté, torse 0,65 x 0,72 x 0,40 m, jambes 0,58 x 0,65 x 0,35 m.
 export const HITBOX = {
-  bodyHalf: 0.42,
-  bodyTop: 1.42,
-  headY: 1.62,
-  headR: 0.22,
-  crouchDrop: 0.42, // accroupi : tout le haut du corps descend de 42 cm
+  stand: { head: [0.26, 1.37, 0.26, 1.89], body: [0.325, 0.65, 0.2, 1.37], legs: [0.29, 0, 0.175, 0.65] },
+  crouch: { head: [0.26, 0.78, 0.26, 1.3], body: [0.325, 0.3, 0.22, 0.79], legs: [0.29, 0, 0.32, 0.3] },
 };
+export const ZONES = ['head', 'body', 'legs']; // ordre de priorité (multiplicateur le plus fort d'abord)
 
-// Les trois couteaux ont les mêmes caractéristiques : seul le modèle (et l'inspection) change.
+// Le karambit : coup rapide (clic gauche) ou coup puissant (clic droit, très fort dans le dos).
 function knife(id, name, short) {
   return {
-    id, name, short, slot: 3, melee: true, knife: true, fireDelay: 450, damage: 50, headDamage: 100, mag: 0, reloadMs: 0, range: 2.3,
-    auto: true, scope: false, adsFov: 78, recoil: 0, speed: 1.1,
+    id, name, short, slot: 3, melee: true, knife: true, fireDelay: 400, damage: 50, headDamage: 50, legDamage: 50, mag: 0, reloadMs: 0, range: 2.2,
+    heavyDelay: 850, heavyDamage: 85, heavyBack: 150, heavyRange: 2.0,
+    auto: true, scope: false, adsFov: 65, recoil: 0, speed: 1.15,
     spread: { base: 0, move: 0, air: 0, bloom: 0, bloomMax: 0, ads: 1 },
   };
 }
 
-// Armes. Chaque classe a son arme principale + le pistolet lourd + le couteau.
+const DEG = Math.PI / 180;
+// Armes. Chaque classe a son arme principale + le pistolet + le karambit.
+// Dispersion (rayon, en radians) : au jugé en mouvement jusqu'à 4,5°, en visée (clic droit) 0 : la balle part au centre.
 export const WEAPONS = [
   {
-    id: 'ar', name: "Fusil d'assaut", short: 'Fusil', slot: 1, fireDelay: 100, damage: 20, headDamage: 45, mag: 30, reloadMs: 1600, range: 150,
-    auto: true, scope: false, adsFov: 54, recoil: 0.016, speed: 1,
-    spread: { base: 0.004, move: 0.018, air: 0.045, bloom: 0.007, bloomMax: 0.045, ads: 0.35 },
+    id: 'ar', name: "Fusil d'assaut", short: 'Fusil', slot: 1, fireDelay: 100, damage: 23, headDamage: 34, legDamage: 16, mag: 30, reloadMs: 1400, range: 150,
+    auto: true, scope: false, adsFov: 65, recoil: 0.8 * DEG, speed: 0.95,
+    spread: { base: 1 * DEG, move: 3.5 * DEG, air: 2 * DEG, bloom: 0.4 * DEG, bloomMax: 2 * DEG, ads: 0 },
   },
   {
-    id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 900, damage: 85, headDamage: 150, mag: 5, reloadMs: 2100, range: 300,
-    auto: false, scope: true, adsFov: 20, recoil: 0.07, speed: 0.95,
-    spread: { base: 0.05, move: 0.05, air: 0.09, bloom: 0, bloomMax: 0, ads: 0.004 },
+    id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 920, damage: 105, headDamage: 200, legDamage: 65, mag: 3, reloadMs: 1800, range: 300,
+    auto: false, scope: true, adsFov: 35, recoil: 4 * DEG, speed: 0.9,
+    spread: { base: 3 * DEG, move: 1.5 * DEG, air: 3 * DEG, bloom: 0, bloomMax: 0, ads: 0 },
   },
   {
-    id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 28, mag: 35, reloadMs: 1300, range: 90,
-    auto: true, scope: false, adsFov: 62, recoil: 0.011, speed: 1.06,
-    spread: { base: 0.008, move: 0.01, air: 0.03, bloom: 0.005, bloomMax: 0.04, ads: 0.5 },
+    id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 24, legDamage: 10, mag: 35, reloadMs: 1300, range: 90,
+    auto: true, scope: false, adsFov: 65, recoil: 0.55 * DEG, speed: 1.05,
+    spread: { base: 1.5 * DEG, move: 3 * DEG, air: 2 * DEG, bloom: 0.3 * DEG, bloomMax: 2 * DEG, ads: 0 },
   },
   {
-    id: 'pistol', name: 'Pistolet lourd', short: 'Pistolet', slot: 2, fireDelay: 280, damage: 34, headDamage: 70, mag: 7, reloadMs: 1500, range: 120,
-    auto: false, scope: false, adsFov: 62, recoil: 0.05, speed: 1.04,
-    spread: { base: 0.006, move: 0.02, air: 0.05, bloom: 0.012, bloomMax: 0.03, ads: 0.4 },
+    id: 'pistol', name: 'Pistolet', short: 'Pistolet', slot: 2, fireDelay: 150, damage: 20, headDamage: 30, legDamage: 15, mag: 10, reloadMs: 1100, range: 120,
+    auto: false, scope: false, adsFov: 65, recoil: 1.6 * DEG, speed: 1,
+    spread: { base: 0.8 * DEG, move: 3.7 * DEG, air: 2 * DEG, bloom: 0.6 * DEG, bloomMax: 2 * DEG, ads: 0 },
   },
   knife('karambit', 'Karambit', 'Karambit'),
-  knife('papillon', 'Couteau papillon', 'Papillon'),
-  knife('pliant', 'Couteau pliant', 'Pliant'),
 ];
 export const WEAPON = WEAPONS[0];
 export const PISTOL = 3;
-export const KNIVES = [4, 5, 6]; // au choix (Paramètres > Couteau)
+export const KNIVES = [4]; // un seul couteau : le karambit
 export const KNIFE = KNIVES[0];
-export const SWITCH_MS = 350;
+// Changement d'arme : 90 ms pour baisser l'arme, 110 ms pour lever la nouvelle (on ne peut pas tirer entre les deux).
+export const SWITCH_DOWN = 90;
+export const SWITCH_MS = 200;
 
 // Classes (touche B pour changer, appliqué à la manche suivante).
 export const CLASSES = [
@@ -80,7 +83,7 @@ export const RULES = {
 export const MODES = {
   duel: { name: 'Duel', desc: '1 contre 1, en manches', rounds: true, teams: true, roundsToWin: 10, roundMs: 120000, max: 2 },
   equipes: { name: 'Équipes', desc: '2 contre 2 (jusqu’à 4 contre 4), en manches', rounds: true, teams: true, roundsToWin: 7, roundMs: 150000, max: 8 },
-  ffa: { name: 'Chacun pour soi', desc: 'Tout le monde contre tout le monde, on réapparaît', rounds: false, teams: false, killsToWin: 25, timeMs: 480000, max: 8 },
+  ffa: { name: 'Chacun pour soi', desc: 'Tout le monde contre tout le monde, on réapparaît', rounds: false, teams: false, killsToWin: 25, timeMs: 240000, max: 8 },
 };
 export const MODE_IDS = Object.keys(MODES);
 
@@ -381,13 +384,19 @@ export function raySphere(o, d, c, r) {
   return t >= 0 ? t : Infinity;
 }
 
-// Tir sur un joueur dont les pieds sont en p = [x, y, z] (crouch = accroupi).
-export function rayPlayer(o, d, p, crouch = false) {
-  const drop = crouch ? HITBOX.crouchDrop : 0;
-  const head = raySphere(o, d, [p[0], p[1] + HITBOX.headY - drop, p[2]], HITBOX.headR);
-  const h = HITBOX.bodyHalf;
-  const body = rayBox(o, d, [p[0] - h, p[1], p[2] - h, p[0] + h, p[1] + HITBOX.bodyTop - drop, p[2] + h]).t;
-  if (head === Infinity && body === Infinity) return null;
-  if (head <= body + 0.05) return { t: head, head: true };
-  return { t: body, head: false };
+// Tir sur un joueur dont les pieds sont en p = [x, y, z], tourné de yaw (crouch = accroupi).
+// Toutes les zones traversées avant maxT comptent : on garde la plus forte (tête > torse > jambes).
+export function rayPlayer(o, d, p, crouch = false, yaw = 0, maxT = Infinity) {
+  // On passe dans le repère du joueur (rotation de -yaw autour de y).
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const rx = o[0] - p[0], rz = o[2] - p[2];
+  const lo = [rx * c - rz * s, o[1] - p[1], rx * s + rz * c];
+  const ld = [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
+  const H = crouch ? HITBOX.crouch : HITBOX.stand;
+  for (const zone of ZONES) {
+    const [hx, y0, hz, y1] = H[zone];
+    const t = rayBox(lo, ld, [-hx, y0, -hz, hx, y1, hz], maxT).t;
+    if (t < maxT) return { t, zone, head: zone === 'head' };
+  }
+  return null;
 }
