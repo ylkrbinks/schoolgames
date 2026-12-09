@@ -3,7 +3,6 @@
 // Les profils sont dessinés en (u, v) : u = vers l'avant (bouche du canon), v = vers le haut, axe du canon en v = 0.
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry } from '../../../vendor/three-addons.js';
-import { handMesh } from './hand.js';
 
 let MATS = null;
 function mats() {
@@ -20,7 +19,7 @@ function mats() {
     glass: new THREE.MeshPhysicalMaterial({ color: 0xffd9a0, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 0.4 }),
     lensDark: new THREE.MeshPhysicalMaterial({ color: 0x0c1a2a, metalness: 0.2, roughness: 0.05, clearcoat: 1, envMapIntensity: 2 }),
     glove: std(0x2b2b2d, 0, 0.88),
-    sleeve: std(0x3a4150, 0, 0.95, { side: THREE.DoubleSide }),
+    sleeve: std(0x353b48, 0, 0.95),
     skin: std(0xc89b7b, 0, 0.75),
     // couteaux
     edge: std(0xd5dae2, 1, 0.16), // acier poli (fil de la lame)
@@ -502,29 +501,29 @@ function limb(mat, r, a, b) {
   return m;
 }
 
-// Main gantée (mitaines) : une seule surface lisse générée dans hand.js, dans le repère local de la poignée.
-let HAND_MAT = null;
-function handColors() {
-  const lin = (hex) => new THREE.Color(hex).toArray();
-  return { glove: lin(0x3b3d42), skin: lin(0xc8987a), strap: lin(0x1d1e21) };
+// Main cubique : un bloc couleur peau autour de la poignée.
+// Repère local : poignée selon +y (index en haut), dos de la main vers +x, poignet vers +z, doigts par -z puis -x.
+const SKIN = 0xe2a77c;
+let SKIN_MAT = null;
+function block(mat, w, h, d, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  return m;
+}
+// Pavé orienté de a vers b (section carrée w).
+function beam(mat, w, a, b, d = w) {
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, d), mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return m;
 }
 function fist(M, o) {
-  const r = Math.round;
-  const spec = {
-    hx: o.hx, hz: o.hz, wrap: o.wrap, thumb: o.thumb,
-    trigger: o.trigger ? [o.trigger.x, o.trigger.y, o.trigger.z].map((x) => r(x * 1e4) / 1e4) : null,
-  };
-  const m = handMesh(spec, handColors());
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(m.color, 3));
-  geo.setIndex(m.index);
-  HAND_MAT ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
-  const mesh = new THREE.Mesh(geo, HAND_MAT);
+  SKIN_MAT ??= new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.85 });
+  // Un simple bloc qui enveloppe la poignée (pas de doigts).
   const g = new THREE.Group();
-  g.add(mesh);
-  return { group: g, wrist: new THREE.Vector3(...m.wrist), geo };
+  g.add(block(SKIN_MAT, 2 * o.hx + 0.034, 0.08, 2 * o.hz + 0.034, 0.004, 0, 0.004));
+  return { group: g, wrist: new THREE.Vector3(0.004, -0.005, o.hz + 0.02) };
 }
 
 // Pose une main sur l'arme. spec : c (centre de la prise), axis (vers l'index), back (dos de la main)
@@ -568,20 +567,10 @@ export function buildArms(gun, teamColor) {
     g.add(h.group);
     const elbow = new THREE.Vector3(...spec.c).add(new THREE.Vector3(...elbowOff));
     const dir = elbow.clone().sub(h.wrist).normalize();
-    // Manche (un peu plus large vers le coude), revers au poignet et brassard aux couleurs de l'équipe
-    const s0 = h.wrist.clone().addScaledVector(dir, -0.012);
-    const L = s0.distanceTo(elbow) + 0.05;
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.03, L, 28, 1, true), M.sleeve);
-    sleeve.position.copy(s0).addScaledVector(dir, L / 2);
-    sleeve.quaternion.copy(q);
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.0302, 0.0032, 8, 28), M.sleeve);
-    cuff.position.copy(s0).addScaledVector(dir, 0.004);
-    cuff.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
-    const strip = new THREE.Mesh(new THREE.CylinderGeometry(0.0345, 0.0335, 0.016, 28, 1, true), band);
-    strip.position.copy(s0).addScaledVector(dir, 0.065);
-    strip.quaternion.copy(q);
-    g.add(sleeve, cuff, strip);
+    // Avant-bras : un pavé sombre, avec le poignet aux couleurs de l'équipe
+    const far = elbow.clone().addScaledVector(dir, 0.05);
+    g.add(beam(band, 0.062, h.wrist, h.wrist.clone().addScaledVector(dir, 0.03)));
+    g.add(beam(M.sleeve, 0.07, h.wrist.clone().addScaledVector(dir, 0.03), far));
   };
   if (gun.hand) arm(gun.hand, false, gun.hand.elbow ?? [0.11, -0.2, 0.3]);
   if (gun.hand2) arm(gun.hand2, true, gun.hand2.elbow ?? [-0.2, -0.16, 0.3]);
