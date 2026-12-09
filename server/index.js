@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { handleConnection } from './rooms.js';
 
@@ -20,6 +21,24 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
 };
+
+// Fichiers texte compressés (gzip) une seule fois puis gardés en mémoire.
+const COMPRESS = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt']);
+const cache = new Map();
+function readFile(full, gzip, cb) {
+  fs.stat(full, (err, st) => {
+    if (err || !st.isFile()) return cb(err || new Error('not a file'));
+    const key = full + (gzip ? ':gz' : '');
+    const hit = cache.get(key);
+    if (hit && hit.mtime === st.mtimeMs) return cb(null, hit.data);
+    fs.readFile(full, (err2, data) => {
+      if (err2) return cb(err2);
+      const out = gzip ? zlib.gzipSync(data, { level: 9 }) : data;
+      cache.set(key, { mtime: st.mtimeMs, data: out });
+      cb(null, out);
+    });
+  });
+}
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -39,15 +58,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  fs.readFile(full, (err, data) => {
+  const ext = path.extname(full);
+  const type = TYPES[ext] || 'application/octet-stream';
+  const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && COMPRESS.has(ext);
+  readFile(full, gzipOk, (err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Page introuvable');
       return;
     }
-    res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(full)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-    });
+    const headers = { 'Content-Type': type, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' };
+    if (gzipOk) headers['Content-Encoding'] = 'gzip';
+    res.writeHead(200, headers);
     res.end(data);
   });
 });

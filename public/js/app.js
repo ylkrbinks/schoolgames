@@ -9,7 +9,37 @@ const GAMES = {
   cartes: { name: 'Chromo', ico: '🃏', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
   bombe: { name: 'Bombe à mots', ico: '💣', desc: 'Trouve un mot avec la syllabe avant que la bombe explose.', players: '1 à 8', min: 1, max: 8, module: bombe },
   course: { name: 'Bolides', ico: '🏎️', desc: 'Course de voitures vue de dessus, 3 tours.', players: '1 à 8', min: 1, max: 8, module: course },
+  fps: { name: 'Arène', ico: '🎯', desc: 'FPS en duel sur ordinateur : le premier à 10 éliminations gagne. Seul : entraînement.', players: '1 à 2', min: 1, max: 2, module: lazy(() => import('./games/fps.js')) },
 };
+
+// Jeu chargé seulement quand on le lance (l'Arène pèse lourd à cause de la 3D).
+function lazy(loader) {
+  return {
+    mount(root, api) {
+      let inst = null;
+      let queue = [];
+      let dead = false;
+      const wait = document.createElement('div');
+      wait.className = 'loading';
+      wait.textContent = 'Chargement…';
+      root.append(wait);
+      loader().then((m) => {
+        if (dead) return;
+        wait.remove();
+        inst = m.default.mount(root, api);
+        for (const d of queue) inst.onMessage(d);
+        queue = null;
+      }).catch((e) => {
+        console.error(e);
+        wait.textContent = 'Erreur de chargement du jeu. Recharge la page.';
+      });
+      return {
+        onMessage(d) { if (inst) inst.onMessage(d); else queue?.push(d); },
+        unmount() { dead = true; inst?.unmount(); },
+      };
+    },
+  };
+}
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
