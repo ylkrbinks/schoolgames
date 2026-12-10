@@ -12,7 +12,7 @@ import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
-import { sfx } from '../../ui/ui-sfx.js';
+import { sfx, setVolume, getVolume } from '../../ui/ui-sfx.js';
 import { DEMO } from '../../ui/demo-data.js';
 
 // Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
@@ -46,19 +46,50 @@ const BASE_SENS = 0.0022;
 const EPS = 1e-4;
 const DEG = Math.PI / 180;
 
-const KEYS = {
-  KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b',
-  KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r',
-  Space: 'jump', KeyR: 'reload', Tab: 'score',
-  ShiftLeft: 'crouch', ShiftRight: 'crouch', KeyC: 'crouch',
-  Digit1: 'w1', Digit2: 'w2', Digit3: 'w3', Numpad1: 'w1', Numpad2: 'w2', Numpad3: 'w3',
-  Digit4: 'w4', Numpad4: 'w4', // 4e classe dans le menu
-  KeyB: 'class', KeyF: 'inspect',
+// Touches : deux touches réglables par action (Paramètres → Contrôles).
+// Ce sont des codes physiques : KeyW est la touche Z sur un clavier AZERTY.
+const ACTIONS = [
+  ['f', 'Avancer'], ['b', 'Reculer'], ['l', 'Aller à gauche'], ['r', 'Aller à droite'],
+  ['jump', 'Sauter'], ['crouch', 'S’accroupir · glisser'], ['reload', 'Recharger'], ['inspect', 'Inspecter l’arme'],
+  ['w1', 'Arme principale'], ['w2', 'Pistolet'], ['w3', 'Couteau'], ['class', 'Changer de classe'], ['score', 'Tableau des scores'],
+];
+const DEFAULT_BINDS = {
+  f: ['KeyW', 'ArrowUp'], b: ['KeyS', 'ArrowDown'], l: ['KeyA', 'ArrowLeft'], r: ['KeyD', 'ArrowRight'],
+  jump: ['Space', ''], crouch: ['ShiftLeft', 'KeyC'], reload: ['KeyR', ''], inspect: ['KeyF', ''],
+  w1: ['Digit1', 'Numpad1'], w2: ['Digit2', 'Numpad2'], w3: ['Digit3', 'Numpad3'], class: ['KeyB', ''], score: ['Tab', ''],
+};
+const FIXED_KEYS = { Digit4: 'w4', Numpad4: 'w4' }; // 4e classe dans l'écran Équipement
+const RESERVED = new Set(['Escape', 'Digit4', 'Numpad4', 'MetaLeft', 'MetaRight', 'ContextMenu', 'F5', 'F11', 'F12']);
+const buildKeyMap = (binds) => {
+  const m = { ...FIXED_KEYS };
+  for (const [a, codes] of Object.entries(binds)) for (const c of codes) if (c) m[c] = a;
+  return m;
+};
+const KEY_NAMES = {
+  Space: 'Espace', ShiftLeft: 'Maj gauche', ShiftRight: 'Maj droite', ControlLeft: 'Ctrl gauche', ControlRight: 'Ctrl droite',
+  AltLeft: 'Alt', AltRight: 'Alt Gr', Tab: 'Tab', Enter: 'Entrée', CapsLock: 'Verr. Maj', Backquote: '²',
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', NumpadEnter: 'Entrée (pavé)',
+};
+// Sans l'API de disposition du clavier (Firefox), on devine l'AZERTY d'après la langue.
+const AZERTY = { KeyW: 'Z', KeyA: 'Q', KeyQ: 'A', KeyZ: 'W', Semicolon: 'M', KeyM: ',' };
+let layoutMap = null;
+navigator.keyboard?.getLayoutMap?.().then((m) => { layoutMap = m; }).catch(() => {});
+const keyName = (c) => {
+  if (!c) return '';
+  if (KEY_NAMES[c]) return KEY_NAMES[c];
+  const l = layoutMap?.get(c);
+  if (l && l.trim()) return l.toUpperCase();
+  if (!layoutMap && AZERTY[c] && /^fr/i.test(navigator.language || '')) return AZERTY[c];
+  if (c.startsWith('Key')) return c.slice(3);
+  if (c.startsWith('Digit')) return c.slice(5);
+  if (c.startsWith('Numpad')) return c.slice(6) + ' (pavé)';
+  return c;
 };
 const CROSS_COLORS = { blanc: '#ffffff', 'vert fluo': '#39ff14', cyan: '#00e5ff', rouge: '#ff2b3b', jaune: '#ffe600' };
 const CROSS_STYLES = [['croix', 'Croix'], ['point', 'Point seul'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['cercle', 'Cercle']];
 const DEFAULTS = {
-  v: 2, sens: 1, adsSens: 0.7, fov: 90, quality: 'haute', fullscreen: true, bob: true, knife: 0, hitSound: true,
+  v: 2, sens: 1, adsSens: 0.7, invertY: false, fov: 90, quality: 'haute', fullscreen: true, bob: true, knife: 0, hitSound: true, vol: 0.8,
+  binds: DEFAULT_BINDS,
   // viseur
   crossStyle: 'croix', crossColor: '#ffffff', crossSize: 8, crossThick: 2, crossGap: 4, crossOutline: 1, crossDyn: true, crossAlpha: 1,
   // interface en jeu
@@ -148,12 +179,21 @@ function loadSettings() {
   if (!KNIFE_SKINS[s.knife]) s.knife = 0;
   s.hudScale = Math.max(0.7, Math.min(1.3, Number(s.hudScale) || 1));
   s.hudAlpha = Math.max(0.4, Math.min(1, Number(s.hudAlpha) || 1));
+  s.vol = Math.max(0, Math.min(1, Number.isFinite(Number(s.vol)) ? Number(s.vol) : DEFAULTS.vol));
+  // touches : on repart des touches par défaut pour toute action absente ou abîmée
+  const b = {};
+  for (const [a] of ACTIONS) {
+    const v = s.binds?.[a];
+    b[a] = Array.isArray(v) && v.length === 2 && v.every((c) => typeof c === 'string' && !RESERVED.has(c)) ? [...v] : [...DEFAULT_BINDS[a]];
+  }
+  s.binds = b;
   return s;
 }
 
 export default {
   mount(root, api) {
     const settings = loadSettings();
+    let KEYS = buildKeyMap(settings.binds);
     const saveSettings = () => localStorage.setItem('fps-settings', JSON.stringify(settings));
     document.documentElement.classList.add('fps-on'); // pas de défilement de la page
 
@@ -318,7 +358,7 @@ export default {
     let warmKey = '';
     let raf = 0, lastFrame = 0, sendTimer = 0;
     let hitTimer = 0, dmgTimer = 0;
-    let fpsCount = 0, fpsTime = 0;
+    let fpsCount = 0, fpsTime = 0, fpsShown = 0;
 
     const isTouch = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
     // Mode test (adresse avec ?fpstest) : pas besoin de capturer la souris, état visible dans la console.
@@ -907,7 +947,15 @@ export default {
 
     // ---------- interface ----------
     // Repère de touche : croix blanche de 12 px (120 ms), rouge et plus grande à la tête. Petit « tac » discret.
-    let audio = null;
+    let audio = null, audioOut = null;
+    // Tous les sons du jeu passent par ce réglage de volume (général × effets du jeu).
+    const gameVol = () => settings.vol * getVolume('master');
+    function gameOut() {
+      audio ??= new AudioContext();
+      if (!audioOut) { audioOut = audio.createGain(); audioOut.connect(audio.destination); }
+      audioOut.gain.value = gameVol();
+      return audioOut;
+    }
     function hitSound(head) {
       if (!settings.hitSound) return;
       try {
@@ -919,7 +967,7 @@ export default {
         o.frequency.exponentialRampToValueAtTime(head ? 900 : 600, t + 0.04);
         g.gain.setValueAtTime(0.05, t);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-        o.connect(g).connect(audio.destination);
+        o.connect(g).connect(gameOut());
         o.start(t);
         o.stop(t + 0.06);
       } catch { /* pas de son */ }
@@ -931,7 +979,7 @@ export default {
       if (!spec) return;
       try {
         audio ??= new AudioContext();
-        const t = audio.currentTime, out = audio.destination;
+        const out = gameOut(), t = audio.currentTime;
         const gain = (spec.gain ?? 0.5) * 0.32 * vol;
         if (gain < 0.004) return;
         const pv = pitch * (0.96 + Math.random() * 0.08);
@@ -993,7 +1041,7 @@ export default {
     function envSound(kind) {
       try {
         audio ??= new AudioContext();
-        const t = audio.currentTime, out = audio.destination;
+        const out = gameOut(), t = audio.currentTime;
         const tone = (type, f0, f1, at, len, vol) => {
           const o = audio.createOscillator(), g = audio.createGain();
           o.type = type;
@@ -1371,11 +1419,15 @@ export default {
 
     // ---------- menu (Jouer / Classe / Paramètres / Commandes) ----------
     function renderMenu() {
-      menuBox.replaceChildren();
+      if (menuTab === 'viseur') { menuTab = 'params'; setTab = 'interface'; }
+      if (menuTab === 'touches') { menuTab = 'params'; setTab = 'controles'; }
+      if (menuTab !== 'jouer' && menuTab !== 'params') menuTab = 'jouer';
       menu.classList.toggle('is-pause', menuTab === 'jouer');
+      menu.classList.toggle('is-set', menuTab === 'params');
       menu.classList.toggle('is-over', phase === 'over');
       // Vue « pause » : presque transparente, un gros bouton JOUER et des raccourcis vers les réglages
       if (menuTab === 'jouer') {
+        menuBox.replaceChildren();
         const wrap = el('div', 'f-pause');
         if (phase === 'over') return; // l'écran de fin prend la place
         wrap.append(el('h2', null, 'Pause'));
@@ -1384,7 +1436,7 @@ export default {
         go.onclick = () => lock();
         const opts = el('button', 'btn btn--secondary btn--block f-opt');
         opts.innerHTML = `${icon('settings')}Paramètres`;
-        opts.onclick = () => { menuTab = 'params'; renderMenu(); };
+        opts.onclick = () => { menuTab = 'params'; renderSettings(); menu.classList.remove('is-pause'); menu.classList.add('is-set'); };
         const quit = el('button', 'btn btn--pink btn--block f-opt');
         quit.innerHTML = `${icon('back')}Quitter`;
         quit.onclick = () => document.getElementById('btn-quit-game')?.click();
@@ -1396,156 +1448,308 @@ export default {
         menuBox.append(wrap);
         return;
       }
-      const tabs = el('div', 'tabs');
-      for (const [id, t] of [['jouer', '← Jouer'], ['params', 'Paramètres'], ['viseur', 'Viseur'], ['touches', 'Commandes']]) {
-        const b = el('button', 'tab' + (menuTab === id ? ' on' : ''), t);
-        b.onclick = () => { menuTab = id; renderMenu(); };
-        tabs.append(b);
-      }
-      menuBox.append(tabs);
-      const body = el('div', 'tabbody');
-      menuBox.append(body);
-      // bas du panneau : code de la partie et Quitter (la barre du haut est masquée pendant le jeu)
-      const foot = el('div', 'f-foot');
-      const code = document.getElementById('game-code')?.textContent;
-      if (code) foot.append(el('span', null, `Code de la partie : ${code}`));
-      const quit = el('button', 'btn btn--ghost btn--sm f-quit', 'Quitter la partie');
-      quit.onclick = () => document.getElementById('btn-quit-game')?.click();
-      foot.append(quit);
-      menuBox.append(foot); // sous le contenu de l'onglet (body est rempli juste après)
-      const play = el('button', 'btn primary big', phase === 'over' ? 'Partie terminée' : 'Jouer');
-      play.disabled = phase === 'over';
-      play.onclick = () => lock();
-
-      if (menuTab === 'viseur') {
-        renderCrossTab(body);
-        body.append(play);
-      } else if (menuTab === 'params') {
-        const range = (label, key, min, max, step, fmt) => {
-          const row = el('label', 'set');
-          const val = el('span', 'val', fmt(settings[key]));
-          const r = el('input');
-          r.type = 'range'; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(settings[key]);
-          r.oninput = () => { settings[key] = Number(r.value); val.textContent = fmt(settings[key]); saveSettings(); applySettings(); };
-          row.append(el('span', null, label), r, val);
-          return row;
-        };
-        const select = (label, key, opts) => {
-          const row = el('label', 'set');
-          const s = el('select');
-          for (const [v, t] of opts) { const o = el('option', null, t); o.value = v; if (String(settings[key]) === v) o.selected = true; s.append(o); }
-          s.onchange = () => {
-            settings[key] = s.value === 'true' ? true : s.value === 'false' ? false : s.value;
-            saveSettings();
-            applySettings(key === 'quality');
-          };
-          row.append(el('span', null, label), s);
-          return row;
-        };
-        body.append(
-          range('Sensibilité', 'sens', 0.2, 3, 0.05, (v) => v.toFixed(2)),
-          range('Sensibilité en visant', 'adsSens', 0.2, 1.5, 0.05, (v) => v.toFixed(2)),
-          range('Champ de vision', 'fov', 70, 110, 1, (v) => `${v}°`),
-          select('Qualité', 'quality', [['haute', 'Haute (ombres)'], ['basse', 'Basse (PC lent)']]),
-          select('Plein écran', 'fullscreen', [['true', 'Oui'], ['false', 'Non']]),
-          select('Balancement', 'bob', [['true', 'Oui'], ['false', 'Non']]),
-          select('Son des touches', 'hitSound', [['true', 'Oui'], ['false', 'Non']]),
-          range('Taille de l’interface', 'hudScale', 0.7, 1.3, 0.05, (v) => `${Math.round(v * 100)} %`),
-          range('Opacité de l’interface', 'hudAlpha', 0.4, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
-          select('Images/s et ping', 'hudNet', [['true', 'Afficher'], ['false', 'Masquer']]),
-        );
-        const reset = el('button', 'btn small', 'Valeurs par défaut');
-        reset.onclick = () => { Object.assign(settings, DEFAULTS); saveSettings(); applySettings(true); renderMenu(); };
-        body.append(reset, play);
-      } else {
-        const ctl = el('div', 'controls');
-        for (const [k, v] of [
-          ['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser'], ['Clic gauche', 'Tirer'], ['Clic droit', 'Viser / lunette'],
-          ['Espace', 'Sauter (maintenir)'], ['Maj / C', "S'accroupir · glisser"], ['1 2 3 / molette', 'Changer d’arme'],
-          ['R', 'Recharger'], ['F', 'Inspecter l’arme'], ['B', 'Classe'], ['Tab', 'Scores'], ['Échap', 'Menu'],
-        ]) {
-          const r = el('div');
-          r.append(el('kbd', null, k), el('span', null, v));
-          ctl.append(r);
-        }
-        body.append(ctl, play);
-      }
+      if (menuTab !== 'params') { menuTab = 'params'; }
+      if (!menuBox.querySelector('.f-set')) renderSettings();
     }
 
-    // Onglet Viseur : forme, taille, écart, épaisseur, couleur, contour, aperçu en direct.
-    function renderCrossTab(body) {
-      const wrap = el('div', 'crosstab');
-      const prev = el('div', 'crossprev');
+    // ---------- Paramètres : Contrôles · Vidéo · Audio · Interface · Compte ----------
+    // Tout est réel et enregistré dans le navigateur, sauf le niveau du compte (données de démo).
+    const SET_TABS = [
+      ['controles', 'Contrôles', 'mouse', 'var(--accent)'],
+      ['video', 'Vidéo', 'monitor', 'var(--secondary)'],
+      ['audio', 'Audio', 'volume', 'var(--pink)'],
+      ['interface', 'Interface', 'crosshair', 'var(--green)'],
+      ['compte', 'Compte', 'user', 'var(--blue-l)'],
+    ];
+    const TAB_KEYS = {
+      controles: ['sens', 'adsSens', 'invertY', 'fov', 'binds'],
+      video: ['quality', 'fullscreen', 'bob'],
+      audio: ['vol', 'hitSound'],
+      interface: ['hudScale', 'hudAlpha', 'hudNet', ...Object.keys(DEFAULTS).filter((k) => k.startsWith('cross'))],
+    };
+    let setTab = 'controles';
+    let capture = null; // { act, i } pendant qu'on attend la nouvelle touche
+    let setMsg = null; // { text, bad }
+    let wipeArmed = false;
+    const actName = (a) => ACTIONS.find(([id]) => id === a)?.[1] ?? a;
+    const resetKeys = (keys) => {
+      for (const k of keys) settings[k] = k === 'binds' ? structuredClone(DEFAULT_BINDS) : DEFAULTS[k];
+      KEYS = buildKeyMap(settings.binds);
+      saveSettings();
+      applySettings(keys.includes('quality'));
+    };
+
+    function renderSettings() {
+      menuBox.replaceChildren();
+      const wrap = el('div', 'f-set');
+      const tabInfo = SET_TABS.find(([id]) => id === setTab);
+      wrap.style.setProperty('--tc', tabInfo[3]);
+
+      // --- petits composants ---
+      const row = (label, ctl, val, hint) => {
+        const r = el('div', 'f-row');
+        const l = el('span', 'lbl', label);
+        if (hint) l.append(el('small', null, hint));
+        r.append(l, ctl, val ?? el('span', 'val'));
+        return r;
+      };
+      const slider = (label, get, set, min, max, step, fmt, hint, onDone) => {
+        const v = el('span', 'val', fmt(get()));
+        const r = el('input', 'slider');
+        r.type = 'range'; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(get());
+        const paint = () => r.style.setProperty('--v', `${((Number(r.value) - min) / (max - min)) * 100}%`);
+        paint();
+        r.oninput = () => { set(Number(r.value)); v.textContent = fmt(Number(r.value)); paint(); };
+        r.onchange = () => { sfx.play('tick'); onDone?.(); };
+        return row(label, r, v, hint);
+      };
+      const toggle = (label, get, set, hint) => {
+        const s = el('label', 'switch');
+        const c = el('input');
+        c.type = 'checkbox';
+        c.checked = !!get();
+        c.onchange = () => { set(c.checked); sfx.play('tick'); };
+        s.append(c, el('span', 'track'));
+        return row(label, s, null, hint);
+      };
+      const choice = (label, opts, get, set, hint) => {
+        const g = el('div', 'f-seg');
+        for (const [v, t] of opts) {
+          const b = el('button', get() === v ? 'on' : '', t);
+          b.onclick = () => { set(v); sfx.play('tick'); for (const x of g.children) x.classList.toggle('on', x === b); };
+          g.append(b);
+        }
+        return row(label, g, null, hint);
+      };
+      const S = (key, quality = false) => [() => settings[key], (v) => { settings[key] = v; saveSettings(); applySettings(quality); }];
+      const pct = (v) => `${Math.round(v * 100)} %`;
+      const grp = (t) => el('h3', 'f-grp', t);
+
+      // --- haut : retour + titre ---
+      const head = el('div', 'f-set-hd');
+      const back = el('button', 'btn btn--ghost btn--sm f-set-back');
+      back.innerHTML = `${icon('back')}Retour`;
+      back.dataset.sfx = 'back';
+      back.onclick = () => { capture = null; setMsg = null; menuTab = 'jouer'; renderMenu(); };
+      head.append(back, el('h2', null, 'Paramètres'));
+
+      // --- onglets verticaux ---
+      const nav = el('nav', 'f-set-nav');
+      for (const [id, label, ic, col] of SET_TABS) {
+        const b = el('button', 'f-set-tab' + (id === setTab ? ' on' : ''));
+        b.style.setProperty('--tc', col);
+        b.innerHTML = `${icon(ic)}<span>${label}</span>`;
+        b.onclick = () => { if (id === setTab) return; setTab = id; capture = null; setMsg = null; wipeArmed = false; sfx.play('tick'); renderSettings(); };
+        nav.append(b);
+      }
+
+      const page = el('div', 'f-set-page');
+      page.dataset.tab = setTab;
+
+      if (setTab === 'controles') {
+        page.append(
+          grp('Souris'),
+          slider('Sensibilité', ...S('sens'), 0.2, 3, 0.05, (v) => v.toFixed(2)),
+          slider('Sensibilité en visant', ...S('adsSens'), 0.2, 1.5, 0.05, (v) => `× ${v.toFixed(2)}`, 'par rapport à la normale'),
+          toggle('Inverser la souris (haut / bas)', ...S('invertY')),
+          slider('Champ de vision', ...S('fov'), 70, 110, 1, (v) => `${v}°`),
+          grp('Touches'),
+        );
+        const msg = el('p', 'f-keymsg' + (setMsg?.bad ? ' bad' : ''), setMsg?.text ?? (capture
+          ? `Appuie sur la nouvelle touche pour « ${actName(capture.act)} »… (Échap : annuler, Retour arrière : effacer)`
+          : 'Clique sur une touche pour la changer. Les touches se suivent : souris pour viser et tirer, molette pour changer d’arme, Échap pour la pause.'));
+        page.append(msg);
+        const list = el('div', 'f-keys');
+        for (const [a, label] of ACTIONS) {
+          const codes = settings.binds[a];
+          const none = !codes[0] && !codes[1];
+          const r = el('div', 'f-krow' + (none ? ' bad' : ''));
+          r.append(el('span', 'lbl', label));
+          codes.forEach((c, i) => {
+            const k = el('button', 'f-key' + (c ? '' : ' empty') + (capture?.act === a && capture.i === i ? ' wait' : ''));
+            k.textContent = capture?.act === a && capture.i === i ? '…' : c ? keyName(c) : (none && i === 0 ? 'Aucune touche' : '—');
+            k.onclick = () => {
+              capture = capture?.act === a && capture.i === i ? null : { act: a, i };
+              setMsg = null;
+              sfx.play('tick');
+              renderSettings();
+            };
+            r.append(k);
+          });
+          list.append(r);
+        }
+        page.append(list);
+      } else if (setTab === 'video') {
+        page.append(
+          grp('Image'),
+          choice('Qualité', [['haute', 'Haute'], ['basse', 'Basse']], ...S('quality', true), 'Basse : sans ombres, pour les PC lents'),
+          toggle('Plein écran en jouant', ...S('fullscreen')),
+          toggle('Balancement de la caméra', ...S('bob'), 'quand tu cours'),
+        );
+        const fpsNow = el('p', 'f-note');
+        const tick = () => { if (!fpsNow.isConnected) return; fpsNow.textContent = `En ce moment : ${Math.round(fpsShown || 0)} images/s.`; setTimeout(tick, 500); };
+        page.append(fpsNow);
+        tick();
+      } else if (setTab === 'audio') {
+        page.append(
+          grp('Volume'),
+          slider('Volume général', () => getVolume('master'), (v) => { setVolume('master', v); applySettings(); }, 0, 1, 0.05, pct, null, () => hitSound(false)),
+          slider('Effets du jeu', ...S('vol'), 0, 1, 0.05, pct, 'tirs, pas, impacts', () => hitSound(false)),
+          toggle('Son quand tu touches', ...S('hitSound'), 'petit « tac », plus aigu à la tête'),
+          grp('Menus'),
+          slider('Sons de l’interface', () => getVolume('ui'), (v) => setVolume('ui', v), 0, 1, 0.05, pct),
+          slider('Musique des menus', () => getVolume('music'), (v) => setVolume('music', v), 0, 1, 0.05, pct, 'sur l’accueil de l’Arène'),
+        );
+      } else if (setTab === 'interface') {
+        page.append(
+          grp('Interface'),
+          slider('Taille', ...S('hudScale'), 0.7, 1.3, 0.05, pct),
+          slider('Opacité', ...S('hudAlpha'), 0.4, 1, 0.05, pct),
+          toggle('Images/s et ping', ...S('hudNet')),
+          grp('Viseur'),
+        );
+        renderCross(page, slider, toggle, grp);
+      } else {
+        const card = el('div', 'f-acc');
+        const mine = info.get(api.me);
+        const pic = el('div', 'pic');
+        card.append(pic);
+        const txt = el('div', 'txt');
+        txt.append(el('b', null, mine?.name ?? 'Toi'), el('span', 'lv', `Niveau ${DEMO.level}`));
+        const bar = el('div', 'f-xpbar');
+        const fill = el('i');
+        fill.style.width = `${Math.round((100 * DEMO.xp) / DEMO.xpNext)}%`;
+        bar.append(fill);
+        txt.append(bar, el('small', null, `${DEMO.xp} / ${DEMO.xpNext} XP · démo`));
+        card.append(txt);
+        import('../../ui/portraits.js').then((m) => {
+          const im = el('img');
+          im.alt = '';
+          im.src = m.portrait(mine?.look, playerColor(mine?.team ?? null, mine?.color ?? 0), mine?.name ?? '?');
+          pic.append(im);
+        }).catch(() => {});
+        page.append(grp('Profil'), card, el('p', 'f-note', 'Ton pseudo et ton perso se changent depuis l’accueil de l’Arène.'), grp('Réglages'));
+        const wipe = el('button', 'btn btn--pink btn--sm f-wipe', wipeArmed ? 'Sûr ? Clique encore' : 'Tout remettre par défaut');
+        wipe.onclick = () => {
+          if (!wipeArmed) { wipeArmed = true; sfx.play('error'); wipe.textContent = 'Sûr ? Clique encore'; return; }
+          wipeArmed = false;
+          resetKeys(Object.keys(DEFAULTS).filter((k) => k !== 'v' && k !== 'knife'));
+          setVolume('master', 0.8); setVolume('ui', 0.7); setVolume('music', 0.35);
+          sfx.play('confirm');
+          renderSettings();
+        };
+        page.append(wipe, el('p', 'f-note', 'Tes réglages sont gardés dans ce navigateur.'));
+      }
+
+      // --- bas : réinitialiser l'onglet + reprendre ---
+      const foot = el('div', 'f-set-ft');
+      if (TAB_KEYS[setTab]) {
+        const reset = el('button', 'btn btn--ghost btn--sm', 'Réinitialiser');
+        reset.title = `Remet l’onglet ${tabInfo[1]} par défaut`;
+        reset.onclick = () => {
+          resetKeys(TAB_KEYS[setTab]);
+          if (setTab === 'audio') { setVolume('master', 0.8); setVolume('ui', 0.7); setVolume('music', 0.35); }
+          capture = null;
+          setMsg = { text: `${tabInfo[1]} : réglages par défaut.` };
+          sfx.play('whoosh');
+          renderSettings();
+        };
+        foot.append(reset);
+      }
+      const go = el('button', 'btn btn--accent f-set-go');
+      go.innerHTML = `${icon('play')}Reprendre`;
+      go.disabled = phase === 'over';
+      go.onclick = () => { capture = null; lock(); };
+      foot.append(go);
+
+      wrap.append(head, nav, page, foot);
+      menuBox.append(wrap);
+    }
+
+    // Touche choisie pendant la capture (passe avant tous les autres raccourcis).
+    const onCaptureKey = (e) => {
+      if (!capture || !menuBox.querySelector('.f-set')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+      const { act, i } = capture;
+      capture = null;
+      const binds = settings.binds;
+      if (e.code === 'Escape') { setMsg = null; sfx.play('back'); renderSettings(); return; }
+      if (e.code === 'Backspace' || e.code === 'Delete') {
+        binds[act][i] = '';
+        setMsg = { text: `« ${actName(act)} » : touche effacée.` };
+      } else if (RESERVED.has(e.code)) {
+        setMsg = { text: `${keyName(e.code) || e.code} est réservée, choisis-en une autre.`, bad: true };
+        sfx.play('error');
+        renderSettings();
+        return;
+      } else {
+        // Conflit : la touche quitte l'action qui l'avait déjà.
+        let took = null;
+        for (const [a, codes] of Object.entries(binds)) {
+          codes.forEach((c, j) => { if (c === e.code && !(a === act && j === i)) { codes[j] = ''; if (a !== act) took = a; } });
+        }
+        binds[act][i] = e.code;
+        if (took) {
+          const left = !binds[took][0] && !binds[took][1];
+          setMsg = { text: `${keyName(e.code)} servait à « ${actName(took)} »${left ? ' : cette action n’a plus de touche !' : ', elle lui est retirée.'}`, bad: left };
+        } else setMsg = { text: `« ${actName(act)} » : ${keyName(e.code)}.` };
+      }
+      sfx.play(setMsg?.bad ? 'error' : 'confirm');
+      KEYS = buildKeyMap(binds);
+      saveSettings();
+      renderSettings();
+    };
+    window.addEventListener('keydown', onCaptureKey, true);
+
+    // Viseur : aperçu en direct + forme, couleur, tailles.
+    function renderCross(page, slider, toggle, grp) {
+      const wrap = el('div', 'f-cross-ed');
+      const prev = el('div', 'f-crossprev');
       const pc = el('canvas');
       prev.append(pc);
       const redraw = () => { drawCross(pc, settings, settings.crossGap); crossKey = ''; saveSettings(); };
-      const ctl = el('div', 'crossctl');
-      const styles = el('div', 'chips');
+      const ctl = el('div', 'ctl');
+      const styles = el('div', 'f-seg wrap');
       for (const [v, t] of CROSS_STYLES) {
-        const b = el('button', 'chip' + (settings.crossStyle === v ? ' on' : ''), t);
-        b.onclick = () => { settings.crossStyle = v; redraw(); for (const x of styles.children) x.classList.toggle('on', x === b); };
+        const b = el('button', settings.crossStyle === v ? 'on' : '', t);
+        b.onclick = () => { settings.crossStyle = v; redraw(); sfx.play('tick'); for (const x of styles.children) x.classList.toggle('on', x === b); };
         styles.append(b);
       }
-      ctl.append(el('span', 'lbl', 'Forme'), styles);
-      const colors = el('div', 'chips colors');
+      const colors = el('div', 'f-colors');
       const picker = el('input');
       picker.type = 'color';
       picker.value = settings.crossColor;
       picker.title = 'Couleur perso';
-      const hexIn = el('input', 'hex');
-      hexIn.value = settings.crossColor;
-      hexIn.maxLength = 7;
-      hexIn.spellcheck = false;
-      hexIn.title = 'Couleur en hexadécimal (#rrggbb)';
-      const mark = () => { for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); hexIn.value = settings.crossColor; };
-      hexIn.oninput = () => { const v = hexIn.value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) { settings.crossColor = v.toLowerCase(); picker.value = settings.crossColor; for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); redraw(); } };
+      const mark = () => { for (const x of colors.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.c === settings.crossColor); };
       for (const [name, c] of Object.entries(CROSS_COLORS)) {
         const b = el('button', 'sw');
         b.style.background = c;
         b.dataset.c = c;
         b.title = name;
-        b.onclick = () => { settings.crossColor = c; picker.value = c; mark(); redraw(); };
+        b.onclick = () => { settings.crossColor = c; picker.value = c; mark(); redraw(); sfx.play('tick'); };
         colors.append(b);
       }
       picker.oninput = () => { settings.crossColor = picker.value; mark(); redraw(); };
-      colors.append(picker, hexIn);
+      colors.append(picker);
       mark();
-      ctl.append(el('span', 'lbl', 'Couleur'), colors);
-      const slider = (label, key, min, max, step, fmt = (v) => String(v)) => {
-        const row = el('label', 'set');
-        const val = el('span', 'val', fmt(settings[key]));
-        const r = el('input');
-        r.type = 'range'; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(settings[key]);
-        r.oninput = () => { settings[key] = Number(r.value); val.textContent = fmt(settings[key]); redraw(); };
-        row.append(el('span', null, label), r, val);
-        return row;
-      };
-      const toggle = (label, key) => {
-        const row = el('label', 'set check');
-        const c = el('input');
-        c.type = 'checkbox';
-        c.checked = !!settings[key];
-        c.onchange = () => { settings[key] = c.checked; redraw(); };
-        row.append(el('span', null, label), c);
-        return row;
-      };
+      const C = (key) => [() => settings[key], (v) => { settings[key] = v; redraw(); }];
+      const shape = el('div', 'f-row');
+      shape.append(el('span', 'lbl', 'Forme'), styles, el('span', 'val'));
+      const col = el('div', 'f-row');
+      col.append(el('span', 'lbl', 'Couleur'), colors, el('span', 'val'));
       ctl.append(
-        slider('Longueur', 'crossSize', 2, 20, 1, (v) => `${v} px`),
-        slider('Écart', 'crossGap', 0, 20, 1, (v) => `${v} px`),
-        slider('Épaisseur', 'crossThick', 1, 6, 1, (v) => `${v} px`),
-        slider('Contour noir', 'crossOutline', 0, 3, 1, (v) => `${v} px`),
-        slider('Opacité', 'crossAlpha', 0.2, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
-        toggle('S’écarte quand on bouge (4 → 14 px)', 'crossDyn'),
+        shape, col,
+        slider('Longueur', ...C('crossSize'), 2, 20, 1, (v) => `${v} px`),
+        slider('Écart', ...C('crossGap'), 0, 20, 1, (v) => `${v} px`),
+        slider('Épaisseur', ...C('crossThick'), 1, 6, 1, (v) => `${v} px`),
+        slider('Contour noir', ...C('crossOutline'), 0, 3, 1, (v) => `${v} px`),
+        slider('Opacité', ...C('crossAlpha'), 0.2, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
+        toggle('S’écarte quand tu bouges', ...C('crossDyn')),
       );
-      const reset = el('button', 'btn small', 'Viseur par défaut');
-      reset.onclick = () => {
-        for (const k of Object.keys(DEFAULTS)) if (k.startsWith('cross')) settings[k] = DEFAULTS[k];
-        redraw();
-        renderMenu();
-      };
-      ctl.append(reset);
-      wrap.append(prev, ctl);
-      body.append(wrap);
+      wrap.append(ctl, prev);
+      page.append(wrap);
       redraw();
     }
 
@@ -1562,6 +1766,7 @@ export default {
       hud.style.setProperty('--hud-k', String(settings.hudScale));
       hud.style.setProperty('--hud-a', String(settings.hudAlpha));
       netBox.classList.toggle('hidden', !settings.hudNet);
+      if (audioOut) audioOut.gain.value = gameVol();
       if (quality) applyQuality();
     }
 
@@ -2171,7 +2376,7 @@ export default {
       const dt = Math.min(0.05, (ts - (lastFrame || ts)) / 1000);
       lastFrame = ts;
       fpsCount++;
-      if (now - fpsTime > 500) { netBox.textContent = `${Math.round((fpsCount * 1000) / (now - fpsTime))} FPS · ${solo ? '—' : ping ?? '…'} ms`; fpsCount = 0; fpsTime = now; }
+      if (now - fpsTime > 500) { fpsShown = (fpsCount * 1000) / (now - fpsTime); netBox.textContent = `${Math.round(fpsShown)} FPS · ${solo ? '—' : ping ?? '…'} ms`; fpsCount = 0; fpsTime = now; }
 
       // Physique à pas fixe (1/60 s) ; l'affichage interpole entre les deux derniers pas.
       physAcc = Math.min(physAcc + dt, FIXED_DT * 4);
@@ -2303,7 +2508,7 @@ export default {
       if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return; // saut parasite de certains navigateurs
       const s = BASE_SENS * settings.sens * (1 + (settings.adsSens * (W().scope && me.adsK > 0.9 ? 0.45 : 1) - 1) * me.adsK);
       me.yaw -= e.movementX * s;
-      me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - e.movementY * s));
+      me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - e.movementY * s * (settings.invertY ? -1 : 1)));
       mouseDX += e.movementX;
       mouseDY += e.movementY;
     };
@@ -2386,6 +2591,7 @@ export default {
         ro.disconnect();
         document.documentElement.classList.remove('fps-on');
         document.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keydown', onCaptureKey, true);
         document.removeEventListener('keyup', onKeyUp);
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mousedown', onMouseDown);
