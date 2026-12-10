@@ -380,6 +380,7 @@ export default {
       me.nextShot = Math.max(me.nextShot, me.switchEnd);
       if (!me.switchAt) showView(wi);
       if (!instant) playKit('swap');
+      renderSlots(); // la case surlignée suit toujours l'arme en main, quel que soit le chemin (touche, molette, réapparition)
     }
 
     // Inspection (touche F) : on regarde son arme sous toutes les coutures.
