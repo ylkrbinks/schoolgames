@@ -1,5 +1,6 @@
 // Arène — petits outils d'interface réutilisés par tous les écrans.
 import { sfx } from './ui-sfx.js';
+import { icon } from './icons.js';
 
 // ---------- préférences d'affichage (classes sur <html>) ----------
 // reduce : réduire les animations · eco : mode économie · cb : couleurs pour daltoniens
@@ -161,4 +162,16 @@ export function pressLoading(btn, ms = 1200) {
     sfx.play('confirm');
     res();
   }, ms));
+}
+
+// ---------- icônes : remplace les <svg data-i="nom"> par le dessin (en gardant style et classes) ----------
+export function hydrateIcons(root = document) {
+  for (const el of root.querySelectorAll('svg[data-i]')) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = icon(el.dataset.i, el.getAttribute('class')?.replace(/\bico\b/, '').trim());
+    const svg = tmp.firstElementChild;
+    if (!svg) continue;
+    if (el.getAttribute('style')) svg.setAttribute('style', el.getAttribute('style'));
+    el.replaceWith(svg);
+  }
 }

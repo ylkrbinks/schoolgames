@@ -99,6 +99,14 @@ $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('mo
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').classList.add('hidden'); });
 const icon = (id) => { const i = el('span', 'ico c-' + GAMES[id].color); i.innerHTML = ICONS[id]; return i; };
 
+// ---------- venue de l'accueil de l'Arène (arene.html) ----------
+// #arene-jouer : partie rapide · #arene-mode : partie privée réglée sur l'Arène (mode + carte) · #arene-code-12345 : rejoindre
+const intentMatch = location.hash.match(/^#arene-(jouer|mode|code-(\d{5}))$/);
+let intent = intentMatch && localStorage.getItem('pseudo') ? (intentMatch[2] ? { t: 'code', code: intentMatch[2] } : { t: intentMatch[1] }) : null;
+let selectFps = false; // après « arene-mode » : choisir l'Arène dans le salon une fois créé
+const fromArena = () => sessionStorage.getItem('arena') === '1';
+function backToArena() { location.href = 'arene.html'; }
+
 // ---------- accueil : d'abord le prénom, ensuite code / partie rapide / partie privée ----------
 $('pseudo').value = localStorage.getItem('pseudo') || '';
 const hashCode = location.hash.replace('#', '');
@@ -134,6 +142,7 @@ for (const [id, g] of Object.entries(GAMES)) {
   b.onclick = () => {
     const name = pseudo();
     if (!name) return;
+    if (id === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
     if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
     net.send({ t: 'quick', gameId: id, name, token });
   };
@@ -303,6 +312,11 @@ setInterval(() => {
 
 net.on('room', (m) => {
   state.room = m;
+  if (selectFps && m.hostId === state.me) {
+    selectFps = false;
+    if (m.gameId !== 'fps') net.send({ t: 'select', gameId: 'fps' });
+  }
+  if (m.playing && m.gameId === 'fps' && m.gamePlayers.includes(state.me)) rememberArena(m);
   autoDeadline = m.autoAt > 0 ? Date.now() + m.autoAt : 0;
   const inGame = m.playing && m.gamePlayers.includes(state.me);
   if (inGame) {
@@ -316,7 +330,17 @@ net.on('room', (m) => {
 
 net.on('g', (m) => state.game?.onMessage(m.d));
 
+// Dernier mode d'Arène joué (affiché sur l'accueil de l'Arène)
+function rememberArena(r) {
+  const label = (key) => {
+    const d = r.optionDefs?.find((o) => o.key === key);
+    return d?.choices.find(([v]) => v === r.options?.[key])?.[1] ?? '';
+  };
+  localStorage.setItem('arena-last', JSON.stringify({ mode: label('mode'), map: label('map'), at: Date.now() }));
+}
+
 net.on('left', () => {
+  if (fromArena()) { backToArena(); return; }
   unmountGame();
   state.room = null;
   state.me = null;
@@ -329,6 +353,7 @@ net.on('left', () => {
 
 net.on('error', (m) => {
   toast(m.msg, 3500);
+  if (intent || (!state.room && fromArena())) { intent = null; sessionStorage.removeItem('arena'); setTimeout(backToArena, 1800); return; }
   // Code invalide après une reconnexion : la partie n'existe plus.
   if (!state.room && state.code) {
     state.code = null;
@@ -340,6 +365,16 @@ net.on('error', (m) => {
 
 // Après (re)connexion, on revient automatiquement dans la partie.
 net.onOpen(() => {
+  if (intent) {
+    const name = localStorage.getItem('pseudo');
+    const it = intent;
+    intent = null;
+    history.replaceState(null, '', location.pathname);
+    if (it.t === 'jouer') net.send({ t: 'quick', gameId: 'fps', name, token });
+    else if (it.t === 'mode') { selectFps = true; net.send({ t: 'create', name, token }); }
+    else net.send({ t: 'join', code: it.code, name, token });
+    return;
+  }
   if (state.code) {
     const name = localStorage.getItem('pseudo') || $('pseudo').value.trim();
     if (name) net.send({ t: 'join', code: state.code, name, token });
@@ -363,5 +398,11 @@ net.onStatus((s) => {
   }, 4000);
 });
 
-show('home');
+if (intent) {
+  // pas d'accueil du site pendant qu'on rejoint la partie demandée depuis l'Arène
+  for (const id of ['home', 'lobby', 'game']) $(id).classList.add('hidden');
+} else {
+  if (!location.hash.startsWith('#arene') && !state.code) sessionStorage.removeItem('arena'); // arrivé directement sur le site
+  show('home');
+}
 net.connect();

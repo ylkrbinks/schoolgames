@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arène — accueil</title>
+<meta name="description" content="Arène : FPS arcade entre potes, sans inscription.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%237b2ff7'/><circle cx='50' cy='50' r='24' fill='none' stroke='%23ffb320' stroke-width='10'/><path d='M50 14v20M50 66v20M14 50h20M66 50h20' stroke='%23fff' stroke-width='9' stroke-linecap='round'/></svg>">
+<link rel="preload" href="fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="ui/ui-tokens.css">
+<link rel="stylesheet" href="ui/home.css">
+<script src="config.js"></script>
+</head>
+<body class="ui arena-home">
+  <div id="bg"></div>
+  <canvas id="hero3d" class="bg-3d" aria-hidden="true"></canvas>
+
+  <div class="home" id="home">
+    <!-- en-haut : retour au site, logo, profil -->
+    <header class="home-top">
+      <a class="btn-icon btn-icon--round back" href="index.html" data-tip="Tous les jeux" data-sfx="back" aria-label="Tous les jeux"><svg class="ico" data-i="back"></svg></a>
+      <h1 class="game-logo home-logo" aria-label="Arène"><span style="--i:0">A</span><span style="--i:1">r</span><span style="--i:2">è</span><span style="--i:3">n</span><span style="--i:4">e</span></h1>
+      <div class="profile panel panel--glass" id="profile">
+        <div class="profile-avatar" id="p-avatar"></div>
+        <div class="profile-main">
+          <div class="profile-name"><b id="p-name"></b><span class="lvl" data-tip="Niveau"><span id="p-level" class="num"></span></span></div>
+          <div class="bar bar--xp bar--sm" id="p-xp" style="--v:0"><i></i></div>
+          <div class="profile-xp label"><span id="p-xp-text"></span></div>
+        </div>
+        <div class="wallet">
+          <span class="money" data-tip="Pièces"><svg class="ico" data-i="coin"></svg><b class="num" id="p-coins">0</b></span>
+          <span class="money money--gem" data-tip="Gemmes"><svg class="ico" data-i="gem"></svg><b class="num" id="p-gems">0</b></span>
+        </div>
+        <button class="btn-icon btn-icon--round mini" id="btn-music" data-tip="Musique du menu" aria-label="Musique du menu"><svg class="ico" data-i="music"></svg></button>
+      </div>
+    </header>
+
+    <!-- navigation : gros boutons-icônes -->
+    <nav class="home-nav" id="nav" aria-label="Menu principal">
+      <button class="btn-icon nav-tile is-active anim-host" data-go="play" data-sfx="confirm"><svg class="ico" data-i="play"></svg>Jouer</button>
+      <button class="btn-icon nav-tile anim-host" data-go="loadout"><svg class="ico" data-i="loadout"></svg>Équipement</button>
+      <button class="btn-icon nav-tile anim-host" data-go="character"><svg class="ico" data-i="character"></svg>Personnage</button>
+      <button class="btn-icon nav-tile anim-host" data-go="shop"><svg class="ico" data-i="shop"></svg>Boutique<span class="pip pip--new" id="pip-shop">Nouveau</span></button>
+      <button class="btn-icon nav-tile anim-host" data-go="quests"><svg class="ico" data-i="quests"></svg>Quêtes<span class="pip" id="pip-quests"></span></button>
+      <button class="btn-icon nav-tile anim-host" data-go="stats"><svg class="ico" data-i="stats"></svg>Stats</button>
+      <button class="btn-icon nav-tile anim-host" data-go="settings"><svg class="ico" data-i="settings"></svg>Paramètres</button>
+    </nav>
+
+    <div class="stage" aria-hidden="true"></div>
+
+    <div class="home-side">
+    <!-- à droite : actualités + défi du jour -->
+    <aside class="home-feed" aria-label="Actualités">
+      <section class="panel panel--glass news" id="news" aria-roledescription="carrousel">
+        <div class="news-track" id="news-track"></div>
+        <div class="news-dots" id="news-dots" role="tablist" aria-label="Actualités"></div>
+      </section>
+      <section class="panel panel--glass panel--accent daily" id="daily">
+        <div class="ribbon"><svg class="ico" data-i="calendar"></svg>Défi du jour</div>
+        <div class="daily-body">
+          <span class="daily-ico" id="daily-ico"></span>
+          <p id="daily-text"></p>
+        </div>
+        <div class="bar bar--xp" id="daily-bar" style="--v:0"><i></i></div>
+        <div class="daily-foot label">
+          <span id="daily-count"></span>
+          <span class="daily-reward"><span id="daily-reward"></span><svg class="ico" data-i="coin"></svg></span>
+        </div>
+        <p class="daily-time label"><svg class="ico" data-i="clock"></svg>Nouveau défi dans <b class="num" id="daily-left"></b></p>
+      </section>
+    </aside>
+
+    <!-- bouton JOUER XXL -->
+    <section class="home-play" id="play">
+      <p class="last-mode label" id="last-mode"></p>
+      <button class="btn btn--accent btn--xl btn--play play-btn anim-host" id="btn-play" data-sfx="confirm">
+        <svg class="ico" data-i="play"></svg>
+        <span class="btn-stack">Jouer<span class="btn-sub" id="play-sub"></span></span>
+      </button>
+      <button class="btn btn--ghost btn--sm" id="btn-modes"><svg class="ico" data-i="map"></svg>Choisir un mode</button>
+    </section>
+    </div>
+
+    <!-- barre du bas : ping, version, code, amis -->
+    <footer class="home-bottom">
+      <span class="chip" id="ping" data-tip="Latence avec le serveur"><svg class="ico" data-i="signal"></svg><b class="num" id="ping-val">…</b></span>
+      <span class="chip chip--dim" id="version"></span>
+      <span class="chip chip--dim kbd-hints"><span class="kbd">Entrée</span> jouer <span class="kbd">Échap</span> fermer</span>
+      <span class="grow"></span>
+      <button class="btn btn--secondary btn--sm" id="btn-code"><svg class="ico" data-i="key"></svg>Rejoindre avec un code</button>
+      <button class="friends" id="btn-friends" data-tip="Amis en ligne">
+        <span class="friend-heads" id="friend-heads"></span>
+        <b id="friends-count"></b>
+      </button>
+    </footer>
+  </div>
+
+  <!-- petite fenêtre (code, paramètres rapides, amis, écrans à venir) -->
+  <div class="sheet-veil hidden" id="sheet">
+    <div class="panel sheet pop-in" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <button class="btn-icon btn-icon--round mini sheet-close" id="sheet-close" data-sfx="back" aria-label="Fermer"><svg class="ico" data-i="close"></svg></button>
+      <div class="ribbon" id="sheet-title"></div>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="ui/home.js"></script>
+</body>
+</html>

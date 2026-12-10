@@ -638,7 +638,7 @@
   animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
 }
 .reduce-motion .card { transform: none !important; }
-.eco .bg-shapes, .eco .bg-rays, .eco .bg-arcade::before, .eco .confetti, .eco .bg-3d { display: none !important; }
+.eco .bg-shapes, .eco .bg-rays, .eco .bg-arcade::before, .eco .confetti, .eco .bg-3d:not(.bg-3d--still) { display: none !important; }
 .eco .bg-arcade { animation: none; }
 .eco .panel--glass { backdrop-filter: none; background: linear-gradient(180deg, var(--ink-700), var(--ink-800)); }
 .eco .bar > i::after, .eco .item--legend::after { display: none; }
