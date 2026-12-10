@@ -3,7 +3,7 @@ import { CartesGame } from './cartes.js';
 import { BombeGame } from './bombe.js';
 import { CourseGame } from './course.js';
 import { FpsGame } from './fps.js';
-import { OPTIONS as FPS_OPTIONS, MODES, defaultMap } from '../../public/js/games/fps/shared.js';
+import { OPTIONS as FPS_OPTIONS, MODES, defaultMap, mapsForMode } from '../../public/js/games/fps/shared.js';
 
 export const GAMES = {
   cartes: { name: 'Chromo', min: 2, max: 8, Game: CartesGame },
@@ -12,8 +12,12 @@ export const GAMES = {
   fps: {
     name: 'Arène', min: 1, max: 8, Game: FpsGame,
     options: FPS_OPTIONS,
+    // Dans le salon, seules les cartes de la bonne taille pour le mode choisi sont proposées
+    optionsFor: (o) => FPS_OPTIONS.map((d) => (d.key === 'map' ? { ...d, choices: d.choices.filter(([v]) => mapsForMode(o.mode).includes(+v)) } : d)),
     limits: (o) => ({ min: 1, max: MODES[o.mode]?.max ?? 2 }),
     // Quand l'hôte change de mode, on lui propose la carte prévue pour ce mode.
     fixOptions: (o, changed) => (changed === 'map' ? o : { ...o, map: String(defaultMap(o.mode)) }),
+    // Partie rapide « au hasard » : une des cartes prévues pour ce mode
+    randomMap: (mode) => { const ok = mapsForMode(mode); return String(ok[Math.floor(Math.random() * ok.length)] ?? defaultMap(mode)); },
   },
 };

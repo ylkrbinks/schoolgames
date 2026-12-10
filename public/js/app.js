@@ -110,9 +110,16 @@ const icon = (id) => { const i = el('span', 'gico c-' + GAMES[id].color); i.inne
 
 // ---------- venue de l'accueil de l'Arène (arene.html) ----------
 // #arene-jouer : partie rapide · #arene-mode : partie privée réglée sur l'Arène (mode + carte) · #arene-code-12345 : rejoindre
-const intentMatch = location.hash.match(/^#arene-(jouer|mode|code-(\d{5}))$/);
-let intent = intentMatch && localStorage.getItem('pseudo') ? (intentMatch[2] ? { t: 'code', code: intentMatch[2] } : { t: intentMatch[1] }) : null;
-let selectFps = false; // après « arene-mode » : choisir l'Arène dans le salon une fois créé
+// #arene-quick-ffa-x : partie rapide (mode, carte ou x = au hasard) · #arene-prive-duel-1 : partie privée réglée
+function parseIntent(h) {
+  let m = h.match(/^#arene-(quick|prive)-(duel|equipes|ffa)-(x|\d{1,2})$/);
+  if (m) return { t: m[1], mode: m[2], map: m[3] };
+  m = h.match(/^#arene-(jouer|mode|code-(\d{5}))$/);
+  if (!m) return null;
+  return m[2] ? { t: 'code', code: m[2] } : m[1] === 'jouer' ? { t: 'quick', mode: 'ffa', map: 'x' } : { t: 'prive', mode: null, map: 'x' };
+}
+let intent = localStorage.getItem('pseudo') ? parseIntent(location.hash) : null;
+let selectFps = null; // après « arene-prive » : régler l'Arène (mode, carte) dans le salon une fois créé
 const fromArena = () => sessionStorage.getItem('arena') === '1';
 function backToArena() { location.href = 'arene.html'; }
 
@@ -379,8 +386,13 @@ setInterval(() => {
 net.on('room', (m) => {
   state.room = m;
   if (selectFps && m.hostId === state.me) {
-    selectFps = false;
-    if (m.gameId !== 'fps') net.send({ t: 'select', gameId: 'fps' });
+    const want = selectFps;
+    if (m.gameId !== 'fps') net.send({ t: 'select', gameId: 'fps' }); // le salon revient ensuite avec l'Arène choisie
+    else {
+      selectFps = null;
+      if (want.mode && m.options?.mode !== want.mode) net.send({ t: 'opt', key: 'mode', value: want.mode });
+      if (want.map !== 'x') net.send({ t: 'opt', key: 'map', value: want.map });
+    }
   }
   if (m.playing && m.gameId === 'fps' && m.gamePlayers.includes(state.me)) rememberArena(m);
   autoDeadline = m.autoAt > 0 ? Date.now() + m.autoAt : 0;
@@ -436,8 +448,8 @@ net.onOpen(() => {
     const it = intent;
     intent = null;
     history.replaceState(null, '', location.pathname);
-    if (it.t === 'jouer') net.send({ t: 'quick', gameId: 'fps', name, token });
-    else if (it.t === 'mode') { selectFps = true; net.send({ t: 'create', name, token }); }
+    if (it.t === 'quick') net.send({ t: 'quick', gameId: 'fps', name, token, options: { mode: it.mode, map: it.map } });
+    else if (it.t === 'prive') { selectFps = { mode: it.mode, map: it.map }; net.send({ t: 'create', name, token }); }
     else net.send({ t: 'join', code: it.code, name, token });
     return;
   }

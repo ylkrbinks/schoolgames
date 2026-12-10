@@ -1,5 +1,6 @@
 // Arène — écran d'accueil.
-// BRANCHÉ SUR LE JEU : pseudo, bouton JOUER (partie rapide), « Choisir un mode » (salon avec mode et carte),
+// BRANCHÉ SUR LE JEU : pseudo, bouton JOUER (partie rapide dans le mode choisi), « Choisir un mode » (écran des modes :
+// partie rapide ou privée avec mode et carte),
 // rejoindre avec un code, dernier mode joué, ping réel avec le serveur, réglages d'interface (sons, musique,
 // animations, économie, daltoniens), compte à rebours du défi (minuit).
 // DONNÉES DE DÉMONSTRATION (demo-data.js) : niveau, XP, monnaie, actualités, contenu du défi, amis.
@@ -8,6 +9,7 @@ import { icon } from './icons.js';
 import { sfx, music, setVolume, getVolume } from './ui-sfx.js';
 import { applyPrefs, setPref, getPref, motionOff, mountBackground, stagger, countUp, wipe, bindSounds, hydrateIcons } from './ui-kit.js';
 import { DEMO } from './demo-data.js';
+import { mountModes, modeName, mapName as mapLabel } from './modes.js';
 
 const VERSION = 'v0.1.0';
 const $ = (s, r = document) => r.querySelector(s);
@@ -43,7 +45,14 @@ try { last = JSON.parse(localStorage.getItem('arena-last') || 'null'); } catch {
 const mapName = (last?.map || '').replace(/\s*\(.*\)$/, ''); // « Station Fantôme (petite) » -> « Station Fantôme »
 $('#play-sub').textContent = last?.mode ? `Dernier mode : ${last.mode}${mapName ? ' · ' + mapName : ''}` : 'Première partie ? Lance-toi !';
 $('#play-sub').title = $('#play-sub').textContent;
-$('#last-mode').innerHTML = 'Partie rapide · <b>chacun pour soi</b>';
+// Mode choisi pour le bouton JOUER (écran des modes) : chacun pour soi par défaut
+let pick = { mode: 'ffa', map: 'x' };
+try { pick = { ...pick, ...JSON.parse(localStorage.getItem('arena-pick') || '{}') }; } catch { /* rien */ }
+if (!modeName(pick.mode)) pick = { mode: 'ffa', map: 'x' };
+function showPick() {
+  $('#last-mode').innerHTML = `Partie rapide · <b>${esc(modeName(pick.mode))}</b>${pick.map !== 'x' ? ' · ' + esc(mapLabel(pick.map)) : ''}`;
+}
+showPick();
 
 // ---------- aller jouer : le site s'occupe de la connexion à la partie ----------
 function go(intent) {
@@ -51,8 +60,20 @@ function go(intent) {
   music.stop();
   wipe(() => { location.href = 'index.html#' + intent; });
 }
-$('#btn-play').onclick = () => go('arene-jouer');
-$('#btn-modes').onclick = () => go('arene-mode');
+$('#btn-play').onclick = () => go(`arene-quick-${pick.mode}-${pick.map}`);
+
+// ---------- choix du mode ----------
+const modes = mountModes($('#modes'), {
+  pick,
+  onToggle: (open) => document.body.classList.toggle('modes-open', open),
+  onGo(kind, mode, map) {
+    pick = { mode, map };
+    localStorage.setItem('arena-pick', JSON.stringify(pick));
+    showPick();
+    go(`arene-${kind === 'quick' ? 'quick' : 'prive'}-${mode}-${map}`);
+  },
+});
+$('#btn-modes').onclick = () => wipe(() => modes.open());
 
 // ---------- navigation ----------
 const SOON = {
@@ -218,8 +239,11 @@ window.addEventListener('keydown', startMusic);
 
 // ---------- clavier ----------
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (!$('#sheet').classList.contains('hidden')) { sfx.play('back'); closeSheet(); } return; }
-  if (e.key === 'Enter' && $('#sheet').classList.contains('hidden') && !e.target.closest('button, a, input')) { sfx.play('confirm'); $('#btn-play').click(); }
+  if (e.key === 'Escape') {
+    if (!$('#sheet').classList.contains('hidden')) { sfx.play('back'); closeSheet(); } else if (modes.isOpen) { sfx.play('back'); modes.back(); }
+    return;
+  }
+  if (e.key === 'Enter' && !modes.isOpen && $('#sheet').classList.contains('hidden') && !e.target.closest('button, a, input')) { sfx.play('confirm'); $('#btn-play').click(); }
 });
 
 // ---------- scène 3D du personnage ----------

@@ -728,7 +728,16 @@ export const MAPS = [
   },
 ].map(grow).map(liftSpawns).map(fillProps);
 // Carte proposée par défaut pour chaque mode
-export const defaultMap = (mode) => Math.max(0, MAPS.findIndex((m) => m.modes[0] === mode));
+// Taille des cartes selon le mode : 1 contre 1 et 2 contre 2 sur les petites et moyennes, chacun pour soi sur les grandes.
+export const MODE_SIZES = { duel: ['petite', 'moyenne'], equipes: ['petite', 'moyenne'], ffa: ['grande', 'très grande'] };
+export const mapFits = (map, mode) => (MODE_SIZES[mode] ?? []).includes(map.size);
+// Index des cartes prévues pour un mode
+export const mapsForMode = (mode) => MAPS.map((m, i) => (mapFits(m, mode) ? i : -1)).filter((i) => i >= 0);
+// Carte proposée par défaut pour chaque mode : celle faite pour ce mode en priorité, sinon la première de la bonne taille
+export const defaultMap = (mode) => {
+  const ok = mapsForMode(mode);
+  return ok.find((i) => MAPS[i].modes[0] === mode) ?? ok[0] ?? 0;
+};
 
 // Options du salon (choisies par l'hôte avant de lancer la partie)
 export const OPTIONS = [

@@ -64,7 +64,7 @@ class Room {
       hostId: this.hostId,
       gameId: this.gameId,
       options: this.options,
-      optionDefs: GAMES[this.gameId].options ?? [],
+      optionDefs: optionDefs(this.gameId, this.options),
       limits: limitsOf(this.gameId, this.options),
       playing: !!this.game,
       gamePlayers: this.game ? this.game.playerIds : [],
@@ -161,6 +161,12 @@ class Room {
   }
 }
 
+// Options du jeu proposées dans le salon (certaines dépendent des autres : Arène, cartes selon le mode)
+function optionDefs(gameId, options) {
+  const g = GAMES[gameId];
+  return g.optionsFor?.(options ?? {}) ?? g.options ?? [];
+}
+
 export function handleConnection(ws) {
   let room = null;
   let player = null;
@@ -217,8 +223,16 @@ export function handleConnection(ws) {
         if (!name) return error('Choisis un pseudo.');
         if (token.length < 8) return error('Erreur de connexion, recharge la page.');
         if (!GAMES[msg.gameId]) return;
+        // Options voulues (Arène : mode, carte ; « x » = n'importe quelle carte), vérifiées contre la liste du jeu
+        const valid = (defs, key, v) => v != null && defs.find((d) => d.key === key)?.choices.some((c) => c[0] === String(v));
+        const want = {};
+        const base = GAMES[msg.gameId].options ?? [];
+        if (base.some((d) => d.key === 'mode')) want.mode = valid(base, 'mode', msg.options?.mode) ? String(msg.options.mode) : 'ffa'; // Arène : chacun pour soi par défaut
+        // la carte doit convenir au mode (taille)
+        if (valid(optionDefs(msg.gameId, want), 'map', msg.options?.map)) want.map = String(msg.options.map);
+        const fits = (r) => Object.entries(want).every(([k, v]) => r.options?.[k] === v);
         const open = [...rooms.values()]
-          .filter((r) => r.public && r.gameId === msg.gameId && !r.game && r.connectedCount() < limitsOf(r.gameId, r.options).max)
+          .filter((r) => r.public && r.gameId === msg.gameId && !r.game && fits(r) && r.connectedCount() < limitsOf(r.gameId, r.options).max)
           .sort((a, b) => b.connectedCount() - a.connectedCount())[0];
         if (open) return enter(open, name, token);
         if (rooms.size >= MAX_ROOMS) return error('Trop de parties en cours, réessaie plus tard.');
@@ -227,7 +241,9 @@ export function handleConnection(ws) {
         r.gameId = msg.gameId;
         r.options = defaultOptions(msg.gameId);
         const fix = GAMES[msg.gameId].fixOptions;
-        if (r.options.mode) { r.options.mode = 'ffa'; if (fix) r.options = fix(r.options, 'mode'); } // Arène : chacun pour soi
+        if (want.mode) { r.options.mode = want.mode; if (fix) r.options = fix(r.options, 'mode'); }
+        if (want.map) r.options.map = want.map;
+        else if (want.mode && GAMES[msg.gameId].randomMap) r.options.map = GAMES[msg.gameId].randomMap(want.mode); // carte au hasard parmi celles du mode
         rooms.set(r.code, r);
         enter(r, name, token);
         return;
@@ -255,7 +271,7 @@ export function handleConnection(ws) {
         }
         break;
       case 'opt': {
-        const defs = GAMES[room.gameId].options ?? [];
+        const defs = optionDefs(room.gameId, room.options);
         const d = defs.find((x) => x.key === msg.key);
         if (player.id !== room.hostId || room.game || !d) break;
         const v = String(msg.value);
