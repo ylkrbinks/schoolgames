@@ -125,6 +125,45 @@ function makeTextures(th) {
     g.strokeStyle = '#ffe27a'; g.lineWidth = 8; g.strokeRect(4, -10, 120, 280);
     T.pad = tex(c);
   }
+  // Cube surprise : dégradé arc-en-ciel et étoile blanche
+  {
+    const [c, g] = canvas(128);
+    const grd = g.createLinearGradient(0, 0, 128, 128);
+    ['#ff5a8a', '#ffb21f', '#c8ff3d', '#3fd4ff', '#9b7bff'].forEach((col, i) => grd.addColorStop(i / 4, col));
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 8; g.strokeRect(4, 4, 120, 120);
+    g.fillStyle = '#fff';
+    g.beginPath();
+    for (let k = 0; k < 10; k++) { const r = k % 2 ? 16 : 40, a = -Math.PI / 2 + k * Math.PI / 5; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+    g.closePath(); g.fill();
+    T.cube = tex(c);
+  }
+  // Panneau de virage : chevrons blancs sur fond de couleur
+  {
+    const [c, g] = canvas(256, 64);
+    g.fillStyle = th.wall[0]; g.fillRect(0, 0, 256, 64);
+    g.fillStyle = '#fff';
+    for (let x = 10; x < 256; x += 60) { g.beginPath(); g.moveTo(x, 8); g.lineTo(x + 26, 32); g.lineTo(x, 56); g.lineTo(x + 16, 56); g.lineTo(x + 42, 32); g.lineTo(x + 16, 8); g.closePath(); g.fill(); }
+    T.chevron = tex(c);
+  }
+  // Arche : bandes des couleurs du circuit
+  {
+    const [c, g] = canvas(256, 32);
+    for (let x = 0; x < 256; x += 32) { g.fillStyle = (x / 32) % 2 ? th.wall[0] : th.kerb[0]; g.fillRect(x, 0, 32, 32); }
+    T.arch = tex(c);
+  }
+  // Flaque d'huile
+  {
+    const [c, g] = canvas(128);
+    g.fillStyle = 'rgba(20,10,40,0.92)';
+    g.beginPath();
+    for (let k = 0; k <= 16; k++) { const a = k / 16 * Math.PI * 2, r = 44 + Math.sin(k * 2.7) * 10; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+    g.fill();
+    const sh = g.createLinearGradient(30, 30, 100, 100);
+    sh.addColorStop(0, 'rgba(160,90,255,0.6)'); sh.addColorStop(0.5, 'rgba(60,220,255,0.35)'); sh.addColorStop(1, 'rgba(255,120,200,0.5)');
+    g.fillStyle = sh; g.beginPath(); g.ellipse(58, 56, 26, 14, -0.5, 0, 7); g.fill();
+    T.oil = tex(c);
+  }
   // Banderole du portique
   {
     const [c, g] = canvas(1024, 128);
@@ -411,6 +450,131 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1, them
     scrollTex = T.pad;
   }
 
+  // ----- cubes surprise -----
+  const cubeMeshes = [];
+  {
+    const geo = keep(new RoundedBoxGeometry(2.1, 2.1, 2.1, 3, 0.25));
+    const mat = keep(new THREE.MeshStandardMaterial({ map: T.cube, emissive: 0xffffff, emissiveMap: T.cube, emissiveIntensity: 0.45, roughness: 0.25, transparent: true, opacity: 0.9 }));
+    for (const q of track.cubes || []) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(q.x * S, 1.5, q.y * S);
+      m.castShadow = true;
+      scene.add(m);
+      cubeMeshes.push(m);
+    }
+  }
+  const oilGeo = keep(new THREE.PlaneGeometry(3.6, 3.6));
+  oilGeo.rotateX(-Math.PI / 2);
+  const oilMat = keep(new THREE.MeshStandardMaterial({ map: T.oil, transparent: true, roughness: 0.1, metalness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+
+  // ----- arches au-dessus de la piste et panneaux dans les virages -----
+  {
+    const pillarMat = keep(new THREE.MeshStandardMaterial({ color: 0xf4f6fb, roughness: 0.5 }));
+    const archMat = keep(new THREE.MeshStandardMaterial({ map: T.arch, roughness: 0.5 }));
+    T.arch.repeat.set(4, 1);
+    const half = (W + BAND - 6) * S;
+    for (const f of [0.22, 0.5, 0.74]) {
+      const i = Math.floor(N * f);
+      const [x, y] = track.pts[i], [tx, ty] = track.tangents[i];
+      const g = new THREE.Group();
+      g.position.set(x * S, 0, y * S);
+      g.rotation.y = -Math.atan2(ty, tx);
+      for (const sd of [1, -1]) {
+        const p = new THREE.Mesh(keep(new RoundedBoxGeometry(0.8, 6.5, 0.8, 2, 0.15)), pillarMat);
+        p.position.set(0, 3.25, sd * half);
+        p.castShadow = true;
+        g.add(p);
+      }
+      const beam = new THREE.Mesh(keep(new RoundedBoxGeometry(0.9, 1.1, half * 2 + 0.8, 2, 0.2)), archMat);
+      beam.position.set(0, 6.6, 0);
+      beam.castShadow = true;
+      g.add(beam);
+      scene.add(g);
+    }
+    const signGeo = keep(new THREE.PlaneGeometry(6, 1.5));
+    const signMat = keep(new THREE.MeshStandardMaterial({ map: T.chevron, roughness: 0.6, side: THREE.DoubleSide }));
+    const postGeo = keep(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6));
+    const postMat = keep(new THREE.MeshStandardMaterial({ color: 0x777b85, roughness: 0.5, metalness: 0.5 }));
+    let lastSign = -99;
+    for (let i = 0; i < N; i += 3) {
+      const [t0x, t0y] = track.tangents[i], [t1x, t1y] = track.tangents[(i + 8) % N];
+      const turn = t0x * t1y - t0y * t1x;
+      if (Math.abs(turn) < 0.35 || i - lastSign < 14) continue;
+      lastSign = i;
+      const k = (i + 4) % N;
+      const [x, y] = track.pts[k], [tx, ty] = track.tangents[k];
+      const side = turn > 0 ? -1 : 1; // extérieur du virage
+      const off = side * (W + BAND + 4);
+      const px = x - ty * off, py = y + tx * off;
+      if (nearestFn(track, px, py).dist < W + BAND) continue;
+      const g = new THREE.Group();
+      g.position.set(px * S, 0, py * S);
+      g.rotation.y = -Math.atan2(ty, tx);
+      const sgn = new THREE.Mesh(signGeo, signMat);
+      sgn.position.y = 2.0;
+      if (turn < 0) sgn.scale.x = -1; // chevrons dans le sens du virage
+      g.add(sgn);
+      for (const dx of [-2.4, 2.4]) { const pst = new THREE.Mesh(postGeo, postMat); pst.position.set(dx, 0.7, 0); g.add(pst); }
+      scene.add(g);
+    }
+  }
+
+  // ----- décor à thème près de la piste -----
+  {
+    const props = [];
+    let tries = 0;
+    while (props.length < 70 && tries < 5000) {
+      tries++;
+      const i = Math.floor(rnd() * N), [x, y] = track.pts[i], [tx, ty] = track.tangents[i];
+      const off = (rnd() < 0.5 ? -1 : 1) * (W + BAND + 140 + rnd() * 450);
+      const px = x - ty * off, py = y + tx * off;
+      if (nearestFn(track, px, py).dist < W + BAND + 120) continue;
+      if (props.some(([qx, qy]) => Math.hypot(qx - px, qy - py) < 120)) continue;
+      props.push([px, py, rnd() * 6.28, 0.8 + rnd() * 0.6]);
+    }
+    const add = (geo, mat, x, y, z, rot, sc) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y * sc, z); m.rotation.y = rot; m.scale.setScalar(sc); m.castShadow = true; scene.add(m); return m; };
+    if (th.trees === 'round') {
+      // maisons de campagne et bottes de foin
+      const wallG = keep(new THREE.BoxGeometry(5, 3.2, 4)), roofG = keep(facets(new THREE.ConeGeometry(4.1, 2.4, 4)));
+      roofG.rotateY(Math.PI / 4); roofG.scale(1.15, 1, 0.95);
+      const hayG = keep(new THREE.CylinderGeometry(0.9, 0.9, 1.4, 16)); hayG.rotateZ(Math.PI / 2);
+      const walls = [0xfff4e0, 0xf7d9c4, 0xe7f0ff].map((c) => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 })));
+      const roofs = [0xd2553f, 0x3f6fd2, 0x6b4a2f].map((c) => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })));
+      const hayM = keep(new THREE.MeshStandardMaterial({ color: 0xe8c45a, roughness: 0.9 }));
+      props.forEach(([x, y, r, sc], i) => {
+        if (i % 3 === 2) { for (let k = 0; k < 3; k++) add(hayG, hayM, x * S + k * 2.1, 0.9, y * S + (k % 2) * 1.2, r, 1); return; }
+        add(wallG, walls[i % 3], x * S, 1.6, y * S, r, sc * 1.3);
+        add(roofG, roofs[i % 3], x * S, 4.4, y * S, r, sc * 1.3);
+      });
+    } else if (th.trees === 'cactus') {
+      const rockG = keep(facets(new THREE.DodecahedronGeometry(2.2, 0)));
+      const rockM = [0xc4643a, 0xb5582f, 0xd98a52].map((c) => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 1 })));
+      const mesaG = keep(facets(new THREE.CylinderGeometry(5, 6.5, 9, 7)));
+      props.forEach(([x, y, r, sc], i) => {
+        if (i % 4 === 0) add(mesaG, rockM[i % 3], x * S, 4.5, y * S, r, sc * 1.4);
+        else { const m = add(rockG, rockM[i % 3], x * S, 1.2, y * S, r, sc); m.scale.y *= 0.7; }
+      });
+    } else {
+      const ball = [1.1, 0.8, 0.55].map((rr) => keep(new THREE.SphereGeometry(rr, 16, 12)));
+      const snowM = keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }));
+      const noseG = keep(new THREE.ConeGeometry(0.12, 0.5, 8)); noseG.rotateX(Math.PI / 2);
+      const noseM = keep(new THREE.MeshStandardMaterial({ color: 0xff7a1a }));
+      const hatG = keep(new THREE.CylinderGeometry(0.35, 0.4, 0.5, 12));
+      const hatM = keep(new THREE.MeshStandardMaterial({ color: 0x2b2f3a }));
+      const rockG = keep(facets(new THREE.DodecahedronGeometry(2, 0)));
+      const rockM = keep(new THREE.MeshStandardMaterial({ color: 0x8f9db0, roughness: 1 }));
+      props.forEach(([x, y, r, sc], i) => {
+        if (i % 2) { const m = add(rockG, rockM, x * S, 1, y * S, r, sc); m.scale.y *= 0.6; return; }
+        const g = new THREE.Group();
+        g.position.set(x * S, 0, y * S); g.rotation.y = r; g.scale.setScalar(sc * 1.3);
+        [[0, 1.0], [1, 2.6], [2, 3.7]].forEach(([k, yy]) => { const m = new THREE.Mesh(ball[k], snowM); m.position.y = yy; m.castShadow = true; g.add(m); });
+        const nose = new THREE.Mesh(noseG, noseM); nose.position.set(0, 3.7, -0.6); g.add(nose);
+        const hat = new THREE.Mesh(hatG, hatM); hat.position.y = 4.35; g.add(hat);
+        scene.add(g);
+      });
+    }
+  }
+
   // ----- collines / montagnes au loin -----
   {
     const cx0 = (b.minX + b.maxX) / 2 * S, cz0 = (b.minY + b.maxY) / 2 * S;
@@ -535,12 +699,16 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1, them
   return {
     scene,
     // l'ombre du soleil suit la voiture
+    showCube(i, v) { if (cubeMeshes[i]) cubeMeshes[i].visible = v; },
+    addOil(x, z) { const m = new THREE.Mesh(oilGeo, oilMat); m.position.set(x, 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m; },
+    removeOil(m) { scene.remove(m); },
     followSun(x, z, dt = 0) {
       sun.position.set(x + SUN_DIR.x * 80, SUN_DIR.y * 80, z + SUN_DIR.z * 80);
       sun.target.position.set(x, 0, z);
       sky.position.set(x, 0, z);
       time += dt;
       if (scrollTex) scrollTex.offset.y = -time * 1.5;
+      cubeMeshes.forEach((m, i) => { m.rotation.set(time * 0.7 + i, time * 1.1 + i, 0); m.position.y = 1.5 + Math.sin(time * 2 + i) * 0.25; });
       if (balloons) {
         const m = new THREE.Matrix4();
         balloons.list.forEach(([bx, by, bz], i) => balloons.mesh.setMatrixAt(i, m.makeTranslation(bx, by + Math.sin(time * 1.3 + i) * 0.4, bz)));
@@ -711,6 +879,13 @@ export function buildCar(color, number = '') {
     sparks.push(sp);
   }
   root.traverse((o) => { if (o.isMesh && o !== shadow && !flames.includes(o) && o.material !== M.flame2) o.castShadow = true; });
+  // bulle du bouclier
+  const shieldMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x2bd46a, emissiveIntensity: 0.6, transparent: true, opacity: 0.28, depthWrite: false });
+  owned.push(shieldMat);
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(1.7, 24, 16), shieldMat);
+  shield.position.y = 0.7;
+  shield.visible = false;
+  root.add(shield);
 
   let roll = 0, pitch = 0, t = 0;
   return {
@@ -729,6 +904,8 @@ export function buildCar(color, number = '') {
       body.rotation.z = Math.max(-0.07, Math.min(0.07, roll));
       body.rotation.x = Math.max(-0.05, Math.min(0.05, pitch));
       body.position.y = Math.abs(speed) > 3 ? Math.sin(t * 38) * 0.008 : 0; // vibration du moteur
+      shield.visible = !!fx?.shield;
+      if (shield.visible) shield.scale.setScalar(1 + Math.sin(t * 6) * 0.04);
       const boost = !!fx?.boost;
       for (const f of flames) {
         f.visible = boost;

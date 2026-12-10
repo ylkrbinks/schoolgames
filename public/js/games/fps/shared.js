@@ -35,22 +35,22 @@ const DEG = Math.PI / 180;
 // Dispersion (rayon, en radians) : au jugé faible (moins de 2° en courant), en visée (clic droit) 0 : la balle part au centre.
 export const WEAPONS = [
   {
-    id: 'ar', name: "Fusil d'assaut", short: 'Fusil', slot: 1, fireDelay: 100, damage: 23, headDamage: 34, legDamage: 16, mag: 30, reloadMs: 1400, range: 150,
+    id: 'ar', name: "Fusil d'assaut", short: 'Fusil', slot: 1, fireDelay: 100, damage: 23, headDamage: 34, legDamage: 16, mag: 30, reloadMs: 1400, range: 260,
     auto: true, scope: false, adsFov: 65, recoil: 0.5 * DEG, speed: 0.95,
     spread: { base: 0.4 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.2 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
   },
   {
-    id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 920, damage: 105, headDamage: 200, legDamage: 65, mag: 3, reloadMs: 1800, range: 300,
+    id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 920, damage: 105, headDamage: 200, legDamage: 65, mag: 3, reloadMs: 1800, range: 450,
     auto: false, scope: true, adsFov: 35, recoil: 3 * DEG, speed: 0.9,
     spread: { base: 3 * DEG, move: 1.5 * DEG, air: 3 * DEG, bloom: 0, bloomMax: 0, ads: 0 },
   },
   {
-    id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 24, legDamage: 10, mag: 35, reloadMs: 1300, range: 90,
+    id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 24, legDamage: 10, mag: 35, reloadMs: 1300, range: 140,
     auto: true, scope: false, adsFov: 65, recoil: 0.35 * DEG, speed: 1.05,
     spread: { base: 0.8 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.15 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
   },
   {
-    id: 'pistol', name: 'Pistolet', short: 'Pistolet', slot: 2, fireDelay: 150, damage: 20, headDamage: 30, legDamage: 15, mag: 10, reloadMs: 1100, range: 120,
+    id: 'pistol', name: 'Pistolet', short: 'Pistolet', slot: 2, fireDelay: 150, damage: 20, headDamage: 30, legDamage: 15, mag: 10, reloadMs: 1100, range: 180,
     auto: false, scope: false, adsFov: 65, recoil: 1 * DEG, speed: 1,
     spread: { base: 0.35 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.3 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
   },
@@ -456,42 +456,174 @@ function buildTemple() {
   return B;
 }
 
+
+// Ville : très grande carte. Boulevard central, rues en croix, mairie avec toit accessible,
+// parking à étage avec sa rampe, parc, chantier avec échafaudages, station-service, entrepôt,
+// voitures et bus garés comme abris. Symétrie centrale comme les autres cartes.
+function buildVille() {
+  const { B, box, sym, ramp, stairs, enclose, door, win, bldg, palm } = builder();
+  const HX = 100, HZ = 70;
+  box(-HX, -1, -HZ, HX, 0, HZ, 'park');
+  enclose(HX, HZ, 9, 'windows');
+  // Rues (fine couche d'asphalte), sans chevauchement
+  const road = (x0, z0, x1, z1) => box(x0, 0, z0, x1, 0.03, z1, 'asphalt');
+  road(-HX, -7, HX, 7);
+  road(-HX, 38, HX, 46); road(-HX, -46, HX, -38);
+  for (const x of [-74, -34, 26, 66]) for (const [z0, z1] of [[7, 38], [46, HZ], [-38, -7], [-HZ, -46]]) road(x, z0, x + 8, z1);
+  // Voiture garée (abri bas) et bus (abri haut, on y monte par la dépanneuse)
+  const car = (x, z, alongX, m) => {
+    const hx = alongX ? 2.2 : 0.95, hz = alongX ? 0.95 : 2.2;
+    sym(x - hx, 0, z - hz, x + hx, 0.95, z + hz, m);
+    const cx = alongX ? 1.2 : 0.85, cz = alongX ? 0.85 : 1.2;
+    sym(x - cx, 0.95, z - cz, x + cx, 1.55, z + cz, 'dark');
+  };
+  // Place centrale : kiosque surélevé, pentes vers le boulevard, marches côté rues
+  box(-6, 0, -6, 6, 1.8, 6, 'stone');
+  ramp(-12, 0, -3.5, -6, 1.8, 3.5, 'stone', '+x');
+  stairs(-4, 6, 0, 1, 3, 1.8);
+  stairs(4, 6, 0, 1, 3, 1.8);
+  for (const [x, z] of [[-5.6, -5.6], [5.6, -5.6], [-5.6, 5.6], [5.6, 5.6]]) box(x - 0.3, 1.8, z - 0.3, x + 0.3, 5.6, z + 0.3, 'stone');
+  box(-6.5, 5.6, -6.5, 6.5, 6, 6.5, 'roofRed');
+  // Mairie (toit accessible par un escalier extérieur)
+  bldg(-18, 14, 18, 30, 6, 'stuccoA', { s: [door(-8, 2.4), door(8, 2.4), win(0, 3)], n: [door(0, 2.4)], w: [win(22, 2)], e: [win(22, 2)] }, { gaps: { w: [{ at: 29.2, w: 1.8 }] } });
+  stairs(-19.3, 29.5, 0, -1, 1.6, 6.25);
+  for (const x of [-12, 0, 12]) sym(x - 0.4, 0, 21.6, x + 0.4, 6, 22.4, 'stone'); // piliers intérieurs
+  palm(-14, 10.5); palm(14, 10.5);
+  // Parking à étage : plateau à 3,5 m, longue rampe, murets, voitures
+  sym(-62, 3.2, 13, -44, 3.5, 32, 'slab');
+  ramp(-44, 0, 13, -38, 3.5, 27, 'park', '+z');
+  sym(-44, 0, 27, -38, 3.5, 32, 'slab');
+  for (const x of [-60, -53, -46]) for (const z of [15, 23, 30]) sym(x - 0.4, 0, z - 0.4, x + 0.4, 3.2, z + 0.4, 'stone');
+  sym(-62, 3.5, 13, -50, 4.5, 13.3, 'stone'); sym(-62, 3.5, 31.7, -46, 4.5, 32, 'stone'); sym(-62, 3.5, 13.3, -61.7, 4.5, 31.7, 'stone');
+  car(-57, 18, false, 'paintB'); car(-49, 27, false, 'paintR'); car(-56, 25, false, 'paintY');
+  car(-49, 17, false, 'paintG');
+  // Parc : pelouse, arbres, bancs, petite butte et toboggan
+  sym(-62, 0, -34, -38, 0.05, -11, 'grass');
+  for (const [x, z] of [[-58, -30], [-42, -30], [-58, -15], [-46, -14], [-60, -24]]) palm(x, z, 0.05, false);
+  sym(-55, 0.05, -21, -49, 1.6, -17, 'mossy');
+  ramp(-49, 0.05, -21, -45, 1.6, -17, 'grass', '-x');
+  ramp(-55, 0.05, -24.5, -49, 1.6, -21, 'paintR', '+z');
+  for (const [x, z] of [[-60, -20], [-40, -25]]) sym(x - 0.3, 0.05, z - 1, x + 0.3, 0.55, z + 1, 'ledge');
+  sym(-44, 0.05, -33, -40, 0.9, -31, 'bush'); sym(-61, 0.05, -13, -58, 0.9, -12, 'bush');
+  // Boutiques (toits reliés par une passerelle)
+  for (const x0 of [-20, 4]) {
+    bldg(x0, 52, x0 + 14, 64, 4.2, x0 < 0 ? 'stuccoB' : 'stuccoC', { s: [door(x0 + 7, 2.4), win(x0 + 3), win(x0 + 11)], n: [win(x0 + 7)] }, { gaps: { e: [{ at: 58, w: 2 }], w: [{ at: 58, w: 2 }] } });
+  }
+  sym(-5.84, 4.2, 57, 3.84, 4.45, 59, 'plank');
+  stairs(-21.2, 58.6, 0, -1, 1.6, 4.45);
+  // Tour d'habitation (pleine) et immeuble de bureaux
+  sym(-62, 0, 50, -40, 20, 66, 'windows');
+  sym(-96, 0, 50, -80, 26, 66, 'windows');
+  // Chantier : échafaudage à deux niveaux, conteneurs, palettes
+  sym(-62, 2.8, -64, -48, 3.05, -54, 'plank');
+  sym(-62, 5.6, -64, -54, 5.85, -54, 'plank');
+  ramp(-48, 0, -64, -42, 3.05, -60, 'plank', '-x');
+  ramp(-54, 3.05, -58, -48, 5.85, -54, 'plank', '-x');
+  for (const [x, z] of [[-61.5, -63.5], [-48.5, -63.5], [-61.5, -54.5], [-54.5, -63.5]]) sym(x - 0.15, 0, z - 0.15, x + 0.15, 5.6, z + 0.15, 'rail');
+  sym(-45.2, 0, -55, -42.8, 2.6, -49, 'paintB'); // conteneurs
+  sym(-59, 0, -51.2, -53, 2.6, -48.8, 'paintG'); sym(-59, 2.6, -51.2, -53, 5.2, -48.8, 'paintR');
+  sym(-41, 0, -66, -39, 1.2, -64, 'crate'); sym(-39, 0, -66, -37.8, 1.2, -64.8, 'crate');
+  // Station-service : auvent sur piliers (toit accessible depuis la boutique), pompes
+  sym(-96, 4.5, 12, -82, 4.8, 26, 'roof');
+  for (const [x, z] of [[-95, 13], [-83, 13], [-95, 25], [-83, 25]]) sym(x - 0.3, 0, z - 0.3, x + 0.3, 4.5, z + 0.3, 'stone');
+  for (const z of [16, 22]) sym(-89.5, 0, z - 0.5, -88.5, 1.6, z + 0.5, 'paintR');
+  bldg(-96, 28, -84, 35, 3.6, 'stuccoC', { s: [door(-90, 2.2), win(-86)] }, { parapet: 0 });
+  sym(-83.8, 0, 28.5, -82.4, 1.2, 30, 'crate'); sym(-82.4, 0, 28.5, -81, 2.4, 30, 'crate');
+  // Entrepôt : grands portails, mezzanine intérieure
+  bldg(-96, -34, -80, -12, 7, 'stone', { e: [door(-23, 4.5)], n: [door(-88, 3)], s: [door(-88, 3)] }, { parapet: 0 });
+  sym(-95.8, 3.2, -33.8, -91, 3.45, -12.2, 'plank');
+  stairs(-91, -14, 1, 0, 2, 3.45, sym, 0.6, 'plank');
+  for (const [x, z] of [[-86, -30], [-86, -17]]) sym(x - 1, 0, z - 1, x + 1, 2, z + 1, 'crate');
+  // Rues : voitures, bus et dépanneuse, abribus, barrières
+  car(-20, 3, true, 'paintR'); car(-50, -3.5, true, 'paintB'); car(-80, 4, true, 'paintY');
+  car(-30, 42, true, 'paintG'); car(-70, -42, true, 'paintR'); car(-12, -42, true, 'paintB');
+  car(-70, 30, false, 'paintY'); car(-30, -20, false, 'paintG'); car(-70, 58, false, 'paintB');
+  sym(-41, 0, 1.5, -29, 3, 4.5, 'paintY'); // bus
+  ramp(-49, 0, 1.6, -44.5, 1.6, 4.4, 'rail', '+x'); // dépanneuse : on monte sur le bus
+  sym(-44.5, 0, 1.6, -42, 1.6, 4.4, 'paintR');
+  sym(-24, 0, 8.4, -18, 2.6, 8.8, 'windows'); sym(-24, 2.6, 7.6, -18, 2.8, 9.4, 'roof'); // abribus
+  for (const x of [-64, -54]) sym(x - 1.5, 0, -0.4, x + 1.5, 1, 0.4, 'stone');
+  // Repères d'équipe au bout du boulevard
+  sym(-99.4, 0, -6, -98.8, 3, -3, 'teamA');
+  sym(-99.4, 0, 3, -98.8, 3, 6, 'teamA');
+  return B;
+}
+
+// Un point d'apparition posé sur une fine couche (route, pelouse) est remonté sur son dessus.
+function liftSpawns(map) {
+  const fix = (p) => {
+    for (const b of map.boxes) {
+      if (b[7] || p[0] < b[0] || p[0] > b[3] || p[2] < b[2] || p[2] > b[5]) continue;
+      if (b[1] <= p[1] + 0.01 && b[4] > p[1] && b[4] - p[1] < 0.1) p[1] = b[4];
+    }
+  };
+  for (const l of [map.spawns.a, map.spawns.b, map.spawns.ffa]) l.forEach(fix);
+  return map;
+}
+
+// Les cartes d'origine sont agrandies (x et z multipliés), mais les petits objets
+// (caisses, palmiers, bancs, pots...) gardent leur taille : seul leur emplacement bouge.
+const KEEP = new Set(['crate', 'barrels', 'jar', 'cart', 'stall', 'boat', 'bush', 'pine', 'column', 'idol', 'bigtree', 'fountain', 'trunk', 'planter', 'snowpile', 'post', 'rail', 'ledge', 'tower', 'log']);
+function grow(map) {
+  const k = map.scale;
+  if (!k || k === 1) return map;
+  map.bounds = map.bounds.map((v) => v * k);
+  map.boxes = map.boxes.map((b) => {
+    const o = b.slice();
+    if (KEEP.has(b[6]) && !b[7]) {
+      const cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2, hx = (b[3] - b[0]) / 2, hz = (b[5] - b[2]) / 2;
+      o[0] = cx * k - hx; o[3] = cx * k + hx; o[2] = cz * k - hz; o[5] = cz * k + hz;
+    } else { o[0] *= k; o[2] *= k; o[3] *= k; o[5] *= k; }
+    return o;
+  });
+  const sp = (l) => l.map((p) => [p[0] * k, p[1], p[2] * k, p[3]]);
+  map.spawns = { a: sp(map.spawns.a), b: sp(map.spawns.b), ffa: sp(map.spawns.ffa) };
+  return map;
+}
+
 export const MAPS = [
   {
-    id: 'skatepark', name: 'Skatepark', size: 'petite', theme: 'park', modes: ['duel', 'ffa'],
+    id: 'skatepark', name: 'Skatepark', size: 'petite', theme: 'park', modes: ['duel', 'ffa'], scale: 1.6,
     bounds: [-22, -15, 22, 15],
     boxes: buildSkatepark(),
     spawns: spawnSet([[-20.5, 0, 0], [-20, 0, -9.5], [-20, 0, 9.5]], [[0, 1.6, 0], [-9, 0, -2.5], [0, 2.2, 13.5], [-11, 0, 8.5]]),
   },
   {
-    id: 'medina', name: 'Médina', size: 'moyenne', theme: 'desert', modes: ['equipes', 'ffa'],
+    id: 'medina', name: 'Médina', size: 'moyenne', theme: 'desert', modes: ['equipes', 'ffa'], scale: 1.8,
     bounds: [-32, -22, 32, 22],
     boxes: buildMedina(),
     spawns: spawnSet([[-29, 1.2, -7], [-29, 1.2, -2.5], [-29, 1.2, 2.5], [-29, 1.2, 7]],
       [[0, 3.75, 14.5], [-18, 0, 10], [-12, 0, 20], [-4, 0, -8.5], [-11, 0, -9], [-18, 3.45, 9]]),
   },
   {
-    id: 'lagon', name: 'Lagon', size: 'grande', theme: 'island', modes: ['ffa', 'equipes'],
+    id: 'lagon', name: 'Lagon', size: 'grande', theme: 'island', modes: ['ffa', 'equipes'], scale: 1.9,
     bounds: [-40, -28, 40, 28],
     boxes: buildLagon(),
     spawns: spawnSet([[-36, 0, -18], [-36, 0, -6], [-36, 0, 6], [-36, 0, 18]],
       [[0, 3.3, 0], [-27.5, 2.7, 17], [-25, 3.25, -19], [-10, 0, 24], [-21, 1.4, 0], [-8, -1.2, -2], [-20, 0, -12], [0, 0, 25]]),
   },
   {
-    id: 'sommet', name: 'Sommet', size: 'moyenne', theme: 'snow', modes: ['equipes', 'ffa'],
+    id: 'sommet', name: 'Sommet', size: 'moyenne', theme: 'snow', modes: ['equipes', 'ffa'], scale: 1.8,
     bounds: [-28, -20, 28, 20],
     boxes: buildSommet(),
     spawns: spawnSet([[-25, 0, -5], [-25, 0, -1.7], [-25, 0, 1.7], [-25, 0, 5]],
       [[0, 2, 0], [0, 2.6, 16.5], [-16.5, 0, 10.5], [-16.5, 3.25, 10.5], [-7, 0, 12], [-10, 0, -4], [-16.5, 0, -10.5]]),
   },
   {
-    id: 'temple', name: 'Temple', size: 'grande', theme: 'jungle', modes: ['ffa', 'equipes'],
+    id: 'temple', name: 'Temple', size: 'grande', theme: 'jungle', modes: ['ffa', 'equipes'], scale: 1.8,
     bounds: [-42, -30, 42, 30],
     boxes: buildTemple(),
     spawns: spawnSet([[-38, 0, -20], [-38, 0, -7], [-38, 0, 7], [-38, 0, 20]],
       [[0, 4.5, 0], [-11, 3.3, 17], [-25, 3.75, 15], [-25, 0, 15], [-18, 0, -9], [-6, 0, -26], [-25, 3.75, -15], [-30, 0, 26]]),
   },
-];
+  {
+    id: 'ville', name: 'Ville', size: 'très grande', theme: 'city', modes: ['ffa', 'equipes'],
+    bounds: [-100, -70, 100, 70],
+    boxes: buildVille(),
+    spawns: spawnSet([[-92, 0, -4], [-92, 0, -1.3], [-92, 0, 1.3], [-92, 0, 4]],
+      [[0, 1.8, 0], [-50, 3.5, 22], [0, 6.25, 24], [-40, 0, 42], [-70, 0, 20], [-45, 0.05, -28], [-12, 0, 41], [-70, 0, -55], [-58, 0, -3], [-88, 0, 19], [-93, 3.45, -20], [-55, 5.85, -59]]),
+  },
+].map(grow).map(liftSpawns);
 // Carte proposée par défaut pour chaque mode
 export const defaultMap = (mode) => Math.max(0, MAPS.findIndex((m) => m.modes[0] === mode));
 

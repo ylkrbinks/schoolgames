@@ -584,6 +584,24 @@ ol.results li:first-child::before { background: var(--accent); color: var(--acce
 .t-drift.on { color: #fff1b0; }
 .t-drift.lv1 { color: #47b6ff; }
 .t-drift.lv2 { color: #ff8a1f; }
+.t-keys { position: absolute; left: 14px; bottom: 16px; background: rgba(10, 11, 24, 0.72); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; font-size: 0.82rem; font-weight: 500; transition: transform 0.25s, opacity 0.25s; transform-origin: left bottom; }
+.t-keys .ttl { font: 700 0.8rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #c8ff3d; margin-bottom: 2px; }
+.t-keys .row { display: flex; align-items: center; gap: 8px; }
+.t-keys kbd { min-width: 62px; text-align: center; padding: 2px 6px; border-radius: 5px; background: #f4f4f5; color: #111; font: 700 0.78rem var(--head, sans-serif); box-shadow: 0 2px 0 #9aa0aa; }
+.t-keys.intro { transform: scale(1.35); }
+.t-keys.hidden { opacity: 0; transform: translateX(-20px); }
+.t-item { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); min-width: 170px; display: grid; justify-items: center; gap: 2px; padding: 6px 16px 8px; border-radius: 12px; background: rgba(10, 11, 24, 0.6); border: 2px dashed rgba(255, 255, 255, 0.25); }
+.t-item span { font: 700 0.7rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #cfd3ef; }
+.t-item b { font-size: 1.25rem; font-weight: 700; min-height: 1.4em; }
+.t-item small { display: none; font: 700 0.72rem var(--head, sans-serif); color: #111; background: #f4f4f5; border-radius: 4px; padding: 0 6px; }
+.t-item.has, .t-item.rolling { border: 2px solid var(--c, #fff); background: rgba(10, 11, 24, 0.8); }
+.t-item.has b, .t-item.rolling b { color: var(--c, #fff); }
+.t-item.has small { display: inline-block; }
+.t-item.has small::before { content: 'Touche '; }
+.t-flash { position: absolute; inset: 0; pointer-events: none; transition: box-shadow 0.3s; }
+.t-flash.on { box-shadow: inset 0 0 120px rgba(255, 210, 63, 0.55); }
+.t-flash.shield { box-shadow: inset 0 0 90px rgba(74, 222, 128, 0.45); }
+.t-touch button.item { background: rgba(255, 210, 63, 0.45); border-color: #ffd23f; }
 .t-touch button.boost { background: rgba(111, 212, 255, 0.45); border-color: #6fd4ff; }
 .t-big { position: absolute; left: 0; right: 0; top: 16vh; text-align: center; }
 .t-big b { display: block; font-size: clamp(2.6rem, 8vw, 5.5rem); font-weight: 700; line-height: 1.05; text-shadow: 0 5px 0 rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.3); }
@@ -600,7 +618,7 @@ ol.results li:first-child::before { background: var(--accent); color: var(--acce
 .t-touch button.on { background: rgba(255, 255, 255, 0.85); color: #222; }
 @media (pointer: coarse) {
   .t-touch { display: flex; }
-  .t-help { display: none; }
+  .t-help, .t-keys { display: none; }
   .t-speed { bottom: auto; top: 186px; right: 12px; padding: 4px 12px; }
   .t-speed b { font-size: 1.6rem; }
   .t-rank { display: none; }

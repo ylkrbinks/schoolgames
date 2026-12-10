@@ -10,11 +10,11 @@ import { S, buildCircuit, buildCar, nameTag } from './course/build.js';
 // ---------- circuits (doit correspondre à TRACK_COUNT dans server/games/course.js) ----------
 // Chaque circuit a son ambiance (voir THEMES dans course/build.js).
 const TRACKS = [
-  { name: 'Prairie des Tilleuls', theme: 0, pts: [[0, 0], [700, 0], [1100, 60], [1350, 300], [1300, 600], [1050, 700], [850, 600], [650, 700], [600, 950], [300, 1100], [-100, 1000], [-350, 750], [-400, 400], [-250, 100]] },
-  { name: 'Canyon Cuivré', theme: 1, pts: [[0, 0], [800, -80], [1500, 0], [1900, 250], [2000, 650], [1750, 900], [1350, 800], [1100, 500], [800, 600], [750, 1000], [1000, 1300], [1500, 1350], [1700, 1600], [1400, 1850], [700, 1800], [100, 1600], [-200, 1200], [-300, 600], [-200, 200]] },
-  { name: 'Col du Givre', theme: 2, pts: [[0, 0], [900, 0], [1500, -150], [2000, 100], [2100, 550], [1800, 800], [1300, 700], [1000, 950], [1200, 1300], [1700, 1350], [1900, 1700], [1500, 2000], [800, 1950], [300, 1700], [0, 1300], [-350, 1000], [-400, 500], [-250, 150]] },
+  { name: 'Prairie des Tilleuls', theme: 0, pts: [[0, 0], [600, 0], [900, -120], [1200, 0], [1320, 260], [1120, 380], [1130, 520], [1280, 610], [1500, 650], [1650, 900], [1450, 1100], [1100, 1050], [900, 850], [650, 950], [500, 1200], [200, 1250], [-50, 1050], [100, 800], [-80, 580], [-330, 680], [-480, 450], [-350, 150]] },
+  { name: 'Canyon Cuivré', theme: 1, pts: [[0, 0], [500, -50], [800, -250], [1150, -150], [1250, 150], [1550, 250], [1850, 100], [2100, 300], [2050, 650], [1750, 750], [1550, 1000], [1750, 1250], [1600, 1550], [1250, 1500], [1050, 1250], [750, 1350], [500, 1650], [150, 1550], [100, 1200], [350, 950], [150, 700], [-200, 650], [-350, 350], [-200, 100]] },
+  { name: 'Col du Givre', theme: 2, pts: [[0, 0], [700, 0], [1000, 200], [1300, 50], [1600, 200], [1720, 480], [1470, 680], [1580, 950], [1900, 1000], [2050, 1300], [1800, 1550], [1450, 1450], [1200, 1650], [850, 1600], [700, 1300], [930, 1130], [820, 850], [500, 900], [300, 1150], [0, 1100], [-150, 820], [20, 620], [-50, 420], [-250, 300], [-250, 100]] },
 ];
-const SCALE = 2.6;
+const SCALE = 3.0;
 const STEP = 25; // distance entre deux points du tracé
 const W = 120; // demi-largeur de la route (8 m) : large, pour doubler facilement
 const BAND = 80; // bas-côté entre la route et le mur
@@ -39,6 +39,22 @@ const BOOST_SPEED = 1.32; // vitesse max × 1,32 pendant un boost
 const DRIFT_LEVELS = [0.8, 1.8]; // secondes de dérapage pour le niveau 1 puis 2
 const DRIFT_TURBO = [0, 0.55, 1.05];
 const PAD_TURBO = 0.9; // plaques d'accélération sur la piste
+
+// Cubes surprise : on passe dedans pour tirer un objet au hasard (meilleurs objets pour les derniers).
+const ITEMS = {
+  turbo: { name: 'Turbo', uses: 1, color: '#6fd4ff' },
+  triple: { name: 'Triple turbo', uses: 3, color: '#6fd4ff' },
+  mega: { name: 'Méga turbo', uses: 1, color: '#c8ff3d' },
+  huile: { name: "Flaque d'huile", uses: 1, color: '#9b7bff' },
+  eclair: { name: 'Éclair', uses: 1, color: '#ffd23f' },
+  bouclier: { name: 'Bouclier', uses: 1, color: '#4ade80' },
+};
+const ITEM_ODDS = { // [en tête, au milieu, derniers]
+  turbo: [3, 3, 2], triple: [1, 2, 3], mega: [0, 1, 3], huile: [4, 2, 0], eclair: [0, 1, 2], bouclier: [3, 2, 0],
+};
+const CUBE_R = 30; // rayon de ramassage
+const CUBE_RESPAWN = 3;
+const OIL_R = 26;
 
 function buildTrack(pts) {
   pts = pts.map(([x, y]) => [x * SCALE, y * SCALE]);
@@ -90,7 +106,15 @@ function buildTrack(pts) {
     }
     if (bend < 0.06) pads.push({ i, off: OFFS[pads.length % 3], len: 4, hw: 36 });
   }
-  return { pts: out, tangents, N, pads, box: { minX, minY, maxX, maxY } };
+  // Rangées de cubes surprise en travers de la route.
+  const cubes = [];
+  for (const f of [0.1, 0.36, 0.62, 0.86]) {
+    let i = Math.floor(N * f);
+    while (pads.some((p) => Math.abs(p.i - i) < 8)) i += 6;
+    const [x, y] = out[i], [tx, ty] = tangents[i];
+    for (const o of [-0.6, -0.2, 0.2, 0.6]) cubes.push({ i, x: x - ty * o * W, y: y + tx * o * W });
+  }
+  return { pts: out, tangents, N, pads, cubes, box: { minX, minY, maxX, maxY } };
 }
 
 // Point le plus proche du tracé (recherche autour de l'indice précédent si fourni).
@@ -165,9 +189,19 @@ export default {
     const driftTag = el('div', 't-drift');
     speedo.append(gauge, driftTag);
     const big = el('div', 't-big');
-    const help = el('div', 't-help', 'ZQSD / flèches : conduire · Espace en tournant : dérapage · Maj ou E : boost · C : caméra');
+    // Objet en main (haut, au centre)
+    const itemBox = el('div', 't-item');
+    const itemName = el('b', null, '');
+    itemBox.append(el('span', null, 'Objet'), itemName, el('small', null, 'E'));
+    // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
+    const help = el('div', 't-keys');
+    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner / reculer'], ['Q D ← →', 'Tourner'], ['Espace', 'Déraper (en tournant)'], ['Maj', 'Boost (3 charges)'], ['E', 'Utiliser l\'objet'], ['C', 'Caméra'], ['H', 'Cacher cette aide']];
+    help.append(el('div', 'ttl', 'Commandes'));
+    for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
+    let helpOn = true;
+    const flash = el('div', 't-flash');
     const touch = el('div', 't-touch');
-    hud.append(tl, tr, speedo, big, help, touch);
+    hud.append(tl, tr, speedo, big, help, itemBox, flash, touch);
     root.append(canvas, hud);
 
     // ---------- 3D ----------
@@ -182,11 +216,14 @@ export default {
     const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
     let camMode = 0; // 0 = derrière, 1 = plus loin, 2 = capot
 
-    const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false };
+    const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false, item: false };
     let track = null, laps = 3, grid = [], names = {};
     let startAt = 0;
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
-      gauge: 1, boostT: 0, driftDir: 0, driftT: 0, onPad: false, rankPos: 1, boostWas: false };
+      gauge: 1, boostT: 0, driftDir: 0, driftT: 0, onPad: false, rankPos: 1, boostWas: false,
+      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0 };
+    const cubeT = []; // temps avant le retour de chaque cube
+    const oils = new Map(); // id -> { x, y, mesh, t }
     let myCar = null;
     const others = new Map(); // id -> { x, y, a, tx, ty, ta, p, car, tag, px, py, speed }
     const finishedIds = new Map(); // id -> place
@@ -194,9 +231,10 @@ export default {
     let trackIndex = 0, hudTimer = 0;
 
     // ---------- commandes ----------
-    const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'boost' };
+    const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', Enter: 'item' };
     const onKey = (down) => (e) => {
       if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; return; }
+      if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; return; }
       const k = KEYMAP[e.code];
       if (!k) return;
       keys[k] = down;
@@ -217,7 +255,7 @@ export default {
     }
     const gl = el('div', 'grp'), gr = el('div', 'grp');
     gl.append(touchBtn('◀', 'left'), touchBtn('▶', 'right'));
-    gr.append(touchBtn('Frein', 'down', 'small'), touchBtn('Boost', 'boost', 'small boost'), touchBtn('Drift', 'drift', 'small'), touchBtn('▲', 'up', 'gas'));
+    gr.append(touchBtn('Frein', 'down', 'small'), touchBtn('Objet', 'item', 'small item'), touchBtn('Boost', 'boost', 'small boost'), touchBtn('Drift', 'drift', 'small'), touchBtn('▲', 'up', 'gas'));
     touch.append(gl, gr);
 
     // ---------- taille ----------
@@ -247,6 +285,7 @@ export default {
       me.a = Math.atan2(ty, tx);
       me.vx = me.vy = 0;
       me.gauge = 1; me.boostT = 0; me.driftDir = 0; me.driftT = 0;
+      me.item = null; me.uses = 0; me.rollT = 0; me.spinT = 0; me.slowT = 0; me.shieldT = 0; me.megaT = 0;
       me.idx = i;
       me.lap = -1;
       me.cp1 = me.cp2 = false;
@@ -285,11 +324,15 @@ export default {
         const lat = (me.x - px) * -ty + (me.y - py) * tx;
         if (Math.abs(lat - pad.off) < pad.hw) { me.onPad = true; if (racing) me.boostT = Math.max(me.boostT, PAD_TURBO); }
       }
+      itemStep(dt, racing);
       const boosting = me.boostT > 0;
       me.boostT = Math.max(0, me.boostT - dt);
+      me.megaT = Math.max(0, me.megaT - dt);
+      me.slowT = Math.max(0, me.slowT - dt);
+      me.shieldT = Math.max(0, me.shieldT - dt);
 
       // Petit coup de pouce pour ceux qui sont derrière (+3 % de vitesse max par place, 12 % au plus).
-      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (boosting ? BOOST_SPEED : 1);
+      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (boosting ? (me.megaT > 0 ? 1.45 : BOOST_SPEED) : 1) * (me.slowT > 0 ? 0.65 : 1);
       if (up || boosting) vf += ACCEL * (boosting ? 2.2 : 1) * (1 - Math.max(0, vf) / (top * 1.2)) * dt;
       if (down && !boosting) vf -= (vf > 0 ? BRAKE : ACCEL * 0.6) * dt;
       if (!up && !down && !boosting) vf -= vf * Math.min(1, 0.7 * dt);
@@ -298,7 +341,14 @@ export default {
       if (vf > max) vf -= (vf - max) * Math.min(1, 2.5 * dt);
       if (vf < -REVERSE_SPEED) vf = -REVERSE_SPEED;
 
-      const steer = racing ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
+      // tête-à-queue (flaque d'huile, éclair) : on ne contrôle plus le kart un instant
+      if (me.spinT > 0) {
+        me.spinT = Math.max(0, me.spinT - dt);
+        vf -= vf * Math.min(1, 2.6 * dt);
+        me.spinA += dt * 11 * Math.min(1, me.spinT * 3);
+        me.driftDir = 0; me.boostT = 0;
+      } else me.spinA = 0;
+      const steer = racing && me.spinT <= 0 ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
       me.steer += (steer - me.steer) * Math.min(1, dt * 10); // volant progressif
       const turnFactor = Math.min(1, Math.abs(vf) / 140) * (1 - Math.min(0.3, Math.abs(vf) / MAX_SPEED * 0.3));
 
@@ -390,6 +440,69 @@ export default {
       const [tx, ty] = track.tangents[me.idx];
       const along = me.vx * tx + me.vy * ty;
       me.wrongWay = racing && along < -80 ? me.wrongWay + dt : 0;
+    }
+
+    // ---------- cubes surprise et objets ----------
+    function rollItem() {
+      const n = 1 + others.size;
+      const r = n < 2 ? 1 : (me.rankPos - 1) / (n - 1);
+      const col = r < 0.34 ? 0 : r < 0.67 ? 1 : 2;
+      const pool = Object.entries(ITEM_ODDS).map(([k, w]) => [k, n < 2 && k === 'eclair' ? 0 : w[col]]);
+      let x = Math.random() * pool.reduce((a, [, w]) => a + w, 0);
+      for (const [k, w] of pool) { x -= w; if (x < 0) return k; }
+      return 'turbo';
+    }
+    function spinOut(t = 1.1) {
+      if (me.shieldT > 0) { me.shieldT = 0; showBig('Bouclier !', 900); return false; }
+      me.spinT = t;
+      return true;
+    }
+    function useItem() {
+      const k = me.item;
+      if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
+      else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
+      else if (k === 'bouclier') me.shieldT = 10;
+      else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45 });
+      else if (k === 'eclair') api.send({ a: 'zap' });
+      me.uses -= 1;
+      if (me.uses <= 0) { me.item = null; me.uses = 0; }
+    }
+    function itemStep(dt, racing) {
+      // cubes
+      for (let c = 0; c < track.cubes.length; c++) {
+        if (cubeT[c] > 0) { cubeT[c] -= dt; if (cubeT[c] <= 0) circuit?.showCube(c, true); continue; }
+        const q = track.cubes[c];
+        if (Math.abs(q.x - me.x) > CUBE_R || Math.abs(q.y - me.y) > CUBE_R || Math.hypot(q.x - me.x, q.y - me.y) > CUBE_R) continue;
+        cubeT[c] = CUBE_RESPAWN;
+        circuit?.showCube(c, false);
+        if (racing && !me.item && me.rollT <= 0) me.rollT = 1.1;
+      }
+      if (me.rollT > 0) {
+        me.rollT -= dt;
+        if (me.rollT <= 0) { me.item = rollItem(); me.uses = ITEMS[me.item].uses; }
+      }
+      if (racing && keys.item && !me.itemWas && me.item && me.rollT <= 0 && me.spinT <= 0) useItem();
+      me.itemWas = keys.item;
+      // flaques d'huile
+      for (const [id, o] of oils) {
+        o.t += dt;
+        if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
+        if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R) {
+          spinOut(1.1);
+          api.send({ a: 'oilHit', id });
+          removeOil(id);
+        }
+      }
+    }
+    function removeOil(id) {
+      const o = oils.get(id);
+      if (!o) return;
+      if (o.mesh) circuit.removeOil(o.mesh);
+      oils.delete(id);
+    }
+    function addOil(id, x, y, by) {
+      if (oils.has(id)) return;
+      oils.set(id, { x, y, by, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S) : null });
     }
 
     function driftLevel() {
@@ -508,6 +621,20 @@ export default {
         c.classList.toggle('full', f >= 1);
       });
       gauge.classList.toggle('on', me.boostT > 0);
+      // objet
+      if (me.rollT > 0) {
+        const keysI = Object.keys(ITEMS);
+        const k = keysI[Math.floor(now / 90) % keysI.length];
+        itemName.textContent = ITEMS[k].name;
+        itemBox.className = 't-item rolling';
+        itemBox.style.setProperty('--c', ITEMS[k].color);
+      } else if (me.item) {
+        itemName.textContent = ITEMS[me.item].name + (me.uses > 1 ? ` ×${me.uses}` : '');
+        itemBox.className = 't-item has';
+        itemBox.style.setProperty('--c', ITEMS[me.item].color);
+      } else itemBox.className = 't-item';
+      help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
+      flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
       const lvl = driftLevel();
       driftTag.className = 't-drift' + (me.driftDir ? ' on lv' + lvl : '');
       driftTag.textContent = me.driftDir ? (lvl === 2 ? 'Turbo max' : lvl === 1 ? 'Turbo' : 'Dérapage') : '';
@@ -559,9 +686,9 @@ export default {
 
       // ma voiture
       myCar.root.position.set(me.x * S, 0, me.y * S);
-      myCar.root.rotation.y = yawOf(me.a);
+      myCar.root.rotation.y = yawOf(me.a) + me.spinA;
       const vf = me.vx * Math.cos(me.a) + me.vy * Math.sin(me.a);
-      myCar.animate(vf * S, me.steer, me.slip, me.accel, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0 });
+      myCar.animate(vf * S, me.steer, me.slip, me.accel, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0 });
 
       // les autres (interpolées)
       const k = Math.min(1, dt * 12);
@@ -593,7 +720,7 @@ export default {
       if (track) api.send({ a: 'pos', x: me.x, y: me.y, ang: me.a, p: progress() });
     }, 1000 / 15);
 
-    if (TEST) window.__turbo = { me, keys, others, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    if (TEST) window.__turbo = { me, keys, others, oils, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
 
     return {
       onMessage(d) {
@@ -622,6 +749,7 @@ export default {
           }
           if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); }
           if (first) setupWorld();
+          for (const [id, x, y] of d.oils || []) addOil(id, x, y, null);
         } else if (d.type === 'cars') {
           const seen = new Set();
           for (const [id, x, y, a, p] of d.c) {
@@ -636,6 +764,18 @@ export default {
             if (seen.has(id)) continue;
             if (o.car) { circuit.scene.remove(o.car.root); o.car.dispose(); o.tag.material.map.dispose(); o.tag.material.dispose(); }
             others.delete(id);
+          }
+        } else if (d.type === 'oil') {
+          addOil(d.id, d.x, d.y, d.by);
+        } else if (d.type === 'oilGone') {
+          removeOil(d.id);
+        } else if (d.type === 'zap') {
+          if (d.from === api.me) api.toast('Éclair lancé sur les karts devant toi !');
+          else {
+            const o = others.get(d.from);
+            if (!me.finished && o && progress() > (o.p || 0)) {
+              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200); }
+            }
           }
         } else if (d.type === 'finish') {
           finishedIds.set(d.id, d.place);

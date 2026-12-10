@@ -175,6 +175,11 @@ function makeTextures() {
     }
     for (let i = 0; i < 60; i++) { const x = Math.floor(rnd() * s), y = Math.floor(rnd() * s); rect(g, rnd() < 0.5 ? 0x5f9a3c : 0x76b04a, x, y, 1 + Math.floor(rnd() * 2), 1); }
   });
+  // Asphalte des rues de la Ville
+  T.asphalt = pixTex(32, 4, (g, s) => {
+    grain(g, s, 0x55595f, 0.06);
+    for (let i = 0; i < 18; i++) rect(g, 0x4a4e54, Math.floor(rnd() * s), Math.floor(rnd() * s), 2, 1);
+  });
   // Fenêtres des immeubles du décor
   T.windows = pixTex(16, 3, (g, s) => {
     rect(g, 0xffffff, 0, 0, s, s);
@@ -268,7 +273,7 @@ export function buildWorld(map, quality, renderer) {
     cloud: lam({ color: 0xffffff, emissive: 0x9fb4c8, emissiveIntensity: 0.35 }),
   };
   for (const k of ['park', 'mural', 'paintR', 'paintB', 'paintY', 'paintG', 'deck', 'plank', 'hut', 'ledge', 'crate', 'sand', 'grass', 'tile',
-    'stuccoA', 'stuccoB', 'stuccoC', 'roof', 'fountain', 'stone', 'rock', 'thatch', 'teamA', 'teamB', 'windows', 'snow', 'log', 'roofRed', 'mossy']) M[k] = lam({ map: T[k] });
+    'stuccoA', 'stuccoB', 'stuccoC', 'roof', 'fountain', 'stone', 'rock', 'thatch', 'teamA', 'teamB', 'windows', 'snow', 'log', 'roofRed', 'mossy', 'asphalt']) M[k] = lam({ map: T[k] });
   M.ice = new THREE.MeshStandardMaterial({ map: T.ice, roughness: 0.12, metalness: 0.05 });
   M.column = M.mossy;
   M.pineLeaf = lam({ color: 0x2f7d4f }); M.snowCap = lam({ color: 0xffffff }); M.bushLeaf = lam({ color: 0x3c9a46 }); M.crown = lam({ color: 0x3f9b4a }); M.crown2 = lam({ color: 0x2f8541 });
@@ -388,7 +393,7 @@ export function buildWorld(map, quality, renderer) {
       }
       continue;
     }
-    if (m === 'park' || m === 'sand' || m === 'grass' || m === 'snow') {
+    if (m === 'park' || m === 'sand' || m === 'grass' || m === 'snow' || m === 'asphalt') {
       addMesh(meterUV(new THREE.BoxGeometry(w, h, d), textured(mat), c), mat, c.x, c.y, c.z, false);
       continue;
     }
@@ -594,7 +599,7 @@ export function buildWorld(map, quality, renderer) {
     const a = rnd() * Math.PI * 2, r = rMin + rnd() * (rMax - rMin);
     return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
   };
-  const ground = (mat, y, size = 700) => {
+  const ground = (mat, y, size = Math.max(700, R0 * 2 + 500)) => {
     const g = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
     g.rotation.x = -Math.PI / 2;
     g.position.set(cx, y, cz);
@@ -604,20 +609,21 @@ export function buildWorld(map, quality, renderer) {
   };
   const tiled = (tex, meters, repeat) => { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(repeat / meters, repeat / meters); return t; };
 
-  if (map.theme === 'park') {
-    ground(lam({ map: tiled(T.grass, 2, 700) }), -0.02);
+  if (map.theme === 'park' || map.theme === 'city') {
+    const city = map.theme === 'city';
+    ground(lam({ map: tiled(city ? T.park : T.grass, city ? 4 : 2, 1200) }), -0.02, 1200);
     // Immeubles colorés tout autour
     const pastel = [0xffb4a2, 0xa0c4ff, 0xffe29a, 0xb9fbc0, 0xd0bfff, 0xffc6ff, 0xf1f1f1];
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < (city ? 90 : 46); i++) {
       const [x, z] = ringPoint(R0 + 22, R0 + 85);
-      const w = 8 + rnd() * 10, d = 8 + rnd() * 10, h = 10 + rnd() * 28;
+      const w = 8 + rnd() * 10, d = 8 + rnd() * 10, h = (city ? 22 : 10) + rnd() * (city ? 45 : 28);
       const geo = meterUV(new THREE.BoxGeometry(w, h, d), 3, new THREE.Vector3(x, h / 2, z));
       addMesh(geo, lam({ map: T.windows, color: pastel[i % pastel.length] }), x, h / 2, z, false, deco);
       addMesh(new THREE.BoxGeometry(w + 0.4, 0.5, d + 0.4), lam({ color: tint(pastel[i % pastel.length], -0.2) }), x, h + 0.25, z, false, deco);
     }
     // Palmiers le long des murs, à l'extérieur
-    for (let x = bx0 + 3; x < bx1; x += 7) for (const z of [bz0 - 3.5, bz1 + 3.5]) palmTree(x + rnd(), 0, z, 6 + rnd() * 2, 1, deco);
-    for (let z = bz0 + 3; z < bz1; z += 8) for (const x of [bx0 - 3.5, bx1 + 3.5]) palmTree(x, 0, z + rnd(), 6 + rnd() * 2, 1, deco);
+    if (!city) for (let x = bx0 + 3; x < bx1; x += 7) for (const z of [bz0 - 3.5, bz1 + 3.5]) palmTree(x + rnd(), 0, z, 6 + rnd() * 2, 1, deco);
+    if (!city) for (let z = bz0 + 3; z < bz1; z += 8) for (const x of [bx0 - 3.5, bx1 + 3.5]) palmTree(x, 0, z + rnd(), 6 + rnd() * 2, 1, deco);
   }
   if (map.theme === 'desert') {
     ground(lam({ map: tiled(T.sand, 2, 700) }), -0.02);
@@ -658,13 +664,13 @@ export function buildWorld(map, quality, renderer) {
   if (map.theme === 'island') {
     // Océan, plage autour des falaises, îles au loin ; eau du lagon (on y marche jusqu'à la taille)
     const sea = new THREE.MeshStandardMaterial({ color: 0x1fa3c4, roughness: 0.15, metalness: 0.1 });
-    ground(sea, -0.6, 900);
+    ground(sea, -0.6, Math.max(900, R0 * 2 + 700));
     const beach = new THREE.Mesh(new THREE.BoxGeometry(bx1 - bx0 + 40, 1, bz1 - bz0 + 40), lam({ map: tiled(T.sand, 2, 1) }));
     meterUV(beach.geometry, 2, new THREE.Vector3(cx, -0.5, cz));
     beach.position.set(cx, -0.52, cz);
     beach.receiveShadow = true;
     deco.add(beach);
-    const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(28, 16), new THREE.MeshStandardMaterial({ color: 0x35d0d6, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.72 }));
+    const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(28 * (map.scale || 1), 16 * (map.scale || 1)), new THREE.MeshStandardMaterial({ color: 0x35d0d6, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.72 }));
     lagoon.rotation.x = -Math.PI / 2;
     lagoon.position.set(0, -0.55, 0);
     lagoon.renderOrder = 2;
@@ -714,7 +720,7 @@ export function buildWorld(map, quality, renderer) {
   }
   // Nuages (gros flocons blancs à facettes)
   for (let i = 0; i < 16; i++) {
-    const [x, z] = ringPoint(60, 240);
+    const [x, z] = ringPoint(R0 * 0.4, R0 + 240);
     const g = new THREE.Group();
     const n = 4 + Math.floor(rnd() * 4);
     for (let k = 0; k < n; k++) {
@@ -748,8 +754,9 @@ export function buildWorld(map, quality, renderer) {
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(480, 32, 16), skyMat));
-  scene.fog = new THREE.Fog(0xc7e6ff, 90, 330);
+  const skyR = Math.max(480, R0 * 2 + 420);
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(skyR, 32, 16), skyMat));
+  scene.fog = new THREE.Fog(0xc7e6ff, Math.max(90, R0 * 1.1), Math.max(330, R0 * 3.2));
   if (renderer) {
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat));

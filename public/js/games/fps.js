@@ -215,7 +215,7 @@ export default {
     renderer.shadowMap.enabled = settings.quality === 'haute';
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.autoClear = false;
-    const camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 500);
+    const camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 1200);
     camera.rotation.order = 'YXZ';
 
     // Arme en main : scène séparée dessinée par-dessus (ne rentre jamais dans les murs).

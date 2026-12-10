@@ -20,6 +20,8 @@ export class CourseGame {
     this.finished = []; // { id, time }
     this.startAt = 0;
     this.over = false;
+    this.oils = new Map(); // flaques d'huile posées : id -> [x, y]
+    this.oilSeq = 0;
   }
 
   start() {
@@ -39,6 +41,7 @@ export class CourseGame {
       startIn: this.startAt - Date.now(),
       me: this.cars.get(id) || null,
       finished: this.finished.map((f) => ({ id: f.id, time: f.time })),
+      oils: [...this.oils].map(([oid, [x, y]]) => [oid, x, y]),
     });
   }
 
@@ -55,6 +58,27 @@ export class CourseGame {
       const x = num(d.x, -1e5, 1e5), y = num(d.y, -1e5, 1e5), a = num(d.ang, -1e3, 1e3), p = num(d.p, 0, LAPS + 1);
       if (x === null || y === null || a === null || p === null) return;
       this.cars.set(id, [Math.round(x), Math.round(y), Math.round(a * 100) / 100, Math.round(p * 1000) / 1000]);
+      return;
+    }
+    // Objets des cubes surprise : le serveur ne fait que relayer.
+    if (d.a === 'oil') {
+      const x = num(d.x, -1e5, 1e5), y = num(d.y, -1e5, 1e5);
+      if (x === null || y === null) return;
+      const oid = ++this.oilSeq;
+      this.oils.set(oid, [Math.round(x), Math.round(y)]);
+      if (this.oils.size > 24) this.oils.delete(this.oils.keys().next().value);
+      this.room.gbroadcast({ type: 'oil', id: oid, x: Math.round(x), y: Math.round(y), by: id });
+      return;
+    }
+    if (d.a === 'oilHit') {
+      if (this.oils.delete(d.id)) this.room.gbroadcast({ type: 'oilGone', id: d.id });
+      return;
+    }
+    if (d.a === 'zap') {
+      const now = Date.now();
+      if (now - (this.lastZap?.get(id) || 0) < 3000) return;
+      (this.lastZap ||= new Map()).set(id, now);
+      this.room.gbroadcast({ type: 'zap', from: id, name: this.room.nameOf(id) });
       return;
     }
     if (d.a === 'finish') {
