@@ -450,3 +450,4 @@
   .game-fps .f-set-ft { grid-column: 1; }
   .game-fps .f-keys, .game-fps .f-cross-ed { grid-template-columns: 1fr; }
 }
+.game-fps .f-cross.drawing { opacity: 0.3; transition: opacity 0.08s; }

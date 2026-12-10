@@ -18,28 +18,29 @@ import { DEMO } from '../../ui/demo-data.js';
 // Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
 const MOVE = {
   speed: 7.5, // vitesse de course (multipliée par l'arme en main)
-  accel: 85, // accélération au sol (m/s²) : pleine vitesse en ~90 ms
-  friction: 14, // freinage au sol quand on lâche ZQSD : arrêt en ~120 ms
+  accel: 110, // accélération au sol (m/s²) : pleine vitesse en ~70 ms, très nerveux
+  friction: 16, // freinage au sol quand on lâche ZQSD : arrêt en ~100 ms
   stopSpeed: 4,
   crouchSpeed: 3.4,
   adsMul: 0.65, // en visant
   gravity: 32, // gravité lourde : saut court et sec
   jump: 10.7, // ~1,8 m : on monte sur les caisses de 1,5 m
-  jumpBuffer: 0.1, // appuyer sur Espace 100 ms avant de toucher le sol suffit
-  fastFall: 16, // accroupi en l'air : on retombe plus vite
-  slideMin: 5, // vitesse mini pour glisser
-  slideTime: 0.55,
-  slideFriction: 0.9,
-  slideBoost: 0.18, // +18 % à chaque glissade…
-  softCap: 30, // …de moins en moins près de 30 m/s
+  jumpBuffer: 0.12, // appuyer sur Espace 120 ms avant de toucher le sol suffit
+  hopWindow: 0.06, // sauter dans les 60 ms après l'atterrissage : aucun élan perdu
+  fastFall: 46, // accroupi en l'air : gravité ×2,4, on retombe très vite
+  slideMin: 4, // vitesse mini pour glisser
+  slideTime: 0.6,
+  slideFriction: 0.8,
+  slideBoost: 0.16, // +16 % à chaque glissade…
+  slideFloor: 1.45, // …et au moins 1,45 × la vitesse de course
+  softCap: 24, // le gain fond en approchant 24 m/s
   moonJump: 1.15, // lâcher l'accroupi juste avant de sauter en glissade : saut plus haut
-  airGain: 2.5, // virage aérien bien fait (Q/D + souris) : on gagne un peu de vitesse (m/s par seconde)
-  airAccel: 2, // en l'air, avancer / reculer ne fait presque rien
-  airControl: 22, // Q ou D + tourner la souris : la trajectoire suit le regard
+  airAccel: 3, // en l'air : on corrige un peu sa trajectoire, sans jamais gagner de vitesse (pas d'air-strafe)
   step: 0.55, // hauteur de marche franchie automatiquement
-  maxHoriz: 30,
+  maxHoriz: 26,
 };
 const FIXED_DT = 1 / 60;
+const HIP_SPREAD = [1.55, 1.4];
 const SEND_MS = 33;
 const INTERP_MS = 100;
 const BASE_SENS = 0.0022;
@@ -308,7 +309,9 @@ export default {
 
     // Arme en main : scène séparée dessinée par-dessus (ne rentre jamais dans les murs).
     const gunScene = new THREE.Scene();
-    const gunCam = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
+    // Caméra des armes : champ plus large que l'ancien (58°) = arme ~30 % plus petite à l’écran.
+    // La position à la hanche est écartée vers le coin d'autant (HIP_SPREAD) pour qu'elle reste ancrée en bas à droite.
+    const gunCam = new THREE.PerspectiveCamera(76, 1, 0.01, 10);
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     gunScene.environment = roomEnv;
@@ -396,7 +399,7 @@ export default {
       const s = cfg.scale;
       const v = {
         ...model, holder, arms, flash, cfg, w,
-        hip: new THREE.Vector3(...cfg.hip),
+        hip: new THREE.Vector3(cfg.hip[0] * HIP_SPREAD[0], cfg.hip[1] * HIP_SPREAD[1], cfg.hip[2]),
         ads: new THREE.Vector3(-model.sight.x * s, -model.sight.y * s, -model.sight.z * s - cfg.adsDist),
         kick: 0, bob: 0, flashT: 0,
         sp: [0, 0, 0], spv: [0, 0, 0], sr: [0, 0, 0], srv: [0, 0, 0], // ressorts position / rotation
@@ -448,12 +451,19 @@ export default {
       me.pumpUntil = 0;
       me.reloadNext = 0;
       me.pendingMelee = null;
-      // 90 ms pour baisser l'arme en main, puis 110 ms pour lever la nouvelle (on ne tire pas entre les deux).
+      // On range l'arme en main (120 ms), puis on sort la nouvelle : chaque arme a son temps (draw, de 0,3 s
+      // pour le couteau à 0,65 s pour le sniper). Pas de tir, de visée ni de rechargement avant la fin.
+      const draw = WEAPONS[wi].drawMs;
       me.switchAt = instant || !view ? 0 : now;
-      me.switchEnd = now + (instant ? 0 : SWITCH_MS);
+      me.switchDraw = draw;
+      me.switchEnd = now + (instant ? 0 : (view ? SWITCH_DOWN : 0) + draw);
       me.nextShot = Math.max(me.nextShot, me.switchEnd);
-      if (!me.switchAt) showView(wi);
-      if (!instant) playKit('swap');
+      if (!me.switchAt) { showView(wi); if (!instant) me.switchAt = now - SWITCH_DOWN; }
+      if (!instant) {
+        playKit('swap');
+        const token = me.switchEnd;
+        later(() => { if (me.switchEnd === token && me.alive) playKit(WEAPONS[wi].melee ? 'swap' : 'in'); }, me.switchEnd - now - 40);
+      }
       renderSlots(); // la case surlignée suit toujours l'arme en main, quel que soit le chemin (touche, molette, réapparition)
     }
 
@@ -541,7 +551,7 @@ export default {
     function scaleH(k) { me.vel[0] *= k; me.vel[2] *= k; }
 
     // Glissade : +12 % de vitesse (de moins en moins près de 28 m/s), dirigée en partie vers le regard.
-    function startSlide() {
+    function startSlide(fromAir = false) {
       const sp = hspeed();
       me.slideReady = false;
       me.slideT = MOVE.slideTime;
@@ -550,7 +560,12 @@ export default {
       let dx = me.vel[0] / sp, dz = me.vel[2] / sp;
       const dot = dx * fx + dz * fz;
       if (dot > 0) { dx += fx * dot; dz += fz * dot; const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
-      const ns = sp * (1 + MOVE.slideBoost * Math.max(0, 1 - sp / MOVE.softCap));
+      const run = MOVE.speed * W().speed;
+      // En retombant d'un saut : toujours le boost (c'est le slide-hop). Depuis le sol, il ne revient
+      // qu'au bout de 0,8 s : spammer l'accroupi sur place ne fait pas gagner de vitesse.
+      const boost = fromAir || (me.slideCd || 0) <= 0;
+      me.slideCd = 0.8;
+      const ns = boost ? Math.max(sp * (1 + MOVE.slideBoost * Math.max(0, 1 - sp / MOVE.softCap)), Math.min(run * MOVE.slideFloor, MOVE.softCap)) : sp;
       me.vel[0] = dx * ns; me.vel[2] = dz * ns;
     }
     function doJump(run) {
@@ -563,8 +578,10 @@ export default {
       const moon = me.moonT > 0;
       if (moon) me.vel[1] = MOVE.jump * MOVE.moonJump;
       me.moonT = 0;
-      // Saut pendant une glissade : on garde tout l'élan. Sinon on repart à la vitesse de course.
-      if (me.slideT <= 0 && !moon) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
+      // Saut pendant une glissade, ou juste en touchant le sol (bon timing) : on garde tout l'élan.
+      // Sinon on repart à la vitesse de course.
+      const perfect = (me.groundT || 0) <= MOVE.hopWindow;
+      if (me.slideT <= 0 && !moon && !perfect) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
       me.slideT = 0;
     }
 
@@ -600,6 +617,8 @@ export default {
           // Glissade : presque pas de frottement, on peut juste infléchir un peu.
           if (sp > 0) scaleH(Math.max(0, sp - sp * MOVE.slideFriction * dt) / sp);
           if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel * 3, dt);
+        } else if ((me.groundT || 0) < MOVE.hopWindow && sp > run) {
+          // Juste après l'atterrissage avec de l'élan : on laisse le temps de ressauter sans freiner.
         } else if (wl > 0) {
           const max = (me.crouch ? MOVE.crouchSpeed : run) * (me.ads ? MOVE.adsMul : 1);
           if (sp > max) scaleH(Math.max(max, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
@@ -611,23 +630,14 @@ export default {
         } else if (sp > 0) {
           scaleH(Math.max(0, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
         }
-      } else {
-        // En l'air : avancer/reculer ne fait presque rien…
-        if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel, dt);
-        // …mais Q ou D en tournant la souris du même côté courbe la trajectoire vers le regard (sans perdre de vitesse).
-        const sp = hspeed();
-        if (s !== 0 && sp > 1) {
-          const fx = -sy, fz = -cy;
-          const vr = (me.vel[0] * cy - me.vel[2] * sy) / sp; // part de la vitesse vers la droite du regard
-          if (s * vr < 0.02 && me.vel[0] * fx + me.vel[2] * fz > -0.2 * sp) {
-            const k = MOVE.airControl * dt * 0.12;
-            const dx = me.vel[0] / sp + fx * k, dz = me.vel[2] / sp + fz * k;
-            const l = Math.hypot(dx, dz);
-            const ns = sp < MOVE.softCap ? sp + MOVE.airGain * dt : sp;
-            me.vel[0] = (dx / l) * ns; me.vel[2] = (dz / l) * ns;
-          }
-          me.strafeT = 0.15;
-        }
+      } else if (wl > 0) {
+        // En l'air : trajectoire directe. On peut corriger un peu (ou prendre de la vitesse après un saut
+        // sur place, jusqu'à la vitesse de course), mais jamais accélérer ni virer en tournant la caméra.
+        const before = hspeed();
+        accelerate(wx, wz, run, MOVE.airAccel, dt);
+        const after = hspeed();
+        const cap = Math.max(before, Math.min(run, after));
+        if (after > cap) scaleH(cap / after);
       }
       // Pentes : en glissade, on accélère en descendant (g·sin θ) et on ralentit en montant ;
       // accroupi dans une descente, on part en glissade. En haut d'une pente qui finit dans le vide, on décolle.
@@ -642,7 +652,7 @@ export default {
         rampVy = Math.max(0, up) * k;
       }
       me.slideT = Math.max(0, me.slideT - dt);
-      me.strafeT = Math.max(0, (me.strafeT || 0) - dt);
+      me.slideCd = Math.max(0, (me.slideCd || 0) - dt);
       const hs = hspeed();
       if (hs > MOVE.maxHoriz) scaleH(MOVE.maxHoriz / hs);
       const gy = MOVE.gravity + (!me.grounded && me.crouch ? MOVE.fastFall : 0);
@@ -671,9 +681,10 @@ export default {
         const fall = Math.max(0, -vyBefore);
         if (fall > 2) { me.eyeOffset -= Math.min(0.06, fall * 0.004); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 14)); }
         // Accroupi en touchant le sol assez vite : glissade. Saut prévu : il part à cette image même.
-        if (me.crouch && hspeed() > MOVE.slideMin) startSlide();
+        if (me.crouch && hspeed() > MOVE.slideMin) startSlide(true);
         if (canMove && (keys.jump || me.jumpBuf > 0)) doJump(run);
       }
+      me.groundT = me.grounded ? (wasGrounded ? (me.groundT || 0) + dt : 0) : 0;
       if (me.pos[1] < -20) { me.pos = [0, 3, 0]; me.vel = [0, 0, 0]; me.prev = null; } // sécurité
     }
 
@@ -819,6 +830,7 @@ export default {
     function startReload(now) {
       const w = W();
       if (w.melee || !w.reload || me.reloadEnd || me.ammo[me.weapon] >= w.mag || !me.alive) return;
+      if (now < me.switchEnd) { if (me.ammo[me.weapon] === 0) later(() => startReload(performance.now()), me.switchEnd - now + 10); return; } // pas pendant qu'on sort l'arme
       stopInspect();
       const r = w.reload;
       const at = Math.max(now, performance.now());
@@ -2194,10 +2206,13 @@ export default {
       }
 
       // --- Changement d'arme : 90 ms vers le bas, 110 ms pour remonter (petit rebond à l'arrivée).
-      let dk = 0;
+      let dk = 0, cock = 0;
       if (me.switchAt && now < me.switchEnd) {
         const t = now - me.switchAt;
-        dk = t < SWITCH_DOWN ? ease(t / SWITCH_DOWN) : 1 - easeOutBack((t - SWITCH_DOWN) / (SWITCH_MS - SWITCH_DOWN));
+        const up = (t - SWITCH_DOWN) / (me.switchDraw || SWITCH_MS);
+        dk = t < SWITCH_DOWN ? ease(t / SWITCH_DOWN) : 1 - easeOutBack(up);
+        // petit coup sec en fin de sortie : on arme
+        if (t >= SWITCH_DOWN && up > 0.78) cock = Math.sin(((up - 0.78) / 0.22) * Math.PI);
       } else me.switchAt = 0;
       // --- Rechargement : l'arme plonge hors de l'écran en pivotant, puis remonte.
       let rk = 0;
@@ -2239,7 +2254,7 @@ export default {
       const insZ = w.melee ? (0.25 + 0.6 * side) * ins : 0.5 * side * ins;
       const bobRoll = Math.sin(v.bob) * 0.01 * moving * free;
       v.holder.rotation.set(
-        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 + S[3] + insX,
+        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 + cock * 0.12 + S[3] + insX,
         (v.cfg.rotY || 0) * (1 - a) + v.sr[1] + rk * 0.3 + dk * 0.25 + S[4] + insY,
         (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + me.roll * 1.5 * free + S[5] + insZ,
       );
@@ -2276,6 +2291,7 @@ export default {
       const reload = me.reloadEnd && !w.melee && me.reloadDur ? clamp01(1 - (me.reloadEnd - now) / me.reloadDur) : -1;
       const key = reload >= 0 ? `r${Math.round(reload * 80)}` : `${Math.round(gap * 2)}`;
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
+      cross.classList.toggle('drawing', now < me.switchEnd); // arme pas encore sortie : viseur pâle
       cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped || (!w.melee && me.adsK > 0.35)); // en visée, c'est l'organe de visée de l'arme qui sert
       hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
       armorTag.classList.toggle('hidden', !(me.alive && me.armor > 0));
@@ -2572,6 +2588,7 @@ export default {
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
+        step: (n = 1) => { for (let i = 0; i < n; i++) physics(FIXED_DT); },
         get phase() { return phase; }, get round() { return round; }, info, renderer, get world() { return world; }, get pickups() { return pickups; },
         hud: { showPoints, addFeed, showHit, showHurt, applySettings, showDeath, showEnd, stats }, onMsg,
       };

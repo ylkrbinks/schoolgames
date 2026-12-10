@@ -8,8 +8,8 @@
 
 // ---------- réglages communs ----------
 export const COMMON = {
-  swapTime: 0.2, // changement d'arme (s) : 0,09 s pour baisser, 0,11 s pour lever
-  swapDown: 0.09,
+  swapTime: 0.5, // changement d'arme par défaut (s) ; chaque arme a son propre temps (draw)
+  swapDown: 0.12, // on range l'arme en main avant de sortir la suivante
   adsTime: 0.15, // transition de visée (FOV + position du viewmodel)
   legMul: 0.8, // multiplicateur jambes (armes à balles)
   autoReload: true, // rechargement automatique quand le chargeur est vide
@@ -49,6 +49,7 @@ export const WEAPON_DEFS = {
     },
     ads: { zoom: 1.3, move: 0.6, scope: false, sway: 0 },
     move: 1.0,
+    draw: 0.5, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xffd08a, flash: 1.0, shell: 'rifle' },
     sound: {
       shot: { osc: 'square', f0: 190, f1: 60, dur: 0.11, noise: { filter: 'bandpass', freq: 1800, q: 0.8, dur: 0.09 }, gain: 0.55 },
@@ -72,6 +73,7 @@ export const WEAPON_DEFS = {
     },
     ads: { zoom: 1.1, move: 0.75, scope: false, sway: 0 },
     move: 1.08,
+    draw: 0.4, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0x9fe9ff, flash: 0.75, shell: 'pistol' },
     sound: {
       shot: { osc: 'square', f0: 270, f1: 110, dur: 0.07, noise: { filter: 'bandpass', freq: 2600, q: 1.2, dur: 0.06 }, gain: 0.45 },
@@ -91,6 +93,7 @@ export const WEAPON_DEFS = {
     recoil: { pattern: [[1, 4.0, 0.3]], recover: 8, kick: 0.07, shake: 0.35 },
     ads: { zoom: 3.5, move: 0.45, scope: true, sway: { amp: 0.22, freq: 0.32 } }, // balancement léger (respiration)
     move: 0.92,
+    draw: 0.65, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xd4ffc4, flash: 1.3, shell: 'rifle' },
     sound: {
       shot: { osc: 'sawtooth', f0: 140, f1: 38, dur: 0.38, noise: { filter: 'lowpass', freq: 900, q: 0.7, dur: 0.32 }, crack: 4200, gain: 0.8 },
@@ -111,6 +114,7 @@ export const WEAPON_DEFS = {
     recoil: { pattern: [[1, 3.2, 0]], recover: 10, kick: 0.08, shake: 0.4 },
     ads: { zoom: 1.1, move: 0.7, scope: false, sway: 0 },
     move: 1.0,
+    draw: 0.55, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xffb59f, flash: 1.5, shell: 'shell' },
     sound: {
       shot: { osc: 'sawtooth', f0: 110, f1: 32, dur: 0.26, noise: { filter: 'lowpass', freq: 1300, q: 0.6, dur: 0.24 }, gain: 0.9 },
@@ -130,6 +134,7 @@ export const WEAPON_DEFS = {
     recoil: { pattern: [[1, 1.4, 0.1], [15, 1.4, -0.1]], recover: 10, kick: 0.04, shake: 0.12 },
     ads: { zoom: 1.2, move: 0.7, scope: false, sway: 0 },
     move: 1.05,
+    draw: 0.35, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xfff0b8, flash: 0.9, shell: 'pistol' },
     sound: {
       shot: { osc: 'triangle', f0: 240, f1: 85, dur: 0.12, noise: { filter: 'bandpass', freq: 2100, q: 1.0, dur: 0.09 }, gain: 0.5 },
@@ -157,6 +162,7 @@ export const WEAPON_DEFS = {
     recoil: { pattern: [[1, 0, 0]], recover: 10, kick: 0, shake: 0.05 },
     ads: null,
     move: 1.15,
+    draw: 0.3, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0, flash: 0, shell: 'none' },
     sound: {
       shot: { osc: null, dur: 0.14, noise: { filter: 'bandpass', freq: 2500, freqEnd: 800, q: 1.2, dur: 0.14 }, gain: 0.35 },
@@ -196,6 +202,7 @@ export function compileWeapon(id) {
     index: WEAPON_ORDER.indexOf(id),
     fireDelay: 1000 / d.fire.rate,
     reloadMs: d.reload ? d.reload.time * 1000 : 0,
+    drawMs: (d.draw ?? COMMON.swapTime) * 1000,
     spreadRad: {
       hip: sp.hip * DEG, ads: sp.ads * DEG, move: sp.move * DEG, air: sp.air * DEG, slide: sp.slide * DEG,
       bloom: sp.bloom * DEG, bloomMax: sp.bloomMax * DEG, bloomRecover: sp.bloomRecover * DEG,

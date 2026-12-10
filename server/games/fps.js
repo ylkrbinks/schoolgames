@@ -381,7 +381,7 @@ export class FpsGame {
       p.pitch = Math.max(-1.6, Math.min(1.6, d.pi));
       p.lastMove = now;
       p.crouch = d.c === 1;
-      if (this.lo(p).includes(d.w)) p.weapon = d.w;
+      if (this.lo(p).includes(d.w) && d.w !== p.weapon) { p.weapon = d.w; p.weaponAt = now; }
       p.history.push({ t: now, pos: [...np], crouch: p.crouch, yaw: p.yaw });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
       if (this.pk.length) this.touchPickups(p, now);
@@ -392,6 +392,8 @@ export class FpsGame {
       if (!p.alive || (this.phase !== 'play' && this.phase !== 'warmup')) return;
       if (!this.lo(p).includes(d.w)) return;
       const w = WEAPONS[d.w];
+      // L'arme doit être sortie (marge de moitié pour le réseau).
+      if (d.w === p.weapon && now - (p.weaponAt ?? 0) < w.drawMs * 0.5) return;
       const heavy = !!(d.h && w.melee); // couteau : estoc (clic droit), sinon taille
       if (now - (p.lastShotBy[d.w] ?? 0) < (heavy ? w.heavyDelay : w.fireDelay) * 0.8 || now - p.lastShot < 50) return;
       if (!Array.isArray(d.o) || !Array.isArray(d.d) || !d.o.every(finite) || !d.d.every(finite)) return;

@@ -409,12 +409,12 @@ export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKn
 // Position de chaque arme dans la vue (repère de la caméra) : hanche, distance de visée, échelle, orientation.
 export const VIEWMODEL = {
   // hip : position de l'arme à la hanche (repère caméra) ; les mains doivent rester visibles en bas à droite
-  ar: { hip: [0.1, -0.105, -0.2], adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
-  sniper: { hip: [0.1, -0.11, -0.17], adsDist: 0.12, scale: 0.95, rotY: 0.05, rotZ: 0.03 },
-  smg: { hip: [0.1, -0.1, -0.24], adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
-  pistol: { hip: [0.1, -0.075, -0.3], adsDist: 0.3, scale: 1, rotY: 0.3, rotZ: 0.05 },
+  ar: { hip: [0.1, -0.105, -0.25], adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
+  sniper: { hip: [0.1, -0.11, -0.27], adsDist: 0.12, scale: 0.85, rotY: 0.05, rotZ: 0.03 },
+  smg: { hip: [0.1, -0.1, -0.29], adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
+  pistol: { hip: [0.1, -0.08, -0.42], adsDist: 0.3, scale: 0.92, rotY: 0.3, rotZ: 0.05 },
   knife: { hip: [0.15, -0.075, -0.42], adsDist: 0.3, scale: 1, rotY: 1.35, rotX: 0, rotZ: -0.06 }, // couteau classique : lame vers la gauche, poing fermé, avant-bras vers le bas
-  shotgun: { hip: [0.1, -0.105, -0.2], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
+  shotgun: { hip: [0.1, -0.105, -0.25], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
 };
 
 // ---------- bras (vue à la première personne) ----------
