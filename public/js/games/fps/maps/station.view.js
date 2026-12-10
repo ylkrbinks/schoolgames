@@ -4,7 +4,7 @@
 // Lumières : 1 directionnelle (seule à projeter des ombres) + 3 ponctuelles (néon du quai, salle technique,
 // train / gyrophare). La 4e lumière ponctuelle est la lueur des tirs, gérée par le jeu.
 import * as THREE from '../../../../vendor/three.min.js';
-import { mergeGeometries } from '../../../../vendor/three-addons.js';
+import { mergeGeometries, RoomEnvironment } from '../../../../vendor/three-addons.js';
 
 let seed = 777;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -55,162 +55,147 @@ function speckle(g, w, h, n, cols) {
 function makeTextures() {
   seed = 777;
   const T = {};
-  // Carrelage blanc biseauté du métro (carreaux de 15 x 7,5 cm), sale, quelques carreaux tombés.
-  const tiles = (base, joint, meters, missing = 0.02) => {
+  // Style « métro moderne » : surfaces propres, couleurs franches, très peu de salissures.
+  // Carreaux rectangulaires brillants (30 x 15 cm), joints clairs.
+  const tiles = (cols, joint, meters, tileW = 0.3, dirt = 4) => {
     const [c, g] = canvas(256);
     g.fillStyle = joint; g.fillRect(0, 0, 256, 256);
-    const tw = 256 / (meters / 0.15), th = tw / 2;
+    const tw = 256 / (meters / tileW), th = tw / 2;
     for (let row = 0; row * th < 256; row++) {
       const off = row % 2 ? tw / 2 : 0;
       for (let x = -tw; x < 256; x += tw) {
-        const v = 0.9 + rnd() * 0.12;
-        const [r, gg, b] = base;
-        if (rnd() < missing) { g.fillStyle = rgba(40, 44, 40); g.fillRect(x + off + 1, row * th + 1, tw - 2, th - 2); continue; }
-        g.fillStyle = rgba(Math.round(r * v), Math.round(gg * v), Math.round(b * v));
+        const [r, gg, b] = pick(cols), v = 0.96 + rnd() * 0.06;
+        g.fillStyle = rgba(Math.min(255, Math.round(r * v)), Math.min(255, Math.round(gg * v)), Math.min(255, Math.round(b * v)));
         g.fillRect(x + off + 1, row * th + 1, tw - 2, th - 2);
-        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + off + 1, row * th + 1, tw - 2, 1); // biseau éclairé
-        g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(x + off + 1, row * th + th - 2, tw - 2, 1);
+        g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + off + 1, row * th + 1, tw - 2, 1.5); // reflet du biseau
       }
     }
-    grime(g, 256, 256, 26, 'rgba(70,60,30,A)', 40, 0.25);
-    drips(g, 256, 256, 22, 'rgba(60,50,25,A)');
+    grime(g, 256, 256, dirt, 'rgba(60,60,70,A)', 30, 0.06);
     return tex(c, meters);
   };
-  T.tileW = tiles([226, 222, 204], '#b3ae9a', 2);
-  T.pillar = tiles([46, 110, 86], '#2c4a3d', 1.5, 0.04);
-  // Béton du tunnel : coffrage, taches d'humidité verdâtres
+  T.tileW = tiles([[246, 247, 250], [240, 242, 246], [250, 250, 252]], '#cfd5dd', 2);
+  T.pillar = tiles([[18, 190, 196], [14, 176, 184], [26, 204, 210]], '#0b8f98', 1.5);
+  // Panneaux du tunnel : béton clair lisse, joints réguliers
   {
     const [c, g] = canvas(256);
-    g.fillStyle = '#4c524d'; g.fillRect(0, 0, 256, 256);
-    speckle(g, 256, 256, 1400, ['#565d57', '#434843', '#5d625b', '#3d423e']);
-    for (let y = 0; y < 256; y += 64) { g.fillStyle = 'rgba(20,24,20,0.5)'; g.fillRect(0, y, 256, 2); }
-    for (let x = 0; x < 256; x += 128) { g.fillStyle = 'rgba(20,24,20,0.35)'; g.fillRect(x, 0, 2, 256); }
-    grime(g, 256, 256, 30, 'rgba(40,80,50,A)', 50, 0.3);
-    drips(g, 256, 256, 30, 'rgba(20,30,20,A)');
+    g.fillStyle = '#a9b2b9'; g.fillRect(0, 0, 256, 256);
+    speckle(g, 256, 256, 900, ['#b2bbc2', '#a1aab1', '#b8c0c6']);
+    for (let y = 0; y < 256; y += 64) { g.fillStyle = 'rgba(60,70,80,0.35)'; g.fillRect(0, y, 256, 2); }
+    for (let x = 0; x < 256; x += 128) { g.fillStyle = 'rgba(60,70,80,0.3)'; g.fillRect(x, 0, 2, 256); }
+    grime(g, 256, 256, 6, 'rgba(70,80,90,A)', 40, 0.08);
     T.tunnelW = tex(c, 4);
   }
-  // Sol du quai : dalles de granito 60 cm, éclats, crasse
+  // Sol du quai : granito clair poli avec éclats colorés
   {
     const [c, g] = canvas(256);
-    g.fillStyle = '#77766f'; g.fillRect(0, 0, 256, 256);
-    speckle(g, 256, 256, 3000, ['#8b8a82', '#64635d', '#9a988e', '#55544f', '#6f7a72']);
-    for (let i = 0; i <= 4; i++) { g.fillStyle = '#3e3d39'; g.fillRect(i * 64, 0, 2, 256); g.fillRect(0, i * 64, 256, 2); }
-    grime(g, 256, 256, 30, 'rgba(30,28,20,A)', 46, 0.35);
+    g.fillStyle = '#9ea7b1'; g.fillRect(0, 0, 256, 256);
+    speckle(g, 256, 256, 2400, ['#a8b0b9', '#939ca6', '#b3bac2', '#8a939d']);
+    speckle(g, 256, 256, 90, ['#18bec4', '#ff7a2f', '#e6337a']);
+    for (let i = 0; i <= 4; i++) { g.fillStyle = '#6e7883'; g.fillRect(i * 64, 0, 1.5, 256); g.fillRect(0, i * 64, 256, 1.5); }
     T.quai = tex(c, 2.4);
   }
-  // Sol de la moitié nord : béton brut, plus foncé
+  // Sol de la moitié nord : résine grise lisse avec marquage
   {
     const [c, g] = canvas(256);
-    g.fillStyle = '#5b5d57'; g.fillRect(0, 0, 256, 256);
-    speckle(g, 256, 256, 2200, ['#666962', '#4f514c', '#70726a']);
-    for (let i = 0; i < 6; i++) { g.strokeStyle = 'rgba(20,20,18,0.5)'; g.lineWidth = 1; g.beginPath(); let x = rnd() * 256, y = rnd() * 256; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (rnd() - 0.5) * 50; y += (rnd() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); }
-    grime(g, 256, 256, 26, 'rgba(25,30,22,A)', 50, 0.35);
+    g.fillStyle = '#8a939c'; g.fillRect(0, 0, 256, 256);
+    speckle(g, 256, 256, 1200, ['#929ba4', '#818a93', '#99a1a9']);
+    g.fillStyle = 'rgba(70,80,90,0.3)'; for (let i = 0; i <= 2; i++) { g.fillRect(i * 128, 0, 2, 256); g.fillRect(0, i * 128, 256, 2); }
     T.ledge = tex(c, 3);
   }
-  // Ballast (cailloux) de la fosse
+  // Ballast : cailloux gris clair
   {
     const [c, g] = canvas(256);
-    g.fillStyle = '#3a3631'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#5e6266'; g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 2200; i++) {
-      const v = 50 + rnd() * 60, r = 1.5 + rnd() * 3;
-      g.fillStyle = rgba(v + 8, v, v - 8);
+      const v = 95 + rnd() * 70, r = 1.5 + rnd() * 3;
+      g.fillStyle = rgba(v, v + 2, v + 6);
       g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, r, r * (0.6 + rnd() * 0.4), rnd() * 3, 0, 7); g.fill();
     }
-    grime(g, 256, 256, 18, 'rgba(60,40,20,A)', 40, 0.4);
     T.ballast = tex(c, 2);
   }
-  // Plafond : béton sombre en caissons
+  // Plafond : grandes dalles claires
   {
     const [c, g] = canvas(128);
-    g.fillStyle = '#2a2d2a'; g.fillRect(0, 0, 128, 128);
-    speckle(g, 128, 128, 600, ['#323532', '#242624']);
-    g.fillStyle = '#1a1c1a'; g.fillRect(0, 0, 128, 4); g.fillRect(0, 0, 4, 128);
-    grime(g, 128, 128, 10, 'rgba(10,12,10,A)', 30, 0.5);
+    g.fillStyle = '#4a5463'; g.fillRect(0, 0, 128, 128);
+    speckle(g, 128, 128, 300, ['#525c6b', '#424b59']);
+    g.fillStyle = '#2c333d'; g.fillRect(0, 0, 128, 2); g.fillRect(0, 0, 2, 128);
     T.ceil = tex(c, 3);
   }
-  // Tôle larmée (mezzanine, passerelle)
+  // Tôle larmée en acier clair
   {
     const [c, g] = canvas(128);
-    g.fillStyle = '#4a4e52'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#6c7682'; g.fillRect(0, 0, 128, 128);
     for (let y = 0; y < 128; y += 16) for (let x = 0; x < 128; x += 16) {
       const o = (y / 16) % 2 ? 8 : 0;
       g.save(); g.translate(x + o + 4, y + 8); g.rotate(((y / 16) % 2 ? 1 : -1) * 0.7);
-      g.fillStyle = '#62676c'; g.fillRect(-4, -1, 8, 2); g.fillStyle = '#2e3134'; g.fillRect(-4, 1, 8, 1);
+      g.fillStyle = '#97a2ad'; g.fillRect(-4, -1, 8, 2); g.fillStyle = '#48515b'; g.fillRect(-4, 1, 8, 1);
       g.restore();
     }
-    grime(g, 128, 128, 16, 'rgba(110,60,20,A)', 26, 0.45);
     T.grate = tex(c, 1.2);
   }
-  // Murs des salles : soubassement vert foncé (1,2 m), haut crème écaillé
+  // Murs des salles : soubassement bleu vif (1,2 m), haut blanc, liseré orange
   {
     const [c, g] = canvas(128, 256);
-    g.fillStyle = '#cfc6a8'; g.fillRect(0, 0, 128, 256);
-    g.fillStyle = '#2f4a3c'; g.fillRect(0, 256 - 256 * (1.2 / 3.4), 128, 256 * (1.2 / 3.4));
-    g.fillStyle = '#1e2f26'; g.fillRect(0, 256 - 256 * (1.2 / 3.4) - 3, 128, 3);
-    for (let i = 0; i < 10; i++) { g.fillStyle = 'rgba(190,180,150,0.45)'; const x = rnd() * 128, y = rnd() * 150; g.beginPath(); g.ellipse(x, y, 2 + rnd() * 6, 1 + rnd() * 4, rnd() * 3, 0, 7); g.fill(); }
-    grime(g, 128, 256, 12, 'rgba(50,45,25,A)', 16, 0.15);
-    drips(g, 128, 256, 12, 'rgba(50,40,20,A)');
+    g.fillStyle = '#f3f5f8'; g.fillRect(0, 0, 128, 256);
+    const band = 256 - 256 * (1.2 / 3.4);
+    g.fillStyle = '#2f7df6'; g.fillRect(0, band, 128, 256 - band);
+    g.fillStyle = '#ff8a1f'; g.fillRect(0, band - 6, 128, 6);
     T.roomW = tex(c, 3.4);
   }
-  // Tôle peinte (cabine de contrôle, armoires)
-  const panel = (col, line, meters, rust = 0.3) => {
+  // Tôle peinte (cabine, armoires, casiers, groupe électrogène) : aplats vifs, rivets
+  const panel = (col, line, meters) => {
     const [c, g] = canvas(128);
     g.fillStyle = col; g.fillRect(0, 0, 128, 128);
-    speckle(g, 128, 128, 300, ['rgba(255,255,255,0.05)', 'rgba(0,0,0,0.08)']);
+    speckle(g, 128, 128, 200, ['rgba(255,255,255,0.06)', 'rgba(0,0,0,0.05)']);
     g.fillStyle = line; g.fillRect(0, 0, 128, 2); g.fillRect(0, 0, 2, 128); g.fillRect(63, 0, 2, 128);
-    for (let x = 6; x < 128; x += 20) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, 6, 2, 2); g.fillRect(x, 120, 2, 2); }
-    grime(g, 128, 128, 14, 'rgba(120,60,20,A)', 22, rust);
+    for (let x = 6; x < 128; x += 20) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, 6, 2, 2); g.fillRect(x, 120, 2, 2); }
     return tex(c, meters);
   };
-  T.booth = panel('#3d5563', '#24333b', 1.5);
-  T.cabinet = panel('#6b7377', '#3f4548', 1, 0.2);
-  T.metalDark = panel('#2f3336', '#1c1f21', 1, 0.25);
-  T.locker = panel('#35587a', '#1e344a', 0.6, 0.15);
-  T.generator = panel('#a68a2c', '#5c4c18', 1.2, 0.45);
-  // Wagon : vert d'eau délavé, rouille, rivets, bande crème
+  T.booth = panel('#1f6fe0', '#1652a8', 1.5);
+  T.cabinet = panel('#dfe4e9', '#a7b0b9', 1);
+  T.metalDark = panel('#38414c', '#262d35', 1);
+  T.locker = panel('#ff7a2f', '#c95a1c', 0.6);
+  T.generator = panel('#ffc93c', '#c99a1e', 1.2);
+  // Wagon : caisse blanche, bande magenta sous les fenêtres, quelques traces noires (il a brûlé)
   {
     const [c, g] = canvas(256);
-    g.fillStyle = '#3e7470'; g.fillRect(0, 0, 256, 256);
-    speckle(g, 256, 256, 900, ['#467c77', '#376864', '#4f8580']);
-    g.fillStyle = '#d8cfae'; g.fillRect(0, 56, 256, 14);
-    for (let x = 4; x < 256; x += 12) { g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(x, 50, 2, 2); g.fillRect(x, 74, 2, 2); g.fillRect(x, 200, 2, 2); }
-    for (let x = 0; x < 256; x += 64) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x, 0, 2, 256); }
-    grime(g, 256, 256, 30, 'rgba(140,70,25,A)', 38, 0.55);
-    drips(g, 256, 256, 40, 'rgba(120,55,20,A)');
+    g.fillStyle = '#eef2f6'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#e8336f'; g.fillRect(0, 52, 256, 20);
+    g.fillStyle = '#18bec4'; g.fillRect(0, 74, 256, 6);
+    for (let x = 0; x < 256; x += 64) { g.fillStyle = 'rgba(80,90,100,0.35)'; g.fillRect(x, 0, 2, 256); }
+    grime(g, 256, 256, 8, 'rgba(30,30,35,A)', 40, 0.35);
     T.wagon = tex(c, 2.4);
   }
-  // Bois des caisses (texture entière par face)
+  // Caisses : bois clair, pochoir
   {
     const [c, g] = canvas(128);
-    g.fillStyle = '#8a6a3f'; g.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 128; y += 21) { g.fillStyle = '#6b5030'; g.fillRect(0, y, 128, 2); for (let k = 0; k < 18; k++) { g.fillStyle = 'rgba(60,40,20,0.3)'; g.fillRect(rnd() * 128, y + 3 + rnd() * 16, 10 + rnd() * 20, 1); } }
-    g.strokeStyle = '#5a4127'; g.lineWidth = 10; g.strokeRect(5, 5, 118, 118);
+    g.fillStyle = '#d2a463'; g.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 21) { g.fillStyle = '#b2843f'; g.fillRect(0, y, 128, 2); for (let k = 0; k < 14; k++) { g.fillStyle = 'rgba(140,90,40,0.3)'; g.fillRect(rnd() * 128, y + 3 + rnd() * 16, 10 + rnd() * 20, 1); } }
+    g.strokeStyle = '#a57636'; g.lineWidth = 10; g.strokeRect(5, 5, 118, 118);
     g.lineWidth = 8; g.beginPath(); g.moveTo(8, 8); g.lineTo(120, 120); g.stroke();
-    g.fillStyle = 'rgba(20,20,20,0.6)'; g.font = 'bold 14px monospace'; g.fillText('FRAGILE', 36, 70);
-    grime(g, 128, 128, 10, 'rgba(30,25,15,A)', 30, 0.4);
+    g.fillStyle = 'rgba(30,30,30,0.7)'; g.font = 'bold 14px monospace'; g.fillText('FRAGILE', 36, 70);
     T.crate = tex(c, 1);
   }
-  // Marches : béton avec bandes antidérapantes
+  // Marches : béton clair, nez de marche jaune
   {
     const [c, g] = canvas(64);
-    g.fillStyle = '#626560'; g.fillRect(0, 0, 64, 64);
-    speckle(g, 64, 64, 300, ['#6d706a', '#585b56']);
-    for (let x = -64; x < 64; x += 10) { g.strokeStyle = 'rgba(30,30,30,0.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 64, 0); g.stroke(); }
-    T.step = tex(c, 0.8);
+    g.fillStyle = '#b9bfc5'; g.fillRect(0, 0, 64, 64);
+    speckle(g, 64, 64, 200, ['#c4c9ce', '#adb3b9']);
+    g.fillStyle = '#ffc93c'; g.fillRect(0, 0, 64, 6);
+    T.step = tex(c, 0.38);
   }
-  // Tissu des banquettes du wagon
+  // Tissu des banquettes : bleu vif à motif
   {
     const [c, g] = canvas(64);
-    g.fillStyle = '#6e2b30'; g.fillRect(0, 0, 64, 64);
-    for (let y = 0; y < 64; y += 4) for (let x = 0; x < 64; x += 4) { g.fillStyle = (x + y) % 8 ? '#7d3439' : '#5e2328'; g.fillRect(x, y, 2, 2); }
-    grime(g, 64, 64, 6, 'rgba(20,10,10,A)', 18, 0.5);
+    g.fillStyle = '#2f6fe8'; g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 8) for (let x = 0; x < 64; x += 8) { g.fillStyle = (x + y) % 16 ? '#18bec4' : '#ff7a2f'; g.fillRect(x + 3, y + 3, 2, 2); }
     T.seat = tex(c, 0.5);
   }
   return T;
 }
 
 // Panneau de texte (signalétique de la station, entièrement inventée)
-function signTex(lines, { w = 512, h = 96, bg = '#1f4f3b', fg = '#f1ead2', border = '#f1ead2', font = 'bold 54px sans-serif', arrow = 0 } = {}) {
+function signTex(lines, { w = 512, h = 96, bg = '#1f6fe0', fg = '#ffffff', border = '#ffffff', font = 'bold 54px sans-serif', arrow = 0 } = {}) {
   const [c, g] = canvas(w, h);
   g.fillStyle = bg; g.fillRect(0, 0, w, h);
   if (border) { g.strokeStyle = border; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16); }
@@ -221,7 +206,7 @@ function signTex(lines, { w = 512, h = 96, bg = '#1f4f3b', fg = '#f1ead2', borde
     const x = arrow > 0 ? 40 : w - 40;
     g.beginPath(); g.moveTo(x - 20 * arrow, h / 2 - 22); g.lineTo(x + 22 * arrow, h / 2); g.lineTo(x - 20 * arrow, h / 2 + 22); g.fill();
   }
-  grime(g, w, h, 8, 'rgba(30,25,10,A)', 40, 0.35);
+  grime(g, w, h, 3, 'rgba(30,25,10,A)', 30, 0.1);
   const t = tex(c, 1);
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   return t;
@@ -251,7 +236,7 @@ function posterTex(k) {
   g.fillStyle = '#fffaf0'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center';
   g.fillText(P.title, 96, 215);
   g.font = 'italic 14px serif'; g.fillText(P.sub, 96, 240);
-  grime(g, 192, 288, 16, 'rgba(40,30,10,A)', 40, 0.45);
+  grime(g, 192, 288, 4, 'rgba(40,30,10,A)', 30, 0.12);
   // Déchirure : un coin arraché (on voit le mur derrière)
   g.globalCompositeOperation = 'destination-out';
   g.beginPath(); const cx = rnd() < 0.5 ? 0 : 192, cy = rnd() < 0.5 ? 0 : 288;
@@ -282,10 +267,10 @@ function graffitiTex(word, col) {
 // Plan du réseau (lignes inventées)
 function networkTex() {
   const [c, g] = canvas(256);
-  g.fillStyle = '#efe9d6'; g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#1f4f3b'; g.fillRect(0, 0, 256, 34);
-  g.fillStyle = '#efe9d6'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.fillText('PLAN DU RÉSEAU', 128, 24);
-  const cols = ['#d1495b', '#00798c', '#edae49', '#30638e', '#7b2d26'];
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#1f6fe0'; g.fillRect(0, 0, 256, 34);
+  g.fillStyle = '#ffffff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.fillText('PLAN DU RÉSEAU', 128, 24);
+  const cols = ['#e8336f', '#18bec4', '#ffb21f', '#2f6fe8', '#7c4dff'];
   for (const col of cols) {
     g.strokeStyle = col; g.lineWidth = 6; g.lineJoin = 'round'; g.beginPath();
     let x = 20 + rnd() * 40, y = 50 + rnd() * 180; g.moveTo(x, y);
@@ -297,7 +282,7 @@ function networkTex() {
   // « Vous êtes ici » barré : la station n'existe plus sur le plan
   g.strokeStyle = '#111'; g.lineWidth = 3; g.beginPath(); g.arc(128, 140, 10, 0, 7); g.stroke();
   g.beginPath(); g.moveTo(114, 126); g.lineTo(142, 154); g.stroke();
-  grime(g, 256, 256, 20, 'rgba(60,40,10,A)', 40, 0.4);
+  grime(g, 256, 256, 4, 'rgba(60,40,10,A)', 30, 0.1);
   const t = tex(c, 1);
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   return t;
@@ -351,51 +336,55 @@ export function buildStation(map, quality, renderer) {
   const lam = (o) => new THREE.MeshLambertMaterial(o);
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const M = {
-    tileW: lam({ map: T.tileW }),
-    pillar: lam({ map: T.pillar }),
+    tileW: std({ map: T.tileW, roughness: 0.28, metalness: 0 }),
+    pillar: std({ map: T.pillar, roughness: 0.25, metalness: 0 }),
     tunnelW: lam({ map: T.tunnelW }),
-    quai: lam({ map: T.quai }),
+    quai: std({ map: T.quai, roughness: 0.3, metalness: 0 }),
     ledge: lam({ map: T.ledge }),
     ballast: lam({ map: T.ballast }),
     ceil: lam({ map: T.ceil }),
-    grate: std({ map: T.grate, roughness: 0.55, metalness: 0.6 }),
+    grate: std({ map: T.grate, roughness: 0.4, metalness: 0.5 }),
     roomW: lam({ map: T.roomW }),
     booth: lam({ map: T.booth }),
     cabinet: lam({ map: T.cabinet }),
     metalDark: lam({ map: T.metalDark }),
     locker: lam({ map: T.locker }),
     generator: lam({ map: T.generator }),
-    wagon: lam({ map: T.wagon, side: THREE.DoubleSide }),
+    wagon: std({ map: T.wagon, side: THREE.DoubleSide, roughness: 0.35, metalness: 0.1 }),
     crate: lam({ map: T.crate }),
     step: lam({ map: T.step }),
     seat: lam({ map: T.seat }),
     rail: std({ color: 0x8d949a, roughness: 0.35, metalness: 0.85 }),
     rust: lam({ color: 0x5a3b28 }),
-    sleeper: lam({ color: 0x3b2e24 }),
-    yellow: lam({ color: 0xd9b323 }),
-    white: lam({ color: 0xe8e4d8 }),
-    black: lam({ color: 0x151615 }),
-    darkGreen: lam({ color: 0x1f3b2f }),
-    wood: lam({ color: 0x7a5634 }),
-    red: lam({ color: 0x9e2b25 }),
-    binGreen: lam({ color: 0x2c5a3e }),
+    sleeper: lam({ color: 0x6b5644 }),
+    yellow: lam({ color: 0xffc21a }),
+    white: lam({ color: 0xf4f6f8 }),
+    black: lam({ color: 0x1b1f26 }),
+    darkGreen: lam({ color: 0x14408f }),
+    wood: lam({ color: 0xc8955a }),
+    red: lam({ color: 0xe8336f }),
+    binGreen: lam({ color: 0x18bec4 }),
     rubber: lam({ color: 0x1d1d1f }),
-    sofa: lam({ color: 0x5b3a2a }),
-    fridge: lam({ color: 0xd8d6cc }),
-    concrete: lam({ color: 0x6a6c66 }),
-    cable: lam({ color: 0x111312 }),
-    pipe: std({ color: 0x556a63, roughness: 0.6, metalness: 0.5 }),
-    pipeRed: std({ color: 0x7a2a22, roughness: 0.6, metalness: 0.4 }),
-    water: std({ color: 0x0a0f0d, roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.85 }),
+    sofa: lam({ color: 0xff7a2f }),
+    fridge: lam({ color: 0xf4f6f8 }),
+    concrete: lam({ color: 0xa9b0b7 }),
+    cable: lam({ color: 0x23272e }),
+    pipe: std({ color: 0x18bec4, roughness: 0.4, metalness: 0.3 }),
+    pipeRed: std({ color: 0xff7a2f, roughness: 0.4, metalness: 0.3 }),
+    water: std({ color: 0x40505e, roughness: 0.03, metalness: 0.4, transparent: true, opacity: 0.6 }),
     // Émissifs (pas de vraie lumière : coût nul). Les néons clignotants et l'éclairage de secours changent de couleur.
-    neonA: new THREE.MeshBasicMaterial({ color: 0xc9ffe0 }),
-    neonB: new THREE.MeshBasicMaterial({ color: 0xc9ffe0 }),
-    neonDead: lam({ color: 0x3a403c }),
-    lampWarm: new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
+    neonA: new THREE.MeshBasicMaterial({ color: 0xf4fbff }),
+    neonB: new THREE.MeshBasicMaterial({ color: 0xf4fbff }),
+    neonDead: lam({ color: 0x6c7480 }),
+    lampWarm: new THREE.MeshBasicMaterial({ color: 0xfff1d6 }),
+    // Bandes LED de couleur (signature visuelle de la station)
+    ledCyan: new THREE.MeshBasicMaterial({ color: 0x19e3ff }),
+    ledPink: new THREE.MeshBasicMaterial({ color: 0xff2f86 }),
+    ledOrange: new THREE.MeshBasicMaterial({ color: 0xff8a1f }),
     emergency: new THREE.MeshBasicMaterial({ color: 0x220000 }),
     exitSign: new THREE.MeshBasicMaterial({ color: 0x2bd46b }),
     beacon: new THREE.MeshBasicMaterial({ color: 0x3a0a08 }),
-    vendGlow: new THREE.MeshBasicMaterial({ color: 0x7fb6d9 }),
+    vendGlow: new THREE.MeshBasicMaterial({ color: 0x9fe8ff }),
     screen: new THREE.MeshBasicMaterial({ color: 0x3f8fd0 }),
     led: new THREE.MeshBasicMaterial({ color: 0x48ff7a }),
     ledRed: new THREE.MeshBasicMaterial({ color: 0xff3b30 }),
@@ -404,8 +393,9 @@ export function buildStation(map, quality, renderer) {
     signalGreen: new THREE.MeshBasicMaterial({ color: 0x23ff6a }),
     headlight: new THREE.MeshBasicMaterial({ color: 0xfff4d0 }),
   };
-  const neonBase = new THREE.Color(0xc9ffe0);
-  const neonWarm = new THREE.Color(0xffd9a0);
+  const neonBase = new THREE.Color(0xf4fbff);
+  const neonWarm = new THREE.Color(0xfff1d6);
+  const LED = { ledCyan: new THREE.Color(0x19e3ff), ledPink: new THREE.Color(0xff2f86), ledOrange: new THREE.Color(0xff8a1f) };
 
   // ---------- accumulation des géométries (fusionnées par matériau à la fin) ----------
   const buckets = new Map();
@@ -566,7 +556,7 @@ export function buildStation(map, quality, renderer) {
       }
       case 'vending': {
         // Distributeur : caisse rouge, vitrine éclairée (bleutée), fente
-        block(x0, y0, z0, x1, y1, z1, M.red);
+        block(x0, y0, z0, x1, y1, z1, M.booth);
         const fz = z1 + 0.01; // face vers le quai (+z)
         block(x0 + 0.1, 0.7, z1 - 0.01, x1 - 0.45, 1.85, fz, M.vendGlow, { cast: false });
         block(x1 - 0.38, 1.2, z1 - 0.01, x1 - 0.1, 1.5, fz, M.black, { cast: false });
@@ -870,12 +860,38 @@ export function buildStation(map, quality, renderer) {
   const neonRows = [[-5.5, -25, 25], [-10.4, -25, 25], [1.4, -25, 25], [9.5, -22, 16], [13.2, -22, 16]];
   for (const [z, xa, xb] of neonRows) {
     for (let x = xa; x <= xb; x += 3) {
-      const r = rnd(), mat = r < 0.12 ? M.neonDead : r < 0.32 ? M.neonB : M.neonA;
+      const r = rnd(), mat = r < 0.04 ? M.neonDead : r < 0.16 ? M.neonB : M.neonA;
       block(x - 0.7, 6.92, z - 0.1, x + 0.7, 7.0, z + 0.1, M.metalDark, { cast: false });
       block(x - 0.65, 6.86, z - 0.04, x + 0.65, 6.92, z + 0.04, mat, { cast: false });
       block(x - 0.01, 7.0, z - 0.01, x + 0.01, 7.5, z + 0.01, M.cable, { cast: false });
     }
   }
+
+  // --- Bandes LED de couleur : lisibilité des niveaux et identité de la station ---
+  const C = { cast: false };
+  // Nez du quai (vu depuis la fosse) : cyan
+  for (const [a, b] of [[-26, -10], [-8.4, 7.6], [9.2, 26]]) block(a, -0.2, -2.03, b, -0.1, -1.99, M.ledCyan, C);
+  // Mur du couloir côté quai : bandeau rose en haut, plinthe cyan entre les passages
+  block(-26, 3.3, -12.19, 26, 3.38, -12.15, M.ledPink, C);
+  for (const [a, b] of [[-26, -22.5], [-20.5, -7], [-5.4, 5.4], [7, 20.5], [22.5, 26]]) {
+    block(a, 0, -12.2, b, 1.05, -12.16, M.darkGreen, C);
+    block(a, 1.05, -12.2, b, 1.1, -12.15, M.ledCyan, C);
+  }
+  // Mur nord de la fosse : rose
+  for (const [a, b] of [[-26, -3.6], [-2.4, 26]]) block(a, -0.14, 4.96, b, -0.07, 5.0, M.ledPink, C);
+  // Tranche de la mezzanine et de la passerelle : orange (on repère le niveau haut de loin)
+  block(-22.6, 3.37, 6.96, 18, 3.47, 7.0, M.ledOrange, C);
+  block(-24.64, 3.37, -5, -24.6, 3.47, 7, M.ledOrange, C);
+  block(-22.6, 3.37, -5, -22.56, 3.47, 7, M.ledOrange, C);
+  block(17.98, 3.37, 7, 18.02, 3.47, 15, M.ledOrange, C);
+  // Anneaux lumineux autour des piliers
+  for (const x of [-21, -15, -9, -3, 3, 9, 15, 21]) block(x - 0.43, 2.5, -8.23, x + 0.43, 2.6, -7.37, M.ledCyan, C);
+  // Couloirs : plinthes cyan et orange (on suit le couloir même dans le noir)
+  block(-26, 0.04, -14.99, 26, 0.1, -14.95, M.ledCyan, C);
+  block(-26, 0, 14.96, 26, 1.05, 15, M.darkGreen, C);
+  block(-26, 1.05, 14.95, 26, 1.1, 15, M.ledOrange, C);
+  // Cabine de contrôle : liseré cyan sous le toit
+  block(-5.02, 6.12, 11.46, 5.02, 6.2, 11.5, M.ledCyan, C);
 
   // ================= FUSION =================
   const solid = new THREE.Group();
@@ -952,13 +968,19 @@ export function buildStation(map, quality, renderer) {
   }
 
   // ================= LUMIÈRES =================
-  scene.background = new THREE.Color(map.skyColor ?? 0x050807);
+  scene.background = new THREE.Color(map.skyColor ?? 0x0d1626);
   const fogC = map.fog || { color: 0x0b1310, near: 8, far: 58 };
   scene.fog = new THREE.Fog(fogC.color, fogC.near, fogC.far);
-  const hemi = new THREE.HemisphereLight(0x9fc8b0, 0x2a2418, 0.95);
+  if (renderer) {
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.3;
+    pm.dispose();
+  }
+  const hemi = new THREE.HemisphereLight(0xe6efff, 0x5d5a55, 1.1);
   scene.add(hemi);
   // Directionnelle presque verticale (la lumière « tombe » des néons) : seule source d'ombres.
-  const sun = new THREE.DirectionalLight(0xd8f0e0, 1.55);
+  const sun = new THREE.DirectionalLight(0xfff8ee, 1.7);
   sun.position.set(5, 40, -6);
   sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
@@ -968,10 +990,10 @@ export function buildStation(map, quality, renderer) {
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
   // 1) Néon vert qui grésille au-dessus du quai
-  const neonLight = new THREE.PointLight(0x9dffc4, 9, 24, 1.6);
+  const neonLight = new THREE.PointLight(0x7fefff, 18, 26, 1.4);
   neonLight.position.set(0, 6.3, -7.8);
   // 2) Lueur violette de la salle technique (là où est la puissance)
-  const techLight = new THREE.PointLight(0xc04dff, 5, 8, 1.8);
+  const techLight = new THREE.PointLight(0xc04dff, 14, 9, 1.6);
   techLight.position.set(0.5, 2.6, 9.2);
   // 3) Gyrophare rouge à l'annonce, puis phare du train
   const trainLight = new THREE.PointLight(0xff2a1a, 0, 20, 1.5);
@@ -995,20 +1017,21 @@ export function buildStation(map, quality, renderer) {
     let target = 1;
     if (now < S.darkUntil) {
       const since = now - S.darkFrom, left = S.darkUntil - now;
-      target = since < 450 ? (Math.sin(since * 0.06) > 0 ? 0.6 : 0.05) : left < 500 ? (Math.sin(left * 0.05) > 0 ? 0.8 : 0.05) : 0.03;
+      target = since < 450 ? (Math.sin(since * 0.06) > 0 ? 0.6 : 0.05) : left < 500 ? (Math.sin(left * 0.05) > 0 ? 0.8 : 0.05) : 0.16;
     }
     S.power += (target - S.power) * Math.min(1, dt * 30);
     const P = S.power;
     // Grésillement des néons du groupe B (et de la lumière du quai)
     S.flickT -= dt;
     if (S.flickT <= 0) { S.flick = rnd() < 0.22 ? 0.15 + rnd() * 0.3 : 1; S.flickT = 0.04 + rnd() * (S.flick < 1 ? 0.12 : 1.4); }
-    hemi.intensity = base.hemi * (0.12 + 0.88 * P);
+    hemi.intensity = base.hemi * (0.18 + 0.82 * P);
     sun.intensity = base.sun * P;
     neonLight.intensity = base.neon * P * (0.65 + 0.35 * S.flick);
     techLight.intensity = base.tech * (0.3 + 0.7 * P) * (0.8 + 0.2 * Math.sin(S.t * 5));
     M.neonA.color.copy(neonBase).multiplyScalar(0.05 + 0.95 * P);
     M.neonB.color.copy(neonBase).multiplyScalar((0.05 + 0.95 * P) * S.flick);
     M.lampWarm.color.copy(neonWarm).multiplyScalar(0.05 + 0.95 * P);
+    for (const k in LED) M[k].color.copy(LED[k]).multiplyScalar(0.25 + 0.75 * P);
     M.vendGlow.color.setHex(0x7fb6d9).multiplyScalar(0.1 + 0.9 * P);
     M.screen.color.setHex(0x3f8fd0).multiplyScalar(0.35 + 0.65 * P);
     M.emergency.color.setRGB(0.03 + 0.97 * (1 - P), 0.01 * (1 - P), 0.005);

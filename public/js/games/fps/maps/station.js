@@ -1,4 +1,4 @@
-// Station Fantôme : station de métro abandonnée, en intérieur et dans le noir.
+// Station Fantôme : station de métro moderne aux couleurs vives, en intérieur.
 // Données partagées navigateur / serveur (aucune dépendance à Three.js).
 //
 // Repère : x de -26 (ouest) à 26 (est), z de -15 (sud) à 15 (nord). y = 0 au niveau des quais.
@@ -341,6 +341,6 @@ export const STATION = {
     { type: 'blackout', every: 30000, first: 22000, dur: 5000 },
   ],
   lights: { max: 4, shadows: 'directional' },
-  fog: { color: 0x0b1310, near: 6, far: 44 },
-  skyColor: 0x050807,
+  fog: { color: 0x101a2a, near: 28, far: 100 },
+  skyColor: 0x0d1626,
 };
