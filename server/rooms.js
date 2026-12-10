@@ -20,6 +20,13 @@ function limitsOf(gameId, options) {
 }
 
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
+// Apparence du personnage (Arène, skins.js) : quelques petits numéros. Chaque jeu revérifie ce qui le concerne.
+function cleanLook(l) {
+  const out = {};
+  if (!l || typeof l !== 'object' || Array.isArray(l)) return out;
+  for (const [k, v] of Object.entries(l).slice(0, 10)) if (/^[a-z]{1,10}$/.test(k) && Number.isInteger(v) && v >= -1 && v < 100) out[k] = v;
+  return out;
+}
 const randomId = () => Math.random().toString(36).slice(2, 10);
 
 function newCode() {
@@ -55,6 +62,7 @@ class Room {
   gsend(id, data) { this.send(this.players.get(id), { t: 'g', d: data }); }
   gbroadcast(data) { this.broadcast({ t: 'g', d: data }); }
   nameOf(id) { return this.players.get(id)?.name ?? '???'; }
+  lookOf(id) { return this.players.get(id)?.look ?? {}; }
   isConnected(id) { return !!this.players.get(id)?.connected; }
 
   state() {
@@ -71,7 +79,7 @@ class Room {
       results: this.results,
       public: this.public,
       autoAt: this.autoAt ? this.autoAt - Date.now() : 0, // ms avant le lancement automatique
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected, look: p.look })),
     };
   }
   sync() { this.scheduleAuto(); this.broadcast(this.state()); }
@@ -89,7 +97,7 @@ class Room {
   }
 
   // --- joueurs ---
-  attach(ws, name, token) {
+  attach(ws, name, token, look) {
     let p = [...this.players.values()].find((x) => x.token === token);
     if (p) {
       // Le joueur revient (rechargement de page, wifi coupé...)
@@ -102,6 +110,7 @@ class Room {
       if (!this.hostId) this.hostId = p.id;
     }
     p.name = name;
+    p.look = cleanLook(look);
     p.ws = ws;
     p.connected = true;
     return { player: p };
@@ -176,8 +185,8 @@ export function handleConnection(ws) {
   const reply = (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
   const error = (msg) => reply({ t: 'error', msg });
 
-  function enter(r, name, token) {
-    const res = r.attach(ws, name, token);
+  function enter(r, name, token, look) {
+    const res = r.attach(ws, name, token, look);
     if (res.error) return error(res.error);
     room = r;
     player = res.player;
@@ -207,11 +216,11 @@ export function handleConnection(ws) {
           if (rooms.size >= MAX_ROOMS) return error('Trop de parties en cours, réessaie plus tard.');
           const r = new Room(newCode());
           rooms.set(r.code, r);
-          enter(r, name, token);
+          enter(r, name, token, msg.look);
         } else {
           const r = rooms.get(String(msg.code ?? '').trim());
           if (!r) return error("Aucune partie avec ce code. Vérifie les 5 chiffres.");
-          enter(r, name, token);
+          enter(r, name, token, msg.look);
         }
         return;
       }
@@ -234,7 +243,7 @@ export function handleConnection(ws) {
         const open = [...rooms.values()]
           .filter((r) => r.public && r.gameId === msg.gameId && !r.game && fits(r) && r.connectedCount() < limitsOf(r.gameId, r.options).max)
           .sort((a, b) => b.connectedCount() - a.connectedCount())[0];
-        if (open) return enter(open, name, token);
+        if (open) return enter(open, name, token, msg.look);
         if (rooms.size >= MAX_ROOMS) return error('Trop de parties en cours, réessaie plus tard.');
         const r = new Room(newCode());
         r.public = true;
@@ -245,7 +254,7 @@ export function handleConnection(ws) {
         if (want.map) r.options.map = want.map;
         else if (want.mode && GAMES[msg.gameId].randomMap) r.options.map = GAMES[msg.gameId].randomMap(want.mode); // carte au hasard parmi celles du mode
         rooms.set(r.code, r);
-        enter(r, name, token);
+        enter(r, name, token, msg.look);
         return;
       }
       case 'ping':

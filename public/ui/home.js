@@ -10,6 +10,7 @@ import { sfx, music, setVolume, getVolume } from './ui-sfx.js';
 import { applyPrefs, setPref, getPref, motionOff, mountBackground, stagger, countUp, wipe, bindSounds, hydrateIcons } from './ui-kit.js';
 import { DEMO } from './demo-data.js';
 import { mountModes, modeName, mapName as mapLabel } from './modes.js';
+import { mountCharacter } from './character.js';
 
 const VERSION = 'v0.1.0';
 const $ = (s, r = document) => r.querySelector(s);
@@ -75,9 +76,16 @@ const modes = mountModes($('#modes'), {
 });
 $('#btn-modes').onclick = () => wipe(() => modes.open());
 
+// ---------- personnage (apparence réelle, envoyée au serveur en rejoignant une partie) ----------
+const chr = mountCharacter($('#chr'), {
+  name: pseudo,
+  level: DEMO.level,
+  onToggle: (open) => { document.body.classList.toggle('chr-open', open); hero?.setStill(open || motionOff() || getPref('eco')); },
+  onSaved: (look) => hero?.setLook(look),
+});
+
 // ---------- navigation ----------
 const SOON = {
-  character: ['Personnage', 'character', 'Change de tenue, de coiffure et de couleurs.'],
   shop: ['Boutique', 'shop', 'Tenues, peintures d’armes et traînées de balles.'],
   quests: ['Quêtes', 'quests', 'Des missions chaque jour et chaque semaine pour gagner de l’XP.'],
   stats: ['Stats', 'stats', 'Tes éliminations, ta précision et tes meilleures séries.'],
@@ -88,6 +96,7 @@ $('#nav').addEventListener('click', (e) => {
   const id = b.dataset.go;
   if (id === 'play') { $('#btn-play').focus(); $('#btn-play').classList.remove('is-pressed'); void $('#btn-play').offsetWidth; $('#btn-play').classList.add('is-pressed'); return; }
   if (id === 'settings') return openSettings();
+  if (id === 'character') return wipe(() => chr.open());
   const [title, ico, text] = SOON[id];
   openSheet(title, ico, `
     <div class="soon-art">${icon(ico)}</div>
@@ -242,7 +251,7 @@ document.addEventListener('keydown', (e) => {
     if (!$('#sheet').classList.contains('hidden')) { sfx.play('back'); closeSheet(); } else if (modes.isOpen) { sfx.play('back'); modes.back(); }
     return;
   }
-  if (e.key === 'Enter' && !modes.isOpen && $('#sheet').classList.contains('hidden') && !e.target.closest('button, a, input')) { sfx.play('confirm'); $('#btn-play').click(); }
+  if (e.key === 'Enter' && !modes.isOpen && !chr.isOpen && $('#sheet').classList.contains('hidden') && !e.target.closest('button, a, input')) { sfx.play('confirm'); $('#btn-play').click(); }
 });
 
 // ---------- scène 3D du personnage ----------

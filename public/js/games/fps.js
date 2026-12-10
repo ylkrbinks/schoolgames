@@ -1363,7 +1363,7 @@ export default {
 
     function ensureRemote(p) {
       if (p.id === api.me || remotes.has(p.id)) return;
-      const avatar = createAvatar(playerColor(p.team, p.color), p.name);
+      const avatar = createAvatar(playerColor(p.team, p.color), p.name, p.look);
       world.scene.add(avatar.root);
       avatar.root.position.set(p.pos[0], p.pos[1], p.pos[2]);
       remotes.set(p.id, { ...avatar, id: p.id, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });

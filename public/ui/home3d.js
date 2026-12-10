@@ -3,8 +3,9 @@
 // Coupée en mode économie ; figée (une seule image) si les animations sont réduites.
 import * as THREE from '../vendor/three.min.js';
 import { createAvatar } from '../js/games/fps/avatar.js';
+import { JACKET_COLORS, loadLook } from '../js/games/fps/skins.js';
 
-export function mountHero(canvas, { name, color = 0xb46bff, weapon = 0, still = false, lowPower = false } = {}) {
+export function mountHero(canvas, { name, look = loadLook(), weapon = 0, still = false, lowPower = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowPower, alpha: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1 : 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -55,7 +56,7 @@ export function mountHero(canvas, { name, color = 0xb46bff, weapon = 0, still = 
   stage.add(halo);
 
   // ---------- le personnage ----------
-  const avatar = createAvatar(color, name || 'Joueur');
+  const avatar = createAvatar(JACKET_COLORS[look.couleur], name || 'Joueur', look);
   avatar.setWeapon(weapon);
   avatar.root.traverse((o) => { if (o.isSprite) o.visible = false; }); // pas d'étiquette de pseudo ici
   const baseYaw = -0.45; // de trois quarts, face à la caméra (le personnage regarde vers -z)
@@ -161,6 +162,8 @@ export function mountHero(canvas, { name, color = 0xb46bff, weapon = 0, still = 
 
   return {
     tryPoke,
+    // Apparence changée dans l'écran Personnage
+    setLook(l) { avatar.setLook(l); avatar.setColor(JACKET_COLORS[l.couleur]); if (still) render(); },
     setStill(on) {
       if (on) { cancelAnimationFrame(raf); raf = 0; render(); } else if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
     },

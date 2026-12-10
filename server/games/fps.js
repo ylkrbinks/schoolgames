@@ -7,6 +7,7 @@
 // gère la vie, les classes, les manches et le score.
 import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
 import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
+import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
@@ -38,12 +39,19 @@ export class FpsGame {
     this.phaseEnd = 0; // fin de la phase en cours (ms)
     this.teamRounds = [0, 0];
     this.players = new Map();
-    // Équipes équilibrées (1 sur 2) ; en chacun pour soi, chacun sa couleur.
+    // Équipes équilibrées (1 sur 2) ; en chacun pour soi, chacun sa couleur :
+    // celle choisie dans l'écran Personnage si personne ne l'a déjà prise, sinon la première libre.
+    const taken = new Set();
     ids.forEach((id, i) => {
+      const look = sanitizeLook(room.lookOf?.(id));
+      let color = look.couleur;
+      if (taken.has(color)) color = [...JACKET_COLORS.keys()].find((c) => !taken.has(c)) ?? i;
+      taken.add(color);
       this.players.set(id, {
         id,
         team: this.M.teams ? i % 2 : -1,
-        color: i,
+        color,
+        look,
         pos: [0, 0, 0],
         yaw: 0,
         pitch: 0,
@@ -303,7 +311,7 @@ export class FpsGame {
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: this.room.nameOf(p.id), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
         alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls,
-        ar: p.armor, pw: Math.max(0, p.powerUntil - now),
+        ar: p.armor, pw: Math.max(0, p.powerUntil - now), look: p.look,
       })),
     });
   }

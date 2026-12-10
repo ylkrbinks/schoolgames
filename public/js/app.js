@@ -1,5 +1,6 @@
 // Interface principale : accueil, salon d'attente, lancement des jeux.
 import * as net from './net.js';
+import { loadLook } from './games/fps/skins.js';
 import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
@@ -208,7 +209,7 @@ $('btn-play').onclick = () => {
   if (!name) return;
   if (picked === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
   if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'quick', gameId: picked, name, token });
+  net.send({ t: 'quick', gameId: picked, name, token, look: loadLook() });
 };
 
 // Paramètres (mêmes réglages que l'Arène)
@@ -226,7 +227,7 @@ $('btn-create').onclick = () => {
   const name = pseudo();
   if (!name) return;
   if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'create', name, token });
+  net.send({ t: 'create', name, token, look: loadLook() });
 };
 
 function join() {
@@ -235,7 +236,7 @@ function join() {
   const code = $('code').value.trim();
   if (!/^\d{5}$/.test(code)) { toast('Le code fait 5 chiffres.'); $('code').focus(); return; }
   if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'join', code, name, token });
+  net.send({ t: 'join', code, name, token, look: loadLook() });
 }
 $('btn-join').onclick = join;
 $('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 5); });
@@ -448,14 +449,14 @@ net.onOpen(() => {
     const it = intent;
     intent = null;
     history.replaceState(null, '', location.pathname + location.search);
-    if (it.t === 'quick') net.send({ t: 'quick', gameId: 'fps', name, token, options: { mode: it.mode, map: it.map } });
-    else if (it.t === 'prive') { selectFps = { mode: it.mode, map: it.map }; net.send({ t: 'create', name, token }); }
-    else net.send({ t: 'join', code: it.code, name, token });
+    if (it.t === 'quick') net.send({ t: 'quick', gameId: 'fps', name, token, look: loadLook(), options: { mode: it.mode, map: it.map } });
+    else if (it.t === 'prive') { selectFps = { mode: it.mode, map: it.map }; net.send({ t: 'create', name, token, look: loadLook() }); }
+    else net.send({ t: 'join', code: it.code, name, token, look: loadLook() });
     return;
   }
   if (state.code) {
     const name = localStorage.getItem('pseudo') || $('pseudo').value.trim();
-    if (name) net.send({ t: 'join', code: state.code, name, token });
+    if (name) net.send({ t: 'join', code: state.code, name, token, look: loadLook() });
   }
 });
 
