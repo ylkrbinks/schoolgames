@@ -98,28 +98,9 @@ export class FpsGame {
   startWarmup() {
     this.phase = 'warmup';
     this.phaseEnd = Date.now() + RULES.warmupMs;
-    this.ready = new Set();
     for (const p of this.players.values()) this.spawn(p);
     for (const id of this.playerIds) this.sendInit(id);
     this.later(RULES.warmupMs, () => this.endWarmup());
-  }
-
-  setReady(id) {
-    if (this.phase !== 'warmup' || this.ready.has(id)) return;
-    this.ready.add(id);
-    this.room.gbroadcast({ type: 'warm', ready: [...this.ready] });
-    this.checkReady();
-  }
-
-  // Tout le monde est prêt : l'échauffement se termine dans 3 s.
-  checkReady() {
-    if (this.phase !== 'warmup') return;
-    const left = [...this.players.values()].filter((p) => this.connected(p));
-    if (!left.length || !left.every((p) => this.ready.has(p.id))) return;
-    if (this.phaseEnd - Date.now() <= RULES.warmReadyMs) return;
-    this.phaseEnd = Date.now() + RULES.warmReadyMs;
-    this.broadcastPhase();
-    this.later(RULES.warmReadyMs, () => this.endWarmup());
   }
 
   endWarmup() {
@@ -127,7 +108,7 @@ export class FpsGame {
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; }
     this.pk = this.pk.map(() => true);
     this.room.gbroadcast({ type: 'warm', end: true, scores: this.scores(), pk: this.pk });
-    this.nextRound();
+    this.nextRound(false, true); // on enchaîne direct, sans compte à rebours
   }
 
   // ---------- dangers de la carte (horloge du serveur, la même pour tous) ----------
@@ -207,7 +188,7 @@ export class FpsGame {
   }
 
   // ---------- manches ----------
-  nextRound(first = false) {
+  nextRound(first = false, direct = false) {
     if (this.phase === 'over') return;
     this.round += 1;
     this.phase = 'countdown';
@@ -221,7 +202,7 @@ export class FpsGame {
     this.usedSpawns = null;
     if (first) for (const id of this.playerIds) this.sendInit(id);
     this.broadcastPhase();
-    this.later(RULES.countdownMs, () => {
+    this.later(direct ? 0 : RULES.countdownMs, () => {
       this.phase = 'play';
       const ms = this.solo ? 0 : this.rounds ? this.M.roundMs : this.M.timeMs;
       this.phaseEnd = ms ? Date.now() + ms : 0;
@@ -317,7 +298,6 @@ export class FpsGame {
       teamRounds: this.teamRounds,
       solo: this.solo,
       phaseIn: this.phaseEnd ? this.phaseEnd - now : 0,
-      ready: this.ready ? [...this.ready] : [],
       pk: this.pk,
       dark: Math.max(0, this.darkUntil - now),
       players: [...this.players.values()].map((p) => ({
@@ -371,8 +351,6 @@ export class FpsGame {
       this.room.gsend(id, { type: 'cls', cls: p.cls, next: p.nextCls });
       return;
     }
-
-    if (d.a === 'ready') { this.setReady(id); return; }
 
     if (d.a === 'knife') {
       if (!Number.isInteger(d.k) || KNIVES[d.k] == null) return;
@@ -568,7 +546,6 @@ export class FpsGame {
     if (left.length === 0) return this.room.endGame(null);
     if (this.playerIds.length < 2) return;
     this.room.gbroadcast({ type: 'left', id });
-    if (this.phase === 'warmup') this.checkReady();
     if (this.M.teams) {
       // Une équipe vide : l'autre gagne la partie.
       for (const t of [0, 1]) {

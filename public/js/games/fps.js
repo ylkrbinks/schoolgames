@@ -46,7 +46,7 @@ const KEYS = {
   Space: 'jump', KeyR: 'reload', Tab: 'score',
   ShiftLeft: 'crouch', ShiftRight: 'crouch', KeyC: 'crouch',
   Digit1: 'w1', Digit2: 'w2', Digit3: 'w3', Numpad1: 'w1', Numpad2: 'w2', Numpad3: 'w3',
-  KeyB: 'class', KeyF: 'inspect', Enter: 'ready', NumpadEnter: 'ready',
+  KeyB: 'class', KeyF: 'inspect',
 };
 const CROSS_COLORS = { blanc: '#ffffff', 'vert fluo': '#39ff14', cyan: '#00e5ff', rouge: '#ff2b3b', jaune: '#ffe600' };
 const CROSS_STYLES = [['croix', 'Croix'], ['point', 'Point seul'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['cercle', 'Cercle']];
@@ -278,7 +278,6 @@ export default {
     let phaseEnd = 0;
     let roundMsg = null; // { text, cls, until }
     let over = null;
-    let ready = new Set(); // joueurs prêts pendant l'échauffement
     let warmKey = '';
     let raf = 0, lastFrame = 0, sendTimer = 0;
     let hitTimer = 0, dmgTimer = 0;
@@ -1001,7 +1000,7 @@ export default {
         else if (M.teams) goal = `Tu es chez les ${TEAM_NAMES[me.team]}. Élimine toute l’équipe adverse pour gagner la manche (pas de réapparition pendant la manche). Première équipe à ${M.roundsToWin} manches.`;
         else goal = `Tout le monde contre tout le monde. On réapparaît 2 s après avoir été éliminé. Le premier à ${M.killsToWin} éliminations gagne (${Math.round(M.timeMs / 60000)} min max).`;
         body.append(el('p', 'goal', goal));
-        if (phase === 'warmup' && !solo) body.append(el('p', 'goal', 'Échauffement de 30 s avant le début de la partie : rien ne compte. Appuie sur Entrée quand tu es prêt.'));
+        if (phase === 'warmup' && !solo) body.append(el('p', 'goal', 'Échauffement de 30 s avant le début de la partie : rien ne compte.'));
         const c = CLASSES[me.cls];
         const later = M.rounds && !solo ? 'à la prochaine manche' : 'à ta prochaine apparition';
         body.append(el('p', 'goal', `Classe : ${c.name}${me.nextCls !== me.cls ? ` → ${CLASSES[me.nextCls].name} ${later}` : ''} (touche B pour changer).`));
@@ -1274,10 +1273,8 @@ export default {
       const show = phase === 'warmup' && !solo;
       warm.classList.toggle('hidden', !show);
       if (!show) { warmKey = ''; return; }
-      const players = [...info.keys()];
-      const n = players.filter((id) => ready.has(id)).length;
       const s = Math.max(0, Math.ceil((phaseEnd - now) / 1000));
-      const key = `${s}|${n}|${players.length}|${ready.has(api.me)}|${me.team}`;
+      const key = `${s}|${me.team}`;
       if (key === warmKey) return;
       warmKey = key;
       const ul = el('ul');
@@ -1286,7 +1283,6 @@ export default {
         el('div', 'hd', `Échauffement · ${M.name}`),
         el('div', 'sub', `La partie commence dans ${s} s · rien ne compte, entraîne-toi !`),
         ul,
-        el('div', 'rdy' + (ready.has(api.me) ? ' ok' : ''), ready.has(api.me) ? `Tu es prêt · ${n}/${players.length} prêts` : `Entrée : je suis prêt · ${n}/${players.length} prêts`),
       );
     }
 
@@ -1305,7 +1301,6 @@ export default {
       teamRounds = d.teamRounds || [0, 0];
       setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
-      ready = new Set(d.ready || []);
       if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
       if (d.dark > 0) world.env?.({ ev: 'dark', dur: d.dark });
       for (const p of d.players) {
@@ -1391,9 +1386,7 @@ export default {
         case 'ping': api.send({ a: 'pong', t: d.t }); if (Number.isFinite(d.rtt)) ping = d.rtt; break;
         case 'phase': setPhase(d.phase, d.round, d.phaseIn); if (!locked) renderMenu(); break;
         case 'warm': {
-          if (Array.isArray(d.ready)) ready = new Set(d.ready);
           if (d.end) {
-            ready = new Set();
             setScores(d.scores);
             if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
           }
@@ -1886,7 +1879,6 @@ export default {
       if (e.repeat && k !== 'f' && k !== 'b' && k !== 'l' && k !== 'r') { keys[k] = true; return; }
       if (k === 'class') { if (phase !== 'over') { if (!locked && menuTab === 'classe') lock(); else openMenu('classe'); } return; }
       if (!locked && menuTab === 'classe' && k[0] === 'w') { chooseClass(Number(k[1]) - 1); return; }
-      if (k === 'ready') { if (phase === 'warmup' && !ready.has(api.me)) api.send({ a: 'ready' }); return; }
       if (k === 'jump') me.jumpBuf = MOVE.jumpBuffer;
       if (k === 'reload') startReload(performance.now());
       if (k === 'inspect' && locked) startInspect();
