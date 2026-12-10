@@ -684,6 +684,13 @@ function grow(map) {
   return map;
 }
 
+// Tous les blocs ont la même forme (8 cases, pente = 0 si aucune) : le moteur JavaScript garde ainsi les
+// fonctions de collision optimisées (lire une case absente les ralentissait à chaque pas de physique).
+function normBoxes(map) {
+  for (const b of map.boxes) { b[6] ??= 'concrete'; if (b[7] === undefined) b[7] = 0; }
+  return map;
+}
+
 export const MAPS = [
   STATION,
   {
@@ -726,7 +733,7 @@ export const MAPS = [
     boxes: buildVille(),
     spawns: spawnSet(VILLE_A, VILLE_X),
   },
-].map(grow).map(liftSpawns).map(fillProps);
+].map(grow).map(liftSpawns).map(fillProps).map(normBoxes);
 // Carte proposée par défaut pour chaque mode
 // Taille des cartes selon le mode : 1 contre 1 et 2 contre 2 sur les petites et moyennes, chacun pour soi sur les grandes.
 export const MODE_SIZES = { duel: ['petite', 'moyenne'], equipes: ['petite', 'moyenne'], ffa: ['grande', 'très grande'] };
