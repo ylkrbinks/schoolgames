@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arène — guide de style</title>
+<link rel="preload" href="../fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="ui-tokens.css">
+<style>
+  /* mise en page du guide uniquement (les composants viennent de ui-tokens.css) */
+  html, body { margin: 0; min-height: 100%; background: var(--ink-900); }
+  .sg { position: relative; z-index: 1; max-width: clamp(1100px, 82vw, 3300px); margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--sp-6); }
+  .sg-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-6); }
+  .sg-opts { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; padding: var(--sp-3) var(--sp-4); }
+  .sg-nav { position: sticky; top: var(--sp-2); z-index: 20; display: flex; gap: var(--sp-1); flex-wrap: wrap; margin-bottom: var(--sp-5); }
+  .sg-nav a { text-decoration: none; }
+  section.panel { margin: var(--sp-6) 0 var(--sp-5); scroll-margin-top: 90px; }
+  .sg-row { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; margin: var(--sp-3) 0; }
+  .sg-grid { display: grid; gap: var(--sp-4); }
+  .sg-cap { font-size: var(--fs-sm); color: var(--text-dim); margin: var(--sp-2) 0 var(--sp-3); max-width: 70em; }
+  .sg-cap b { color: var(--white); }
+  h3.title { margin: var(--sp-5) 0 var(--sp-2); }
+  /* couleurs */
+  .swatches { grid-template-columns: repeat(auto-fill, minmax(clamp(180px, 13vw, 380px), 1fr)); }
+  .sw { border: var(--bw) solid var(--outline); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-hard); background: var(--ink-800); }
+  .sw > div { display: grid; grid-template-columns: 1fr 2fr 1fr; height: 70px; }
+  .sw p { margin: 0; padding: 0.5em 0.7em; font-size: var(--fs-xs); font-weight: 700; }
+  .sw p code { color: var(--text-dim); font-weight: 500; }
+  .inks { display: flex; border: var(--bw) solid var(--outline); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-hard); }
+  .inks div { flex: 1; height: 64px; display: flex; align-items: flex-end; padding: 0.3em 0.5em; font-size: var(--fs-xs); font-weight: 700; }
+  /* typo */
+  .type-stack > * { margin: 0 0 var(--sp-3); }
+  /* icônes */
+  .icons { grid-template-columns: repeat(auto-fill, minmax(clamp(100px, 7vw, 200px), 1fr)); gap: var(--sp-2); }
+  .icon-cell { display: flex; flex-direction: column; align-items: center; gap: 0.4em; padding: 0.9em 0.3em 0.6em; border-radius: var(--r-md); background: var(--ink-800); border: 2px solid var(--ink-600); color: var(--secondary-l); font-size: var(--fs-xs); cursor: default; transition: background var(--t-med), transform var(--t-med) var(--ease-back); }
+  .icon-cell:hover { background: var(--ink-600); color: var(--white); transform: translateY(-3px); }
+  .icon-cell .ico { width: 2.2em; height: 2.2em; }
+  .icon-cell span { color: var(--ink-300); font-weight: 700; }
+  .arts { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .art-cell { display: flex; flex-direction: column; align-items: center; gap: 0.5em; padding: var(--sp-3); border-radius: var(--r-md); background: var(--ink-800); border: 2px solid var(--ink-600); font-weight: 700; font-size: var(--fs-sm); }
+  .art-cell .art { width: clamp(90px, 6vw, 200px); height: clamp(90px, 6vw, 200px); }
+  .weapons { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .weapon-cell { padding: var(--sp-3); border-radius: var(--r-md); background: var(--ink-800); border: 2px solid var(--ink-600); color: var(--ink-100); font-weight: 700; font-size: var(--fs-sm); }
+  .weapon-cell .ico-weapon { width: 100%; height: clamp(60px, 4.2vw, 140px); margin-bottom: 0.4em; transition: transform var(--t-slow) var(--ease-back); }
+  .weapon-cell:hover .ico-weapon { animation: swing 700ms var(--ease-out); }
+  /* cartes */
+  .modes { grid-template-columns: repeat(auto-fill, minmax(clamp(240px, 17vw, 560px), 1fr)); }
+  .items { grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 10vw, 300px), 1fr)); }
+  /* barres */
+  .bars { grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr); gap: var(--sp-5); }
+  .stat-line { display: grid; grid-template-columns: 8em 1fr 3em; gap: 0.8em; align-items: center; margin: 0.55em 0; font-weight: 700; font-size: var(--fs-sm); }
+  .stat-line .num { text-align: right; }
+  .stat-line .num.up { color: var(--green-l); }
+  .stat-line .num.down { color: var(--red-l); }
+  .xp-row { display: flex; align-items: center; gap: var(--sp-3); }
+  .lvl {
+    position: relative; display: grid; place-items: center; width: 3.4em; height: 3.4em; flex: none;
+    font-family: var(--font-display); font-size: var(--fs-md); color: var(--text-on-accent);
+  }
+  .lvl svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--accent); filter: drop-shadow(0 3px 0 var(--outline)); }
+  .lvl b { position: relative; font-weight: 400; }
+  /* animations */
+  .demo-stage { position: relative; min-height: 190px; border-radius: var(--r-lg); background: rgba(14, 6, 36, 0.5); border: 2px dashed var(--ink-500); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .demo-cascade { display: flex; gap: var(--sp-3); }
+  .demo-cascade span { width: clamp(56px, 4vw, 120px); height: clamp(56px, 4vw, 120px); border-radius: var(--r-md); border: var(--bw) solid var(--outline); box-shadow: var(--shadow-hard); }
+  .demo-cascade span:nth-child(5n + 1) { background: var(--accent); }
+  .demo-cascade span:nth-child(5n + 2) { background: var(--pink); }
+  .demo-cascade span:nth-child(5n + 3) { background: var(--secondary); }
+  .demo-cascade span:nth-child(5n + 4) { background: var(--green); }
+  .demo-cascade span:nth-child(5n) { background: var(--primary-l); }
+  .count-big { font-size: var(--fs-xxl); color: var(--accent-l); -webkit-text-stroke: var(--bw) var(--outline); paint-order: stroke fill; text-shadow: 0 5px 0 var(--outline); }
+  .sg footer { margin-top: var(--sp-6); text-align: center; color: var(--text-dim); font-size: var(--fs-sm); }
+  @media (max-width: 900px) { .bars { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body class="ui">
+<div id="bg"></div>
+<main class="sg">
+
+  <header class="sg-top">
+    <div>
+      <h1 class="game-logo" aria-label="Arène"><span style="--i:0">A</span><span style="--i:1">r</span><span style="--i:2">è</span><span style="--i:3">n</span><span style="--i:4">e</span></h1>
+      <p class="label" style="margin-top:var(--sp-3)">Nom provisoire · guide de style « Arcade coloré » · étape 1</p>
+    </div>
+    <div class="panel panel--glass sg-opts">
+      <label class="switch"><input type="checkbox" id="opt-sfx"><span class="track"></span>Sons</label>
+      <label class="switch"><input type="checkbox" id="opt-music"><span class="track"></span>Musique</label>
+      <label class="switch"><input type="checkbox" id="opt-reduce"><span class="track"></span>Réduire les animations</label>
+      <label class="switch"><input type="checkbox" id="opt-eco"><span class="track"></span>Mode économie</label>
+      <label class="switch"><input type="checkbox" id="opt-cb"><span class="track"></span>Daltonisme</label>
+      <button class="btn btn--sm btn--secondary anim-host" id="replay" data-sfx="confirm"><svg class="ico" data-i="refresh"></svg>Rejouer les entrées</button>
+    </div>
+  </header>
+
+  <nav class="sg-nav panel panel--glass" aria-label="Sections" style="padding:var(--sp-2)">
+    <a class="btn btn--sm btn--ghost" href="#couleurs">Couleurs</a>
+    <a class="btn btn--sm btn--ghost" href="#typo">Typographie</a>
+    <a class="btn btn--sm btn--ghost" href="#boutons">Boutons</a>
+    <a class="btn btn--sm btn--ghost" href="#panneaux">Panneaux</a>
+    <a class="btn btn--sm btn--ghost" href="#badges">Badges</a>
+    <a class="btn btn--sm btn--ghost" href="#barres">Barres</a>
+    <a class="btn btn--sm btn--ghost" href="#onglets">Onglets</a>
+    <a class="btn btn--sm btn--ghost" href="#cartes">Cartes</a>
+    <a class="btn btn--sm btn--ghost" href="#formulaires">Formulaires</a>
+    <a class="btn btn--sm btn--ghost" href="#chargement">Chargement</a>
+    <a class="btn btn--sm btn--ghost" href="#animations">Animations</a>
+    <a class="btn btn--sm btn--ghost" href="#icones">Icônes</a>
+  </nav>
+
+  <!-- ===== COULEURS ===== -->
+  <section class="panel" id="couleurs">
+    <div class="ribbon"><svg class="ico" data-i="palette"></svg>Couleurs</div>
+    <p class="sg-cap">Chaque couleur existe en <b>claire / base / foncée</b> pour les dégradés et les ombres. Les neutres sont <b>violacés</b>, jamais gris, et le contour « sticker » est un violet presque noir.</p>
+    <div class="sg-grid swatches" id="swatches"></div>
+    <h3 class="title title--md">Neutres</h3>
+    <div class="inks" id="inks"></div>
+    <h3 class="title title--md">Équipes et raretés</h3>
+    <div class="sg-row">
+      <span class="team-mark team-mark--a">Équipe rouge</span>
+      <span class="team-mark team-mark--b">Équipe bleue</span>
+      <span class="badge badge--common badge--straight">Commun</span>
+      <span class="badge badge--rare badge--straight">Rare</span>
+      <span class="badge badge--epic badge--straight">Épique</span>
+      <span class="badge badge--legend badge--straight">Légendaire</span>
+    </div>
+    <p class="sg-cap">Avec l'option <b>Daltonisme</b>, les équipes passent en orange / bleu clair et gardent leur forme (triangle / rond) en plus de la couleur.</p>
+  </section>
+
+  <!-- ===== TYPO ===== -->
+  <section class="panel panel--pink" id="typo">
+    <div class="ribbon"><svg class="ico" data-i="sparkle"></svg>Typographie</div>
+    <div class="type-stack">
+      <h2 class="title title--hero title--gradient">Victoire !</h2>
+      <h2 class="title title--xl">Choisis ton mode</h2>
+      <h2 class="title title--lg title--accent">Défi du jour</h2>
+      <h2 class="title title--md title--cyan">Titre de panneau</h2>
+      <p class="label">Étiquette · petites capitales espacées</p>
+      <p><span class="num" style="font-size:var(--fs-xxl);color:var(--accent-l)">1 250</span> <span class="num" style="font-size:var(--fs-xl)">27 / 30</span> <span class="num" style="font-size:var(--fs-lg);color:var(--green-l)">+100</span></p>
+      <p style="max-width:44em">Texte de lecture en <b>Rubik</b> : propre et lisible, même petit. Les titres sont en <b>Lilita One</b>, épais et arrondis, en majuscules avec un contour foncé et une ombre décalée. <span class="text-dim">Texte secondaire plus discret.</span></p>
+    </div>
+  </section>
+
+  <!-- ===== BOUTONS ===== -->
+  <section class="panel panel--accent" id="boutons">
+    <div class="ribbon"><svg class="ico" data-i="play"></svg>Boutons</div>
+    <p class="sg-cap">Survole : le bouton grossit, remonte et brille, l'icône s'anime. Clique : il s'écrase puis rebondit. Le bouton <b>JOUER</b> pulse et un reflet le traverse régulièrement.</p>
+    <div class="sg-row">
+      <button class="btn btn--accent btn--xl btn--play anim-host" data-sfx="confirm"><svg class="ico" data-i="play"></svg><span class="btn-stack">Jouer<span class="btn-sub">Dernier mode : Chacun pour soi</span></span></button>
+      <button class="btn btn--ghost anim-host"><svg class="ico" data-i="loadout"></svg>Choisir un mode</button>
+    </div>
+    <div class="sg-row">
+      <button class="btn anim-host"><svg class="ico" data-i="star"></svg>Primaire</button>
+      <button class="btn btn--accent anim-host"><svg class="ico" data-i="bolt"></svg>Action</button>
+      <button class="btn btn--secondary anim-host"><svg class="ico" data-i="users"></svg>Secondaire</button>
+      <button class="btn btn--pink anim-host"><svg class="ico" data-i="shop"></svg>Boutique</button>
+      <button class="btn btn--green anim-host" data-sfx="confirm"><svg class="ico" data-i="check"></svg>Prêt</button>
+      <button class="btn btn--red anim-host"><svg class="ico" data-i="flag"></svg>Rouges</button>
+      <button class="btn btn--blue anim-host"><svg class="ico" data-i="shield"></svg>Bleus</button>
+      <button class="btn btn--ghost anim-host" data-sfx="back"><svg class="ico" data-i="back"></svg>Retour</button>
+    </div>
+    <div class="sg-row">
+      <button class="btn btn--cut btn--lg anim-host"><svg class="ico" data-i="swords"></svg>Coins coupés</button>
+      <button class="btn btn--cut btn--accent btn--lg anim-host"><svg class="ico" data-i="crosshair"></svg>Créer</button>
+      <button class="btn btn--sm anim-host"><svg class="ico" data-i="copy"></svg>Petit</button>
+      <button class="btn btn--lg btn--secondary anim-host"><svg class="ico" data-i="key"></svg>Grand</button>
+    </div>
+    <h3 class="title title--md">États</h3>
+    <div class="sg-row">
+      <button class="btn btn--accent">Normal</button>
+      <button class="btn btn--accent is-pressed" id="btn-pressed">Actif (appuyé)</button>
+      <button class="btn btn--accent" disabled>Désactivé</button>
+      <span class="tip-wrap" data-tip="Débloqué au niveau 10"><button class="btn is-locked"><svg class="ico" data-i="lock"></svg>Verrouillé</button></span>
+      <button class="btn btn--green anim-host" id="btn-load"><svg class="ico" data-i="check"></svg>Équiper (chargement)</button>
+    </div>
+    <h3 class="title title--md">Boutons-icônes de navigation</h3>
+    <div class="sg-row" id="nav-demo"></div>
+  </section>
+
+  <!-- ===== PANNEAUX ===== -->
+  <section class="panel panel--cyan" id="panneaux">
+    <div class="ribbon"><svg class="ico" data-i="map"></svg>Panneaux</div>
+    <div class="sg-grid" style="grid-template-columns:repeat(auto-fill,minmax(clamp(240px,17vw,600px),1fr));margin-top:var(--sp-5)">
+      <div class="panel"><div class="ribbon"><svg class="ico" data-i="calendar"></svg>Défi du jour</div><p>Fais <b>5 éliminations à la tête</b>.</p><div class="bar bar--xp" style="--v:.6"><i></i></div><p class="label" style="margin-top:.6em">3 / 5 · récompense 150 <svg class="ico" data-i="coin" style="width:1.2em;height:1.2em;color:var(--accent)"></svg></p></div>
+      <div class="panel panel--pink"><div class="ribbon"><svg class="ico" data-i="fire"></svg>Événement</div><p>Week-end double XP sur toutes les cartes.</p></div>
+      <div class="panel panel--green"><div class="ribbon"><svg class="ico" data-i="users"></svg>Amis</div><p><span class="team-mark team-mark--b" style="color:var(--green)">3 en ligne</span></p></div>
+      <div class="panel panel--glass panel--accent"><div class="ribbon"><svg class="ico" data-i="eye"></svg>Verre</div><p>Fond flouté (coupé en mode économie).</p></div>
+      <div class="panel panel--cut panel--cyan"><p class="title title--md">Coins coupés</p><p class="text-dim">Variante en biseau pour les écrans de combat.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== BADGES ===== -->
+  <section class="panel panel--pink" id="badges">
+    <div class="ribbon"><svg class="ico" data-i="medal"></svg>Badges et pastilles</div>
+    <div class="sg-row">
+      <span class="badge badge--new"><svg class="ico" data-i="sparkle"></svg>Nouveau</span>
+      <span class="badge badge--hot"><svg class="ico" data-i="fire"></svg>Populaire</span>
+      <span class="badge badge--soon"><svg class="ico" data-i="clock"></svg>Bientôt</span>
+      <span class="badge badge--accent"><svg class="ico" data-i="star"></svg>MVP</span>
+      <span class="badge badge--cyan"><svg class="ico" data-i="headshot"></svg>Tête</span>
+      <span class="badge"><svg class="ico" data-i="crown"></svg>Niveau 12</span>
+    </div>
+    <div class="sg-row">
+      <span style="position:relative;display:inline-flex"><button class="btn-icon anim-host" style="--tint:var(--accent-l)"><svg class="ico" data-i="quests"></svg>Quêtes</button><span class="pip">3</span></span>
+      <span style="position:relative;display:inline-flex"><button class="btn-icon anim-host" style="--tint:var(--pink-l)"><svg class="ico" data-i="shop"></svg>Boutique</button><span class="pip pip--new">New</span></span>
+    </div>
+  </section>
+
+  <!-- ===== BARRES ===== -->
+  <section class="panel" id="barres">
+    <div class="ribbon"><svg class="ico" data-i="stats"></svg>Barres</div>
+    <div class="sg-grid bars">
+      <div>
+        <h3 class="title title--md" style="margin-top:0">Expérience</h3>
+        <div class="xp-row">
+          <div class="lvl"><svg viewBox="0 0 24 24"><path id="lvl-star" fill="currentColor" stroke="#1a0940" stroke-width="1.6" stroke-linejoin="round"/></svg><b id="lvl-num">12</b></div>
+          <div style="flex:1">
+            <div class="bar bar--xp bar--lg" id="xp-bar" style="--v:.35"><i></i></div>
+            <p class="label" style="margin:.5em 0 0"><span class="num" id="xp-num">875</span> / 2 500 XP</p>
+          </div>
+        </div>
+        <div class="sg-row"><button class="btn btn--accent btn--sm anim-host" id="xp-go"><svg class="ico" data-i="plus"></svg>+ 900 XP</button></div>
+        <h3 class="title title--md">Autres couleurs</h3>
+        <div class="bar" style="--v:.8;margin:.7em 0"><i></i></div>
+        <div class="bar bar--pink" style="--v:.5;margin:.7em 0"><i></i></div>
+        <div class="bar bar--green bar--sm" style="--v:.3;margin:.7em 0"><i></i></div>
+      </div>
+      <div>
+        <h3 class="title title--md" style="margin-top:0">Stats comparées</h3>
+        <p class="sg-cap">Survole une autre arme : la différence apparaît en <b style="color:var(--green-l)">vert</b> ou <b style="color:var(--red-l)">rouge</b>.</p>
+        <div class="tabs" id="cmp-tabs" role="tablist" aria-label="Comparer avec"></div>
+        <div id="stats" style="margin-top:var(--sp-3)"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ONGLETS ===== -->
+  <section class="panel panel--cyan" id="onglets">
+    <div class="ribbon"><svg class="ico" data-i="settings"></svg>Onglets</div>
+    <p class="sg-cap">Au clavier : <span class="kbd">Tab</span> pour entrer, <span class="kbd">←</span> <span class="kbd">→</span> pour changer.</p>
+    <div class="tabs" role="tablist" aria-label="Paramètres" id="tabs-demo">
+      <button class="tab anim-host" role="tab" data-tab="ctrl" aria-selected="true"><svg class="ico" data-i="keyboard"></svg>Contrôles</button>
+      <button class="tab anim-host" role="tab" data-tab="video"><svg class="ico" data-i="monitor"></svg>Vidéo</button>
+      <button class="tab anim-host" role="tab" data-tab="audio"><svg class="ico" data-i="volume"></svg>Audio</button>
+      <button class="tab anim-host" role="tab" data-tab="ui"><svg class="ico" data-i="crosshair"></svg>Interface</button>
+      <button class="tab anim-host" role="tab" data-tab="acc"><svg class="ico" data-i="user"></svg>Compte</button>
+    </div>
+    <p id="tab-out" class="title title--md" style="margin-top:var(--sp-3)">Contrôles</p>
+  </section>
+
+  <!-- ===== CARTES ===== -->
+  <section class="panel panel--accent" id="cartes">
+    <div class="ribbon"><svg class="ico" data-i="swords"></svg>Cartes</div>
+    <p class="sg-cap">Les cartes se soulèvent et s'inclinent selon la souris. Les modes <b>bientôt</b> restent colorés mais ne se cliquent pas.</p>
+    <div class="sg-grid modes" id="modes"></div>
+    <h3 class="title title--md">Objets (armes, apparences) et raretés</h3>
+    <div class="sg-grid items" id="items"></div>
+  </section>
+
+  <!-- ===== FORMULAIRES ===== -->
+  <section class="panel panel--green" id="formulaires">
+    <div class="ribbon"><svg class="ico" data-i="keyboard"></svg>Formulaires</div>
+    <div class="sg-grid" style="grid-template-columns:repeat(auto-fill,minmax(clamp(280px,20vw,700px),1fr))">
+      <div>
+        <p class="label">Interrupteurs</p>
+        <div class="sg-row"><label class="switch"><input type="checkbox" checked><span class="track"></span>Ombres</label><label class="switch"><input type="checkbox"><span class="track"></span>Afficher les FPS</label></div>
+        <p class="label">Curseurs</p>
+        <label class="stat-line" style="grid-template-columns:7em 1fr 3em">Sensibilité<input class="slider" type="range" min="1" max="100" value="45" data-out="s1"><span class="num" id="s1">45</span></label>
+        <label class="stat-line" style="grid-template-columns:7em 1fr 3em">Champ de vision<input class="slider" type="range" min="70" max="120" value="95" data-out="s2"><span class="num" id="s2">95</span></label>
+      </div>
+      <div>
+        <p class="label">Champ de texte</p>
+        <input class="field" id="code-field" placeholder="Code de la partie (4 chiffres)" maxlength="4" inputmode="numeric">
+        <div class="sg-row"><button class="btn btn--secondary btn--sm anim-host" id="code-go"><svg class="ico" data-i="key"></svg>Rejoindre</button><span class="text-dim" id="code-msg" style="font-size:var(--fs-sm)">Essaie un code faux pour voir l'erreur.</span></div>
+        <p class="label">Touches et infobulles</p>
+        <div class="sg-row"><span class="kbd">Z</span><span class="kbd">Q</span><span class="kbd">S</span><span class="kbd">D</span><span class="kbd">Espace</span><span class="kbd">Maj</span>
+          <span class="tip-wrap" data-tip="Clic gauche : taille · clic droit : estoc"><span class="btn-icon btn-icon--round anim-host" tabindex="0"><svg class="ico" data-i="info"></svg></span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== CHARGEMENT ===== -->
+  <section class="panel panel--pink" id="chargement">
+    <div class="ribbon"><svg class="ico" data-i="refresh"></svg>Chargement</div>
+    <div class="sg-row">
+      <div class="loader" role="status" aria-label="Chargement"></div>
+      <span class="dots" role="status" aria-label="Recherche de joueurs"><i></i><i></i><i></i></span>
+      <span class="title title--md">Recherche de joueurs</span>
+      <button class="btn btn--accent is-loading">Lancer<span class="spin-inline"></span></button>
+    </div>
+  </section>
+
+  <!-- ===== ANIMATIONS ===== -->
+  <section class="panel" id="animations">
+    <div class="ribbon"><svg class="ico" data-i="bolt"></svg>Animations</div>
+    <p class="sg-cap">Tout bouge avec <b>transform / opacity</b> seulement (60 images/s). Avec « Réduire les animations » (ou le réglage du système), tout devient instantané.</p>
+    <div class="sg-row">
+      <button class="btn btn--sm anim-host" id="a-cascade"><svg class="ico" data-i="sparkle"></svg>Entrée en cascade</button>
+      <button class="btn btn--sm btn--pink anim-host" id="a-wipe"><svg class="ico" data-i="next"></svg>Transition d'écran</button>
+      <button class="btn btn--sm btn--accent anim-host" id="a-callout"><svg class="ico" data-i="skull"></svg>Message de kill</button>
+      <button class="btn btn--sm btn--green anim-host" id="a-confetti" data-sfx="unlock"><svg class="ico" data-i="trophy"></svg>Confettis</button>
+      <button class="btn btn--sm btn--secondary anim-host" id="a-count"><svg class="ico" data-i="stats"></svg>Compteur</button>
+      <button class="btn btn--sm btn--red anim-host" id="a-shake" data-sfx="error"><svg class="ico" data-i="warning"></svg>Erreur</button>
+    </div>
+    <div class="demo-stage" id="stage"><div class="demo-cascade" id="cascade"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
+    <div class="sg-row">
+      <span class="float" style="display:inline-flex;color:var(--secondary-l)"><svg class="ico" data-i="star" style="width:3em;height:3em"></svg></span><span class="label">Flotte</span>
+      <span class="breathe" style="display:inline-flex;color:var(--pink-l)"><svg class="ico" data-i="heart" style="width:3em;height:3em"></svg></span><span class="label">Respire</span>
+      <span class="sway" style="display:inline-flex;color:var(--accent-l)"><svg class="ico" data-i="trophy" style="width:3em;height:3em"></svg></span><span class="label">Se balance</span>
+    </div>
+  </section>
+
+  <!-- ===== ICÔNES ===== -->
+  <section class="panel panel--cyan" id="icones">
+    <div class="ribbon"><svg class="ico" data-i="star"></svg>Icônes</div>
+    <p class="sg-cap">Même grille (24), même trait (2,2), mêmes bouts arrondis, remplissage léger pour le volume. Survole pour voir l'animation de chacune.</p>
+    <div class="sg-grid icons" id="icons"></div>
+    <h3 class="title title--md">Illustrations des modes</h3>
+    <div class="sg-grid arts" id="arts"></div>
+    <h3 class="title title--md">Silhouettes des armes</h3>
+    <div class="sg-grid weapons" id="weapons"></div>
+  </section>
+
+  <footer>Arène · design system v1 · tout est dans <code>public/ui/ui-tokens.css</code> et <code>public/ui/icons.js</code></footer>
+</main>
+<script type="module" src="styleguide.js"></script>
+</body>
+</html>
