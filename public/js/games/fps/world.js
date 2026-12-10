@@ -4,6 +4,7 @@
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry, mergeGeometries } from '../../../vendor/three-addons.js';
 import { buildStation } from './maps/station.view.js';
+import { nuance } from './nuance.js';
 
 // ---------- textures en pixels ----------
 let seed = 12345;
@@ -22,12 +23,16 @@ function tint(c, k) {
   return (f(r) << 16) | (f(g) << 8) | f(b);
 }
 function pixTex(px, meters, draw) {
-  const [c, g] = canvas(px);
-  draw(g, px);
+  const [c0, g0] = canvas(px);
+  draw(g0, px);
+  // Agrandi x2 sans lissage (les traits restent nets), puis filtré en douceur : fini les gros pixels.
+  const [c, g] = canvas(px * 2);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(c0, 0, 0, px * 2, px * 2);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.NearestFilter; // gros pixels nets
+  t.magFilter = THREE.LinearFilter;
   t.anisotropy = 4;
   t.userData.meters = meters;
   return t;
@@ -872,8 +877,8 @@ export function buildWorld(map, quality, renderer) {
     fragmentShader: `varying vec3 vP;
       void main(){
         float h = vP.y;
-        vec3 top = vec3(0.16,0.52,0.98);
-        vec3 hor = vec3(0.78,0.92,1.0);
+        vec3 top = vec3(0.30,0.53,0.80);
+        vec3 hor = vec3(0.80,0.88,0.94);
         vec3 c = mix(hor, top, smoothstep(-0.02, 0.6, h));
         vec3 sd = normalize(vec3(0.45, 0.8, 0.25));
         float s = max(dot(vP, sd), 0.0);
@@ -883,7 +888,7 @@ export function buildWorld(map, quality, renderer) {
   });
   const skyR = Math.max(480, R0 * 2 + 420);
   scene.add(new THREE.Mesh(new THREE.SphereGeometry(skyR, 32, 16), skyMat));
-  scene.fog = new THREE.Fog(0xc7e6ff, Math.max(90, R0 * 1.1), Math.max(330, R0 * 3.2));
+  scene.fog = new THREE.Fog(0xcbdbe8, Math.max(90, R0 * 1.1), Math.max(330, R0 * 3.2));
   if (renderer) {
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat));
@@ -916,6 +921,7 @@ export function buildWorld(map, quality, renderer) {
     sun.position.set(sx + sunOff.x, sunOff.y, sz + sunOff.z);
     sun.target.position.set(sx, 0, sz);
   };
+  nuance(scene, 0.68);
   return { scene, mats: M, follow };
 }
 

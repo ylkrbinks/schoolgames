@@ -1,4 +1,4 @@
-// Station Fantôme : station de métro moderne aux couleurs vives, en intérieur.
+// Station Fantôme : station de métro moderne aux tons nuancés, en intérieur.
 // Données partagées navigateur / serveur (aucune dépendance à Three.js).
 //
 // Repère : x de -26 (ouest) à 26 (est), z de -15 (sud) à 15 (nord). y = 0 au niveau des quais.

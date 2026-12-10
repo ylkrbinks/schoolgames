@@ -5,6 +5,7 @@
 // train / gyrophare). La 4e lumière ponctuelle est la lueur des tirs, gérée par le jeu.
 import * as THREE from '../../../../vendor/three.min.js';
 import { mergeGeometries, RoomEnvironment } from '../../../../vendor/three-addons.js';
+import { nuance } from '../nuance.js';
 
 let seed = 777;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -73,8 +74,8 @@ function makeTextures() {
     grime(g, 256, 256, dirt, 'rgba(60,60,70,A)', 30, 0.06);
     return tex(c, meters);
   };
-  T.tileW = tiles([[246, 247, 250], [240, 242, 246], [250, 250, 252]], '#cfd5dd', 2);
-  T.pillar = tiles([[18, 190, 196], [14, 176, 184], [26, 204, 210]], '#0b8f98', 1.5);
+  T.tileW = tiles([[236, 234, 228], [230, 228, 221], [241, 239, 233]], '#c4c0b6', 2);
+  T.pillar = tiles([[92, 142, 144], [84, 134, 137], [100, 150, 151]], '#4f7f81', 1.5);
   // Panneaux du tunnel : béton clair lisse, joints réguliers
   {
     const [c, g] = canvas(256);
@@ -90,7 +91,6 @@ function makeTextures() {
     const [c, g] = canvas(256);
     g.fillStyle = '#9ea7b1'; g.fillRect(0, 0, 256, 256);
     speckle(g, 256, 256, 2400, ['#a8b0b9', '#939ca6', '#b3bac2', '#8a939d']);
-    speckle(g, 256, 256, 90, ['#18bec4', '#ff7a2f', '#e6337a']);
     for (let i = 0; i <= 4; i++) { g.fillStyle = '#6e7883'; g.fillRect(i * 64, 0, 1.5, 256); g.fillRect(0, i * 64, 256, 1.5); }
     T.quai = tex(c, 2.4);
   }
@@ -136,10 +136,10 @@ function makeTextures() {
   // Murs des salles : soubassement bleu vif (1,2 m), haut blanc, liseré orange
   {
     const [c, g] = canvas(128, 256);
-    g.fillStyle = '#f3f5f8'; g.fillRect(0, 0, 128, 256);
+    g.fillStyle = '#ebe8e1'; g.fillRect(0, 0, 128, 256);
     const band = 256 - 256 * (1.2 / 3.4);
-    g.fillStyle = '#2f7df6'; g.fillRect(0, band, 128, 256 - band);
-    g.fillStyle = '#ff8a1f'; g.fillRect(0, band - 6, 128, 6);
+    g.fillStyle = '#4b647f'; g.fillRect(0, band, 128, 256 - band);
+    g.fillStyle = '#b8874f'; g.fillRect(0, band - 6, 128, 6);
     T.roomW = tex(c, 3.4);
   }
   // Tôle peinte (cabine, armoires, casiers, groupe électrogène) : aplats vifs, rivets
@@ -151,17 +151,17 @@ function makeTextures() {
     for (let x = 6; x < 128; x += 20) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, 6, 2, 2); g.fillRect(x, 120, 2, 2); }
     return tex(c, meters);
   };
-  T.booth = panel('#1f6fe0', '#1652a8', 1.5);
-  T.cabinet = panel('#dfe4e9', '#a7b0b9', 1);
+  T.booth = panel('#44607c', '#33495e', 1.5);
+  T.cabinet = panel('#cfd2d3', '#9da3a7', 1);
   T.metalDark = panel('#38414c', '#262d35', 1);
-  T.locker = panel('#ff7a2f', '#c95a1c', 0.6);
-  T.generator = panel('#ffc93c', '#c99a1e', 1.2);
+  T.locker = panel('#a5735a', '#7f5644', 0.6);
+  T.generator = panel('#bfa264', '#8f7744', 1.2);
   // Wagon : caisse blanche, bande magenta sous les fenêtres, quelques traces noires (il a brûlé)
   {
     const [c, g] = canvas(256);
-    g.fillStyle = '#eef2f6'; g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#e8336f'; g.fillRect(0, 52, 256, 20);
-    g.fillStyle = '#18bec4'; g.fillRect(0, 74, 256, 6);
+    g.fillStyle = '#e2e3e1'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#9a5563'; g.fillRect(0, 52, 256, 20);
+    g.fillStyle = '#5f8d8f'; g.fillRect(0, 74, 256, 6);
     for (let x = 0; x < 256; x += 64) { g.fillStyle = 'rgba(80,90,100,0.35)'; g.fillRect(x, 0, 2, 256); }
     grime(g, 256, 256, 8, 'rgba(30,30,35,A)', 40, 0.35);
     T.wagon = tex(c, 2.4);
@@ -169,7 +169,7 @@ function makeTextures() {
   // Caisses : bois clair, pochoir
   {
     const [c, g] = canvas(128);
-    g.fillStyle = '#d2a463'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#bf9a68'; g.fillRect(0, 0, 128, 128);
     for (let y = 0; y < 128; y += 21) { g.fillStyle = '#b2843f'; g.fillRect(0, y, 128, 2); for (let k = 0; k < 14; k++) { g.fillStyle = 'rgba(140,90,40,0.3)'; g.fillRect(rnd() * 128, y + 3 + rnd() * 16, 10 + rnd() * 20, 1); } }
     g.strokeStyle = '#a57636'; g.lineWidth = 10; g.strokeRect(5, 5, 118, 118);
     g.lineWidth = 8; g.beginPath(); g.moveTo(8, 8); g.lineTo(120, 120); g.stroke();
@@ -181,21 +181,21 @@ function makeTextures() {
     const [c, g] = canvas(64);
     g.fillStyle = '#b9bfc5'; g.fillRect(0, 0, 64, 64);
     speckle(g, 64, 64, 200, ['#c4c9ce', '#adb3b9']);
-    g.fillStyle = '#ffc93c'; g.fillRect(0, 0, 64, 6);
+    g.fillStyle = '#c9a54e'; g.fillRect(0, 0, 64, 6);
     T.step = tex(c, 0.38);
   }
   // Tissu des banquettes : bleu vif à motif
   {
     const [c, g] = canvas(64);
-    g.fillStyle = '#2f6fe8'; g.fillRect(0, 0, 64, 64);
-    for (let y = 0; y < 64; y += 8) for (let x = 0; x < 64; x += 8) { g.fillStyle = (x + y) % 16 ? '#18bec4' : '#ff7a2f'; g.fillRect(x + 3, y + 3, 2, 2); }
+    g.fillStyle = '#4c5f7c'; g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 8) for (let x = 0; x < 64; x += 8) { g.fillStyle = (x + y) % 16 ? '#6f8fa0' : '#a5826a'; g.fillRect(x + 3, y + 3, 2, 2); }
     T.seat = tex(c, 0.5);
   }
   return T;
 }
 
 // Panneau de texte (signalétique de la station, entièrement inventée)
-function signTex(lines, { w = 512, h = 96, bg = '#1f6fe0', fg = '#ffffff', border = '#ffffff', font = 'bold 54px sans-serif', arrow = 0 } = {}) {
+function signTex(lines, { w = 512, h = 96, bg = '#34506c', fg = '#f2f0ea', border = '#f2f0ea', font = 'bold 54px sans-serif', arrow = 0 } = {}) {
   const [c, g] = canvas(w, h);
   g.fillStyle = bg; g.fillRect(0, 0, w, h);
   if (border) { g.strokeStyle = border; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16); }
@@ -268,9 +268,9 @@ function graffitiTex(word, col) {
 function networkTex() {
   const [c, g] = canvas(256);
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#1f6fe0'; g.fillRect(0, 0, 256, 34);
+  g.fillStyle = '#34506c'; g.fillRect(0, 0, 256, 34);
   g.fillStyle = '#ffffff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.fillText('PLAN DU RÉSEAU', 128, 24);
-  const cols = ['#e8336f', '#18bec4', '#ffb21f', '#2f6fe8', '#7c4dff'];
+  const cols = ['#b0566a', '#4f8f92', '#c9a04e', '#4c6f9c', '#7d6a9c'];
   for (const col of cols) {
     g.strokeStyle = col; g.lineWidth = 6; g.lineJoin = 'round'; g.beginPath();
     let x = 20 + rnd() * 40, y = 50 + rnd() * 180; g.moveTo(x, y);
@@ -357,20 +357,20 @@ export function buildStation(map, quality, renderer) {
     rail: std({ color: 0x8d949a, roughness: 0.35, metalness: 0.85 }),
     rust: lam({ color: 0x5a3b28 }),
     sleeper: lam({ color: 0x6b5644 }),
-    yellow: lam({ color: 0xffc21a }),
-    white: lam({ color: 0xf4f6f8 }),
-    black: lam({ color: 0x1b1f26 }),
-    darkGreen: lam({ color: 0x14408f }),
-    wood: lam({ color: 0xc8955a }),
-    red: lam({ color: 0xe8336f }),
-    binGreen: lam({ color: 0x18bec4 }),
+    yellow: lam({ color: 0xcfa940 }),
+    white: lam({ color: 0xeceae4 }),
+    black: lam({ color: 0x1e2228 }),
+    darkGreen: lam({ color: 0x2f3d4f }),
+    wood: lam({ color: 0xb08a5e }),
+    red: lam({ color: 0x9a5563 }),
+    binGreen: lam({ color: 0x5f8d8f }),
     rubber: lam({ color: 0x1d1d1f }),
-    sofa: lam({ color: 0xff7a2f }),
-    fridge: lam({ color: 0xf4f6f8 }),
+    sofa: lam({ color: 0x9c6b54 }),
+    fridge: lam({ color: 0xe6e5e0 }),
     concrete: lam({ color: 0xa9b0b7 }),
     cable: lam({ color: 0x23272e }),
-    pipe: std({ color: 0x18bec4, roughness: 0.4, metalness: 0.3 }),
-    pipeRed: std({ color: 0xff7a2f, roughness: 0.4, metalness: 0.3 }),
+    pipe: std({ color: 0x6a8f91, roughness: 0.45, metalness: 0.3 }),
+    pipeRed: std({ color: 0x9c6b54, roughness: 0.45, metalness: 0.3 }),
     water: std({ color: 0x40505e, roughness: 0.03, metalness: 0.4, transparent: true, opacity: 0.6 }),
     // Émissifs (pas de vraie lumière : coût nul). Les néons clignotants et l'éclairage de secours changent de couleur.
     neonA: new THREE.MeshBasicMaterial({ color: 0xf4fbff }),
@@ -384,7 +384,7 @@ export function buildStation(map, quality, renderer) {
     emergency: new THREE.MeshBasicMaterial({ color: 0x220000 }),
     exitSign: new THREE.MeshBasicMaterial({ color: 0x2bd46b }),
     beacon: new THREE.MeshBasicMaterial({ color: 0x3a0a08 }),
-    vendGlow: new THREE.MeshBasicMaterial({ color: 0x9fe8ff }),
+    vendGlow: new THREE.MeshBasicMaterial({ color: 0xc4dde4 }),
     screen: new THREE.MeshBasicMaterial({ color: 0x3f8fd0 }),
     led: new THREE.MeshBasicMaterial({ color: 0x48ff7a }),
     ledRed: new THREE.MeshBasicMaterial({ color: 0xff3b30 }),
@@ -395,7 +395,7 @@ export function buildStation(map, quality, renderer) {
   };
   const neonBase = new THREE.Color(0xf4fbff);
   const neonWarm = new THREE.Color(0xfff1d6);
-  const LED = { ledCyan: new THREE.Color(0x19e3ff), ledPink: new THREE.Color(0xff2f86), ledOrange: new THREE.Color(0xff8a1f) };
+  const LED = { ledCyan: new THREE.Color(0x8fcfd4), ledPink: new THREE.Color(0xc98b98), ledOrange: new THREE.Color(0xd9a86a) };
 
   // ---------- accumulation des géométries (fusionnées par matériau à la fin) ----------
   const buckets = new Map();
@@ -977,7 +977,7 @@ export function buildStation(map, quality, renderer) {
     scene.environmentIntensity = 0.3;
     pm.dispose();
   }
-  const hemi = new THREE.HemisphereLight(0xe6efff, 0x5d5a55, 1.1);
+  const hemi = new THREE.HemisphereLight(0xeef1f5, 0x5d5a55, 1.05);
   scene.add(hemi);
   // Directionnelle presque verticale (la lumière « tombe » des néons) : seule source d'ombres.
   const sun = new THREE.DirectionalLight(0xfff8ee, 1.7);
@@ -990,7 +990,7 @@ export function buildStation(map, quality, renderer) {
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
   // 1) Néon vert qui grésille au-dessus du quai
-  const neonLight = new THREE.PointLight(0x7fefff, 18, 26, 1.4);
+  const neonLight = new THREE.PointLight(0xd6ecee, 16, 26, 1.4);
   neonLight.position.set(0, 6.3, -7.8);
   // 2) Lueur violette de la salle technique (là où est la puissance)
   const techLight = new THREE.PointLight(0xc04dff, 14, 9, 1.6);
@@ -1032,8 +1032,8 @@ export function buildStation(map, quality, renderer) {
     M.neonB.color.copy(neonBase).multiplyScalar((0.05 + 0.95 * P) * S.flick);
     M.lampWarm.color.copy(neonWarm).multiplyScalar(0.05 + 0.95 * P);
     for (const k in LED) M[k].color.copy(LED[k]).multiplyScalar(0.25 + 0.75 * P);
-    M.vendGlow.color.setHex(0x7fb6d9).multiplyScalar(0.1 + 0.9 * P);
-    M.screen.color.setHex(0x3f8fd0).multiplyScalar(0.35 + 0.65 * P);
+    M.vendGlow.color.setHex(0xc4dde4).multiplyScalar(0.1 + 0.9 * P);
+    M.screen.color.setHex(0x7fa6c4).multiplyScalar(0.35 + 0.65 * P);
     M.emergency.color.setRGB(0.03 + 0.97 * (1 - P), 0.01 * (1 - P), 0.005);
     M.powerGlow.color.setHex(0xc04dff).multiplyScalar(0.7 + 0.3 * Math.sin(S.t * 5));
 
@@ -1081,5 +1081,6 @@ export function buildStation(map, quality, renderer) {
   // Intensité de la coupure (0 = noir, 1 = allumé) et alerte en cours : pour l'interface et le son.
   const state = () => ({ power: S.power, warning: performance.now() < S.warnUntil, train: !!S.train });
 
+  nuance(scene, 0.82);
   return { scene, mats: M, follow: () => {}, update, env, shakeAt, state };
 }
