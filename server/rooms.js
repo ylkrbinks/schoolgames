@@ -5,6 +5,7 @@ const rooms = new Map(); // code -> Room
 const MAX_PLAYERS = 8;
 const MAX_ROOMS = 5000;
 const GRACE_MS = 20000; // temps laissé à un joueur déconnecté pour revenir
+const AUTO_START_MS = 15000; // partie rapide : lancement automatique
 
 // Options d'un jeu (ex. Arène : mode et carte), choisies par l'hôte dans le salon.
 function defaultOptions(gameId) {
@@ -37,6 +38,9 @@ class Room {
     this.options = defaultOptions('cartes');
     this.game = null;
     this.results = null;
+    this.public = false; // partie rapide : ouverte à tous, lancement automatique
+    this.autoAt = 0;
+    this.autoTimer = null;
   }
 
   // --- envoi de messages ---
@@ -65,10 +69,24 @@ class Room {
       playing: !!this.game,
       gamePlayers: this.game ? this.game.playerIds : [],
       results: this.results,
+      public: this.public,
+      autoAt: this.autoAt ? this.autoAt - Date.now() : 0, // ms avant le lancement automatique
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, connected: p.connected })),
     };
   }
-  sync() { this.broadcast(this.state()); }
+  sync() { this.scheduleAuto(); this.broadcast(this.state()); }
+  connectedCount() { return [...this.players.values()].filter((p) => p.connected).length; }
+
+  // Partie rapide : dès qu'on est au moins 2, la partie se lance toute seule après 15 s (l'hôte peut lancer avant).
+  scheduleAuto() {
+    const n = this.connectedCount();
+    const { min, max } = limitsOf(this.gameId, this.options);
+    const ok = this.public && !this.game && n >= Math.max(2, min) && n <= max;
+    if (!ok) { clearTimeout(this.autoTimer); this.autoTimer = null; this.autoAt = 0; return; }
+    if (this.autoTimer) return;
+    this.autoAt = Date.now() + AUTO_START_MS;
+    this.autoTimer = setTimeout(() => { this.autoTimer = null; this.autoAt = 0; if (!this.game) this.start(this.hostId); }, AUTO_START_MS);
+  }
 
   // --- joueurs ---
   attach(ws, name, token) {
@@ -104,6 +122,7 @@ class Room {
     clearTimeout(p.timer);
     this.players.delete(id);
     if (this.players.size === 0) {
+      clearTimeout(this.autoTimer);
       this.game?.destroy?.();
       rooms.delete(this.code);
       return;
@@ -190,6 +209,29 @@ export function handleConnection(ws) {
         }
         return;
       }
+      case 'quick': {
+        // Partie rapide : on rejoint une partie publique de ce jeu qui attend des joueurs, sinon on en ouvre une.
+        if (room) return;
+        const name = cleanName(msg.name);
+        const token = String(msg.token ?? '').slice(0, 40);
+        if (!name) return error('Choisis un pseudo.');
+        if (token.length < 8) return error('Erreur de connexion, recharge la page.');
+        if (!GAMES[msg.gameId]) return;
+        const open = [...rooms.values()]
+          .filter((r) => r.public && r.gameId === msg.gameId && !r.game && r.connectedCount() < limitsOf(r.gameId, r.options).max)
+          .sort((a, b) => b.connectedCount() - a.connectedCount())[0];
+        if (open) return enter(open, name, token);
+        if (rooms.size >= MAX_ROOMS) return error('Trop de parties en cours, réessaie plus tard.');
+        const r = new Room(newCode());
+        r.public = true;
+        r.gameId = msg.gameId;
+        r.options = defaultOptions(msg.gameId);
+        const fix = GAMES[msg.gameId].fixOptions;
+        if (r.options.mode) { r.options.mode = 'ffa'; if (fix) r.options = fix(r.options, 'mode'); } // Arène : chacun pour soi
+        rooms.set(r.code, r);
+        enter(r, name, token);
+        return;
+      }
       case 'ping':
         return reply({ t: 'pong' });
     }
@@ -206,7 +248,7 @@ export function handleConnection(ws) {
         break;
       }
       case 'select':
-        if (player.id === room.hostId && !room.game && GAMES[msg.gameId]) {
+        if (player.id === room.hostId && !room.game && !room.public && GAMES[msg.gameId]) {
           if (room.gameId !== msg.gameId) room.options = defaultOptions(msg.gameId);
           room.gameId = msg.gameId;
           room.sync();
@@ -230,7 +272,8 @@ export function handleConnection(ws) {
         break;
       }
       case 'stop':
-        if (player.id === room.hostId && room.game) room.endGame(null);
+        // « Quitter avec le groupe » : tout le monde revient au salon (partie rapide : seulement l'hôte).
+        if (room.game && (player.id === room.hostId || !room.public)) room.endGame(null);
         break;
       case 'g':
         if (room.game && room.game.playerIds.includes(player.id)) room.game.onMessage(player.id, msg.d || {});

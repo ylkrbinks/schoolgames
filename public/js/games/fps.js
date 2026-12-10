@@ -17,15 +17,17 @@ const MOVE = {
   stopSpeed: 4,
   crouchSpeed: 3.4,
   adsMul: 0.65, // en visant
-  gravity: 28, // gravité lourde : chute sèche
-  jump: 10.2, // ~1,85 m : on monte sur les caisses de 1,5 m
+  gravity: 32, // gravité lourde : saut court et sec
+  jump: 10.7, // ~1,8 m : on monte sur les caisses de 1,5 m
   jumpBuffer: 0.1, // appuyer sur Espace 100 ms avant de toucher le sol suffit
   fastFall: 16, // accroupi en l'air : on retombe plus vite
   slideMin: 5, // vitesse mini pour glisser
-  slideTime: 0.45,
-  slideFriction: 1.2,
-  slideBoost: 0.12, // +12 % à chaque glissade…
-  softCap: 28, // …de moins en moins près de 28 m/s
+  slideTime: 0.55,
+  slideFriction: 0.9,
+  slideBoost: 0.18, // +18 % à chaque glissade…
+  softCap: 30, // …de moins en moins près de 30 m/s
+  moonJump: 1.15, // lâcher l'accroupi juste avant de sauter en glissade : saut plus haut
+  airGain: 2.5, // virage aérien bien fait (Q/D + souris) : on gagne un peu de vitesse (m/s par seconde)
   airAccel: 2, // en l'air, avancer / reculer ne fait presque rien
   airControl: 22, // Q ou D + tourner la souris : la trajectoire suit le regard
   step: 0.55, // hauteur de marche franchie automatiquement
@@ -456,8 +458,12 @@ export default {
       me.jumpKick = 1;
       me.jumpBuf = 0;
       me.slideReady = true; // on pourra glisser en retombant
+      // « Saut lunaire » : accroupi lâché juste avant de sauter pendant une glissade.
+      const moon = me.moonT > 0;
+      if (moon) me.vel[1] = MOVE.jump * MOVE.moonJump;
+      me.moonT = 0;
       // Saut pendant une glissade : on garde tout l'élan. Sinon on repart à la vitesse de course.
-      if (me.slideT <= 0) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
+      if (me.slideT <= 0 && !moon) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
       me.slideT = 0;
     }
 
@@ -475,7 +481,8 @@ export default {
       if (!keys.crouch) me.slideReady = true;
       if (wantCrouch) me.crouch = true;
       else if (me.crouch && !blockedAt(me.pos[0], me.pos[1], me.pos[2], PLAYER.height)) me.crouch = false;
-      if (!me.crouch) me.slideT = 0;
+      me.moonT = Math.max(0, (me.moonT || 0) - dt);
+      if (!me.crouch) { if (me.slideT > 0) me.moonT = 0.15; me.slideT = 0; }
 
       const run = MOVE.speed * W().speed;
       me.jumpBuf = Math.max(0, me.jumpBuf - dt);
@@ -515,7 +522,8 @@ export default {
             const k = MOVE.airControl * dt * 0.12;
             const dx = me.vel[0] / sp + fx * k, dz = me.vel[2] / sp + fz * k;
             const l = Math.hypot(dx, dz);
-            me.vel[0] = (dx / l) * sp; me.vel[2] = (dz / l) * sp;
+            const ns = sp < MOVE.softCap ? sp + MOVE.airGain * dt : sp;
+            me.vel[0] = (dx / l) * ns; me.vel[2] = (dz / l) * ns;
           }
           me.strafeT = 0.15;
         }
@@ -651,13 +659,14 @@ export default {
       view.flashT = 0.05;
       // Recul « à ressort » : l'arme part en arrière et se cabre, puis revient toute seule.
       const rk = w.id === 'sniper' ? 2.2 : w.id === 'pistol' ? 1.5 : 1;
-      view.spv[2] += 0.9 * rk * (1 - 0.5 * me.adsK);
-      view.spv[1] += 0.12 * rk;
-      view.srv[0] += 4.5 * rk * (1 - 0.6 * me.adsK);
-      view.srv[2] += (Math.random() - 0.5) * 3 * rk;
+      // En visée, l'arme ne fait presque que reculer en ligne droite : l'organe de visée reste sur la cible.
+      const adsCalm = 1 - 0.8 * me.adsK;
+      view.spv[2] += 0.7 * rk * (1 - 0.6 * me.adsK);
+      view.spv[1] += 0.08 * rk * adsCalm;
+      view.srv[0] += 3 * rk * adsCalm;
+      view.srv[2] += (Math.random() - 0.5) * 1.5 * rk * adsCalm;
       if (w.id !== 'sniper') ejectShell(); // le sniper éjecte au réarmement
-      me.recoil += w.recoil * (0.8 + Math.random() * 0.4) * (1 - 0.4 * me.adsK);
-      me.yaw += (Math.random() - 0.5) * w.recoil * 0.12;
+      me.recoil += w.recoil * (0.9 + Math.random() * 0.2) * (1 - 0.5 * me.adsK);
       me.bloom = Math.min(w.spread.bloomMax, me.bloom + w.spread.bloom);
       if (w.id === 'sniper') { me.boltUntil = now + 650; setTimeout(() => { if (view && W().id === 'sniper') ejectShell(); }, 330); } // réarmement : la lunette se baisse un instant
       if (flashLight) { flashLight.intensity = 6; flashLight.position.copy(camera.position); }
@@ -1414,18 +1423,16 @@ export default {
       const sx = Math.sin(me.yaw), cx = Math.cos(me.yaw);
       const vRight = me.vel[0] * cx - me.vel[2] * sx; // vitesse vers la droite (repère du joueur)
       const vFwd = -me.vel[0] * sx - me.vel[2] * cx;
-      const turn = dt > 0 ? (mouseDX * BASE_SENS * settings.sens) / dt : 0; // rad/s
-      const look = dt > 0 ? (mouseDY * BASE_SENS * settings.sens) / dt : 0;
       const lim = (x, m) => Math.max(-m, Math.min(m, x));
       const tp = [
-        (lim(-turn * 0.004, 0.025) + lim(-vRight * 0.001, 0.012)) * free,
-        (lim(look * 0.004, 0.025) + (me.grounded ? 0 : lim(-me.vel[1] * 0.0035, 0.03))) * free,
+        lim(-vRight * 0.001, 0.012) * free, // la souris ne fait pas bouger l'arme
+        (me.grounded ? 0 : lim(-me.vel[1] * 0.0035, 0.03)) * free,
         lim(vFwd > 0 ? vFwd * 0.0022 : 0, 0.03) * free,
       ];
       const tr = [
-        lim(look * 0.02, 0.09) * free,
-        lim(-turn * 0.03, 0.14) * free,
-        (lim(turn * 0.012, 0.06) + lim(-vRight * 0.004, 0.035)) * free,
+        0,
+        0,
+        lim(-vRight * 0.004, 0.035) * free,
       ];
       if (me.landKick) { v.spv[1] -= 0.55 * me.landKick * free; v.srv[0] -= 2.5 * me.landKick * free; me.landKick = 0; }
       if (me.jumpKick) { v.spv[1] -= 0.25 * free; v.srv[0] += 1.2 * free; me.jumpKick = 0; }
@@ -1632,7 +1639,7 @@ export default {
         me.pendingMelee = null;
         if (me.alive && phase === 'play' && me.weapon === pm.wi) shootNow(w, pm.heavy);
       }
-      me.recoil *= Math.exp(-7 * dt);
+      me.recoil *= Math.exp(-11 * dt);
       me.bloom = Math.max(0, me.bloom - dt * 0.06);
       me.eyeOffset *= Math.exp(-14 * dt);
       me.crouchK = me.crouch ? Math.min(1, me.crouchK + dt / 0.08) : Math.max(0, me.crouchK - dt / 0.08); // 80 ms

@@ -32,27 +32,27 @@ function knife(id, name, short) {
 
 const DEG = Math.PI / 180;
 // Armes. Chaque classe a son arme principale + le pistolet + le karambit.
-// Dispersion (rayon, en radians) : au jugé en mouvement jusqu'à 4,5°, en visée (clic droit) 0 : la balle part au centre.
+// Dispersion (rayon, en radians) : au jugé faible (moins de 2° en courant), en visée (clic droit) 0 : la balle part au centre.
 export const WEAPONS = [
   {
     id: 'ar', name: "Fusil d'assaut", short: 'Fusil', slot: 1, fireDelay: 100, damage: 23, headDamage: 34, legDamage: 16, mag: 30, reloadMs: 1400, range: 150,
-    auto: true, scope: false, adsFov: 65, recoil: 0.8 * DEG, speed: 0.95,
-    spread: { base: 1 * DEG, move: 3.5 * DEG, air: 2 * DEG, bloom: 0.4 * DEG, bloomMax: 2 * DEG, ads: 0 },
+    auto: true, scope: false, adsFov: 65, recoil: 0.5 * DEG, speed: 0.95,
+    spread: { base: 0.4 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.2 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
   },
   {
     id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 920, damage: 105, headDamage: 200, legDamage: 65, mag: 3, reloadMs: 1800, range: 300,
-    auto: false, scope: true, adsFov: 35, recoil: 4 * DEG, speed: 0.9,
+    auto: false, scope: true, adsFov: 35, recoil: 3 * DEG, speed: 0.9,
     spread: { base: 3 * DEG, move: 1.5 * DEG, air: 3 * DEG, bloom: 0, bloomMax: 0, ads: 0 },
   },
   {
     id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 24, legDamage: 10, mag: 35, reloadMs: 1300, range: 90,
-    auto: true, scope: false, adsFov: 65, recoil: 0.55 * DEG, speed: 1.05,
-    spread: { base: 1.5 * DEG, move: 3 * DEG, air: 2 * DEG, bloom: 0.3 * DEG, bloomMax: 2 * DEG, ads: 0 },
+    auto: true, scope: false, adsFov: 65, recoil: 0.35 * DEG, speed: 1.05,
+    spread: { base: 0.8 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.15 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
   },
   {
     id: 'pistol', name: 'Pistolet', short: 'Pistolet', slot: 2, fireDelay: 150, damage: 20, headDamage: 30, legDamage: 15, mag: 10, reloadMs: 1100, range: 120,
-    auto: false, scope: false, adsFov: 65, recoil: 1.6 * DEG, speed: 1,
-    spread: { base: 0.8 * DEG, move: 3.7 * DEG, air: 2 * DEG, bloom: 0.6 * DEG, bloomMax: 2 * DEG, ads: 0 },
+    auto: false, scope: false, adsFov: 65, recoil: 1 * DEG, speed: 1,
+    spread: { base: 0.35 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.3 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
   },
   knife('karambit', 'Karambit', 'Karambit'),
 ];
@@ -367,6 +367,95 @@ function buildLagon() {
   return B;
 }
 
+// Sommet : village de montagne sous la neige. Une crête de glace au milieu (on glisse d'un camp à l'autre),
+// deux chalets par camp avec toit accessible, une passerelle haute le long des murs avec des pentes de glace.
+function buildSommet() {
+  const { B, box, sym, ramp, stairs, enclose, bldg, door, win } = builder();
+  box(-28, -1, -20, 28, 0, 20, 'snow');
+  enclose(28, 20, 7, 'rock');
+  const pine = (x, z) => sym(x - 0.25, 0, z - 0.25, x + 0.25, 5.5, z + 0.25, 'pine');
+
+  // Crête de glace (2 m) au centre, murets de rondins dessus
+  box(-2, 0, -3, 2, 2, 3, 'snow');
+  ramp(-8, 0, -3, -2, 2, 3, 'ice', '+x');
+  sym(-0.4, 2, 0.6, 0.4, 2.9, 2.6, 'log');
+
+  // Chalets (toit en pente décoratif au-dessus d'un toit plat accessible)
+  bldg(-20, 7, -13, 14, 3, 'log', { s: [door(-16.5)], e: [door(10.5)], w: [win(9)], n: [win(-16.5)] },
+    { roof: 'roofRed', parapet: 0.9, gaps: { w: [{ at: 12.5, w: 2 }] } });
+  stairs(-20.15, 12.5, -1, 0, 2, 3.25);
+  bldg(-20, -14, -13, -7, 3, 'log', { n: [door(-16.5)], e: [door(-10.5)], s: [win(-16.5)] }, { roof: 'roofRed', parapet: 0.9 });
+
+  // Passerelles (2,6 m) le long des grands murs, pente de glace à chaque bout
+  sym(-12, 0, 15, 12, 2.6, 18, 'plank');
+  ramp(-17, 0, 15, -12, 2.6, 18, 'ice', '+x');
+  ramp(12, 0, 15, 17, 2.6, 18, 'ice', '-x');
+  sym(-8, 2.6, 15, -4, 3.5, 15.3, 'log');
+  sym(4, 2.6, 15, 8, 3.5, 15.3, 'log');
+
+  // Couverts : tas de neige, rondins, caisses, sapins
+  sym(-12, 0, -1, -10.5, 1.1, 1, 'snowpile');
+  sym(-11, 0, 3.5, -9.8, 1.2, 4.7, 'crate');
+  sym(-4.5, 0, 8, -1.5, 0.9, 8.8, 'log');
+  sym(3, 0, 10, 4.2, 1.2, 11.2, 'crate');
+  sym(-9, 0, -11.2, -7.8, 1.2, -10, 'crate');
+  sym(-7.8, 0, -11.2, -6.6, 2.4, -10, 'crate');
+  ramp(-26, 0, -12, -23, 1, -9, 'snow', '+x'); // bosse près du départ
+  for (const [x, z] of [[-10, 10.5], [-6, -12.5], [-24, 15], [-24, -16], [-2, -12]]) pine(x, z);
+  sym(-27.4, 0, -9, -26.8, 2.6, -7, 'teamA');
+  sym(-27.4, 0, 7, -26.8, 2.6, 9, 'teamA');
+  return B;
+}
+
+// Temple : ruines dans la jungle. Pyramide à gradins au centre (pentes sur les quatre faces, sanctuaire au sommet),
+// ruines avec toits accessibles, cabane dans un arbre géant, colonnes tombées et buissons pour se cacher.
+function buildTemple() {
+  const { B, box, sym, ramp, stairs, enclose, bldg, door, win } = builder();
+  box(-42, -1, -30, 42, 0, 30, 'grass');
+  enclose(42, 30, 8, 'mossy');
+
+  // Pyramide : trois gradins de 1,5 m (on peut aussi sauter de gradin en gradin)
+  box(-8, 0, -8, 8, 1.5, 8, 'mossy');
+  box(-6, 1.5, -6, 6, 3, 6, 'mossy');
+  box(-4, 3, -4, 4, 4.5, 4, 'mossy');
+  ramp(-12, 0, -1.5, -8, 1.5, 1.5, 'stone', '+x');
+  ramp(-8, 1.5, -1.5, -6, 3, 1.5, 'stone', '+x');
+  ramp(-6, 3, -1.5, -4, 4.5, 1.5, 'stone', '+x');
+  ramp(-1.5, 0, 8, 1.5, 1.5, 12, 'stone', '-z');
+  ramp(-1.5, 1.5, 6, 1.5, 3, 8, 'stone', '-z');
+  // Sanctuaire au sommet : quatre piliers et un toit (on est à couvert des tirs d'en haut)
+  sym(-4, 4.5, -4, -3.3, 7.2, -3.3, 'mossy');
+  sym(3.3, 4.5, -4, 4, 7.2, -3.3, 'mossy');
+  box(-4.3, 7.2, -4.3, 4.3, 7.6, 4.3, 'mossy');
+
+  // Ruines avec toit accessible
+  bldg(-29, 10, -21, 20, 3.5, 'mossy', { s: [door(-25)], e: [door(13), door(17)], w: [win(15)] },
+    { roof: 'mossy', parapet: 1, gaps: { w: [{ at: 18.5, w: 2 }], n: [{ at: -22.5, w: 2 }] } });
+  stairs(-29.15, 18.5, -1, 0, 2, 3.75);
+  bldg(-29, -20, -21, -10, 3.5, 'mossy', { n: [door(-25)], e: [door(-15)], s: [win(-25)] }, { roof: 'mossy', parapet: 1, gaps: { w: [{ at: -18.5, w: 2 }] } });
+  stairs(-29.15, -18.5, -1, 0, 2, 3.75);
+
+  // Arbre géant et sa cabane (3,3 m), pente en bois depuis les ruines, on passe dessous
+  sym(-14, 3, 16, -8, 3.3, 22, 'plank');
+  sym(-11.6, 0, 18.4, -10.4, 9, 19.6, 'bigtree');
+  for (const [x, z] of [[-14, 16], [-8, 16], [-14, 22], [-8, 22]]) sym(x - 0.15, 0, z - 0.15, x + 0.15, 3, z + 0.15, 'post');
+  ramp(-20.8, 0, 16.5, -14, 3.3, 18, 'plank', '+x');
+  sym(-13.6, 3.3, 21.6, -8.4, 4.2, 22, 'plank');
+
+  // Colonnes (debout, cassées, tombées), buissons, idoles, caisses
+  for (const [x, z, h] of [[-16, -4, 3], [-16, 4, 1.4], [-20, 0, 2.2], [-12, -14, 3], [-4, -18, 1.2], [-18, -24, 3]]) sym(x - 0.5, 0, z - 0.5, x + 0.5, h, z + 0.5, 'column');
+  sym(-15, 0, 9, -10.5, 0.9, 10, 'column');
+  sym(-6, 0, 13, -4.8, 1.2, 14.2, 'crate');
+  sym(-24, 0, -4, -22.5, 1.2, -2.5, 'bush');
+  sym(-24, 0, 3, -22.5, 1.2, 4.5, 'bush');
+  sym(-10, 0, -22, -8.5, 1.2, -20.5, 'bush');
+  sym(-2, 0, 22, -0.5, 1.2, 23.5, 'bush');
+  sym(-34, 0, -1.2, -32, 2.4, 1.2, 'idol');
+  sym(-41.4, 0, -12, -40.8, 2.6, -9, 'teamA');
+  sym(-41.4, 0, 9, -40.8, 2.6, 12, 'teamA');
+  return B;
+}
+
 export const MAPS = [
   {
     id: 'skatepark', name: 'Skatepark', size: 'petite', theme: 'park', modes: ['duel', 'ffa'],
@@ -387,6 +476,20 @@ export const MAPS = [
     boxes: buildLagon(),
     spawns: spawnSet([[-36, 0, -18], [-36, 0, -6], [-36, 0, 6], [-36, 0, 18]],
       [[0, 3.3, 0], [-27.5, 2.7, 17], [-25, 3.25, -19], [-10, 0, 24], [-21, 1.4, 0], [-8, -1.2, -2], [-20, 0, -12], [0, 0, 25]]),
+  },
+  {
+    id: 'sommet', name: 'Sommet', size: 'moyenne', theme: 'snow', modes: ['equipes', 'ffa'],
+    bounds: [-28, -20, 28, 20],
+    boxes: buildSommet(),
+    spawns: spawnSet([[-25, 0, -5], [-25, 0, -1.7], [-25, 0, 1.7], [-25, 0, 5]],
+      [[0, 2, 0], [0, 2.6, 16.5], [-16.5, 0, 10.5], [-16.5, 3.25, 10.5], [-7, 0, 12], [-10, 0, -4], [-16.5, 0, -10.5]]),
+  },
+  {
+    id: 'temple', name: 'Temple', size: 'grande', theme: 'jungle', modes: ['ffa', 'equipes'],
+    bounds: [-42, -30, 42, 30],
+    boxes: buildTemple(),
+    spawns: spawnSet([[-38, 0, -20], [-38, 0, -7], [-38, 0, 7], [-38, 0, 20]],
+      [[0, 4.5, 0], [-11, 3.3, 17], [-25, 3.75, 15], [-25, 0, 15], [-18, 0, -9], [-6, 0, -26], [-25, 3.75, -15], [-30, 0, 26]]),
   },
 ];
 // Carte proposée par défaut pour chaque mode

@@ -4,11 +4,18 @@ import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
 
+// Pictogrammes des jeux (traits simples, pas d'emoji)
+const ICONS = {
+  cartes: '<svg viewBox="0 0 32 32"><rect x="5" y="7" width="13" height="19" rx="2" transform="rotate(-10 11 16)"/><rect x="14" y="6" width="13" height="19" rx="2" transform="rotate(8 20 15)"/></svg>',
+  bombe: '<svg viewBox="0 0 32 32"><circle cx="14" cy="19" r="9"/><path d="M19.5 12.5q3-6 8-5"/><path d="M27 3v2M30 6h-2M29.5 3.5l-1.2 1.2"/></svg>',
+  course: '<svg viewBox="0 0 32 32"><path d="M7 28V5"/><path d="M7 6h18l-4 5 4 5H7"/></svg>',
+  fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
+};
 const GAMES = {
-  cartes: { name: 'Chromo', color: 'r', ico: '🃏', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
-  bombe: { name: 'Bombe à mots', color: 'b', ico: '💣', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
-  course: { name: 'Turbo', color: 'v', ico: '🏎️', desc: 'Course de voitures en 3D, vue de derrière la voiture. 3 tours.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
-  fps: { name: 'Arène', color: 'j', ico: '🎯', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 3 cartes, 3 classes, 3 couteaux. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
+  cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
+  bombe: { name: 'Bombe à mots', color: 'b', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
+  course: { name: 'Turbo', color: 'v', desc: 'Course de karts en 3D : boost, dérapages, 3 grands circuits.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
+  fps: { name: 'Arène', color: 'j', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 5 cartes, 3 classes. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
 };
 
 // Jeu chargé seulement quand on le lance (les jeux en 3D pèsent lourd).
@@ -71,16 +78,66 @@ function show(screen) {
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
 }
 
-// ---------- accueil ----------
+// Petite fenêtre de choix : actions = [{ label, cls, fn, disabled, note }]
+function ask(title, text, actions) {
+  $('modal-title').textContent = title;
+  $('modal-text').textContent = text;
+  const box = $('modal-actions');
+  box.replaceChildren();
+  const close = () => $('modal').classList.add('hidden');
+  for (const a of actions) {
+    const b = el('button', 'btn ' + (a.cls || ''), a.label);
+    b.disabled = !!a.disabled;
+    if (a.note) b.title = a.note;
+    b.onclick = () => { close(); a.fn?.(); };
+    box.append(b);
+  }
+  $('modal').classList.remove('hidden');
+  document.exitPointerLock?.();
+}
+$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').classList.add('hidden'); });
+const icon = (id) => { const i = el('span', 'ico c-' + GAMES[id].color); i.innerHTML = ICONS[id]; return i; };
+
+// ---------- accueil : d'abord le prénom, ensuite code / partie rapide / partie privée ----------
 $('pseudo').value = localStorage.getItem('pseudo') || '';
 const hashCode = location.hash.replace('#', '');
 if (/^\d{5}$/.test(hashCode)) $('code').value = hashCode;
 
-function pseudo() {
+function step(name) {
+  $('step-name').classList.toggle('hidden', name !== 'name');
+  $('step-play').classList.toggle('hidden', name !== 'play');
+  if (name === 'play') $('hello-name').textContent = localStorage.getItem('pseudo') || '';
+  else $('pseudo').focus();
+}
+$('btn-next').onclick = () => {
   const p = $('pseudo').value.trim();
-  if (!p) { toast('Choisis un pseudo !'); $('pseudo').focus(); return null; }
+  if (!p) { toast('Écris ton prénom !'); $('pseudo').focus(); return; }
   localStorage.setItem('pseudo', p);
+  step('play');
+  if (/^\d{5}$/.test($('code').value)) $('btn-join').focus();
+};
+$('btn-rename').onclick = () => step('name');
+$('pseudo').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-next').click(); });
+step(localStorage.getItem('pseudo') ? 'play' : 'name');
+
+function pseudo() {
+  const p = (localStorage.getItem('pseudo') || '').trim();
+  if (!p) { step('name'); return null; }
   return p;
+}
+
+// Partie rapide : un bouton par jeu
+for (const [id, g] of Object.entries(GAMES)) {
+  const b = el('button', 'quick-game');
+  b.append(icon(id), el('b', null, g.name), el('span', null, g.players));
+  b.onclick = () => {
+    const name = pseudo();
+    if (!name) return;
+    if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
+    net.send({ t: 'quick', gameId: id, name, token });
+  };
+  $('quick-list').append(b);
 }
 
 $('btn-create').onclick = () => {
@@ -101,10 +158,6 @@ function join() {
 $('btn-join').onclick = join;
 $('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 5); });
 $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
-$('pseudo').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return;
-  if (/^\d{5}$/.test($('code').value)) join(); else $('btn-create').click();
-});
 
 // ---------- salon ----------
 $('btn-copy').onclick = async () => {
@@ -113,19 +166,24 @@ $('btn-copy').onclick = async () => {
 };
 $('btn-leave').onclick = () => net.send({ t: 'leave' });
 $('btn-start').onclick = () => net.send({ t: 'start' });
+// Quitter une partie en cours : seul (on rentre à l'accueil, les autres continuent)
+// ou avec le groupe (la partie s'arrête et tout le monde revient au salon).
 $('btn-quit-game').onclick = () => {
-  const host = state.room && state.room.hostId === state.me;
-  if (host) {
-    if (confirm('Arrêter la partie pour tout le monde ?')) net.send({ t: 'stop' });
-  } else if (confirm('Quitter la partie ?')) {
-    net.send({ t: 'leave' });
-  }
+  const r = state.room;
+  const host = r && r.hostId === state.me;
+  const groupOk = r && (host || !r.public);
+  ask('Quitter la partie ?', 'Seul : tu reviens à l’accueil et les autres continuent. Avec le groupe : la partie s’arrête et tout le monde revient au salon.', [
+    { label: 'Quitter seul', fn: () => net.send({ t: 'leave' }) },
+    { label: 'Avec le groupe', cls: 'primary', disabled: !groupOk, note: groupOk ? '' : 'Partie rapide : seul l’hôte peut ramener tout le monde.', fn: () => net.send({ t: 'stop' }) },
+    { label: 'Annuler', cls: 'ghost' },
+  ]);
 };
 
 function renderLobby() {
   const r = state.room;
   const isHost = r.hostId === state.me;
   $('lobby-code').replaceChildren(...[...r.code].map((d) => el('span', null, d)));
+  $('lobby-kind').textContent = r.public ? 'Partie rapide · ouverte à tous' : 'Partie privée · donne le code à tes potes';
   $('player-count').textContent = `(${r.players.length}/8)`;
 
   const list = $('player-list');
@@ -145,11 +203,10 @@ function renderLobby() {
   const gl = $('game-list');
   gl.replaceChildren();
   for (const [id, g] of Object.entries(GAMES)) {
+    if (r.public && r.gameId !== id) continue; // partie rapide : le jeu est fixé
     const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : ''));
-    card.disabled = !isHost;
-    const ico = el('span', 'ico c-' + g.color);
-    ico.append(el('i', null, g.ico));
-    card.append(ico, el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
+    card.disabled = !isHost || r.public;
+    card.append(icon(id), el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
     card.onclick = () => net.send({ t: 'select', gameId: id });
     gl.append(card);
   }
@@ -178,6 +235,8 @@ function renderLobby() {
   $('btn-start').classList.toggle('hidden', !isHost || r.playing);
   let hint = '';
   if (r.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
+  else if (r.public && r.autoAt > 0) hint = `Lancement automatique dans ${Math.ceil(r.autoAt / 1000)} s`;
+  else if (r.public && n < 2) hint = 'En attente d’autres joueurs… (l’hôte peut lancer seul pour s’entraîner)';
   else if (!isHost) hint = "En attente de l'hôte pour lancer la partie.";
   else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code !`;
   else if (n > g.max) hint = `${g.name} se joue à ${g.max} maximum${r.optionDefs?.length ? ' dans ce mode' : ''}.`;
@@ -234,8 +293,17 @@ net.on('joined', (m) => {
   history.replaceState(null, '', '#' + m.code);
 });
 
+// Compte à rebours de la partie rapide (mis à jour chaque seconde)
+let autoDeadline = 0;
+setInterval(() => {
+  if (!state.room || state.game || !state.room.public || !autoDeadline) return;
+  const left = Math.max(0, Math.ceil((autoDeadline - Date.now()) / 1000));
+  if (!state.room.playing) $('lobby-hint').textContent = `Lancement automatique dans ${left} s`;
+}, 250);
+
 net.on('room', (m) => {
   state.room = m;
+  autoDeadline = m.autoAt > 0 ? Date.now() + m.autoAt : 0;
   const inGame = m.playing && m.gamePlayers.includes(state.me);
   if (inGame) {
     if (!state.game) mountGame(m.gameId);

@@ -5,6 +5,29 @@ import { RoundedBoxGeometry, RoomEnvironment } from '../../../vendor/three-addon
 
 export const S = 1 / 15; // 15 unités = 1 mètre
 
+// Ambiance de chaque circuit : couleurs du sol, des murs, du ciel, et type de décor.
+const THEMES = [
+  { // Prairie des Tilleuls
+    grass: ['#5fb043', '#6abc4c'], shoulder: 0xd9c79a, wall: ['#2f7cf6', '#f4f6fb'], kerb: ['#ff5a36', '#ffffff'],
+    sky: [0x3f8cf0, 0xd6ecff], fog: 0xd6ecff, hemiGround: 0x5d7a3a, trees: 'round', hills: [0x4e9a3c, 0x6fb54e], hillsSnow: false,
+  },
+  { // Canyon Cuivré
+    grass: ['#d7a46a', '#ddae76'], shoulder: 0xc58a55, wall: ['#ff8a1f', '#fff3e0'], kerb: ['#1e6bff', '#ffffff'],
+    sky: [0x4a9be6, 0xffe2c0], fog: 0xf6d9b8, hemiGround: 0xa36a3a, trees: 'cactus', hills: [0xc4643a, 0xd9814a], hillsSnow: false,
+  },
+  { // Col du Givre
+    grass: ['#eef4fa', '#e2ebf4'], shoulder: 0xb7c5d4, wall: ['#e23b3b', '#ffffff'], kerb: ['#e23b3b', '#ffffff'],
+    sky: [0x5b8fd6, 0xe9f2fb], fog: 0xe9f2fb, hemiGround: 0x9fb2c8, trees: 'pine', hills: [0x8f9db0, 0xa7b4c4], hillsSnow: true,
+  },
+];
+
+// Facettes nettes sans flatShading (les normales de faces sont calculées sur la géométrie).
+function facets(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeVertexNormals();
+  return g;
+}
+
 // Petit générateur aléatoire reproductible (même décor pour tout le monde).
 function rng(seed) {
   let s = seed >>> 0;
@@ -39,13 +62,13 @@ function speckle(g, w, h, n, rnd, alpha, light) {
   }
 }
 
-function makeTextures() {
+function makeTextures(th) {
   const rnd = rng(7);
   const T = {};
   // Asphalte : bords blancs + ligne centrale en pointillés (v = le long de la route, 1 motif = 12 m)
   {
     const [c, g] = canvas(256, 512);
-    g.fillStyle = '#4a4d55';
+    g.fillStyle = '#464955';
     g.fillRect(0, 0, 256, 512);
     speckle(g, 256, 512, 9000, rnd, 0.12, true);
     speckle(g, 256, 512, 9000, rnd, 0.16, false);
@@ -59,15 +82,15 @@ function makeTextures() {
   // Vibreur rouge et blanc
   {
     const [c, g] = canvas(64, 128);
-    g.fillStyle = '#e8333a'; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = '#f5f5f5'; g.fillRect(0, 64, 64, 64);
+    g.fillStyle = th.kerb[0]; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = th.kerb[1]; g.fillRect(0, 64, 64, 64);
     T.kerb = tex(c);
   }
   // Herbe tondue (bandes)
   {
     const [c, g] = canvas(512);
     for (let i = 0; i < 8; i++) {
-      g.fillStyle = i % 2 ? '#5aa43e' : '#64b046';
+      g.fillStyle = th.grass[i % 2];
       g.fillRect(0, i * 64, 512, 64);
     }
     speckle(g, 512, 512, 14000, rnd, 0.1, false);
@@ -77,9 +100,11 @@ function makeTextures() {
   // Mur de protection : béton avec bandes rouges et blanches
   {
     const [c, g] = canvas(256, 64);
-    g.fillStyle = '#e9e9ec'; g.fillRect(0, 0, 256, 64);
-    for (let x = 0; x < 256; x += 64) { g.fillStyle = '#e23b3b'; g.fillRect(x, 0, 32, 64); }
-    g.fillStyle = 'rgba(0,0,0,0.1)'; g.fillRect(0, 56, 256, 8);
+    // barrière en mousse : gros boudins de deux couleurs
+    g.fillStyle = th.wall[1]; g.fillRect(0, 0, 256, 64);
+    for (let x = 0; x < 256; x += 64) { g.fillStyle = th.wall[0]; g.fillRect(x, 0, 32, 64); }
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(0, 8, 256, 6);
+    g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(0, 50, 256, 14);
     T.wall = tex(c);
   }
   // Damier de la ligne d'arrivée
@@ -87,6 +112,18 @@ function makeTextures() {
     const [c, g] = canvas(64, 256);
     for (let x = 0; x < 4; x++) for (let y = 0; y < 16; y++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fafafa'; g.fillRect(x * 16, y * 16, 16, 16); }
     T.checker = tex(c, 1, 1);
+  }
+  // Plaque d'accélération : chevrons lumineux
+  {
+    const [c, g] = canvas(128, 256);
+    g.fillStyle = '#2a1a05'; g.fillRect(0, 0, 128, 256);
+    for (let k = 0; k < 2; k++) {
+      const y = 40 + k * 128;
+      g.fillStyle = '#ffb21f';
+      g.beginPath(); g.moveTo(14, y + 54); g.lineTo(64, y); g.lineTo(114, y + 54); g.lineTo(114, y + 84); g.lineTo(64, y + 30); g.lineTo(14, y + 84); g.closePath(); g.fill();
+    }
+    g.strokeStyle = '#ffe27a'; g.lineWidth = 8; g.strokeRect(4, -10, 120, 280);
+    T.pad = tex(c);
   }
   // Banderole du portique
   {
@@ -125,6 +162,20 @@ function ribbon(pts, normals, dist, o0, o1, y, vScale) {
   return geo;
 }
 
+// Fusionne des géométries simples (position + normale) en une seule.
+function mergeGeos(list) {
+  const pos = [], nrm = [];
+  for (let g of list) {
+    if (g.index) g = g.toNonIndexed();
+    pos.push(...g.attributes.position.array);
+    nrm.push(...g.attributes.normal.array);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return out;
+}
+
 // Mur vertical le long d'une ligne fermée (points déjà en mètres).
 function wallGeo(line, h, thick, rep) {
   const pos = [], uv = [], idx = [];
@@ -160,11 +211,13 @@ function cleanOffset(track, off, nearestFn) {
   return out;
 }
 
-export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
-  const T = makeTextures();
+export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1, themeIndex = 0) {
+  const th = THEMES[themeIndex] || THEMES[0];
+  const T = makeTextures(th);
   const scene = new THREE.Scene();
   const rnd = rng(seed * 977 + 3);
   const disposables = [];
+  let scrollTex = null, balloons = null, time = 0;
   const keep = (o) => { disposables.push(o); return o; };
   for (const t of Object.values(T)) keep(t);
 
@@ -177,17 +230,17 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
   }
 
   // ----- ciel et lumière -----
-  const skyGeo = keep(new THREE.SphereGeometry(900, 32, 16));
+  const skyGeo = keep(new THREE.SphereGeometry(2000, 32, 16));
   const skyMat = keep(new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x3d82e0) }, bottom: { value: new THREE.Color(0xcfe3f7) } },
+    uniforms: { top: { value: new THREE.Color(th.sky[0]) }, bottom: { value: new THREE.Color(th.sky[1]) } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(vP.y * 1.6, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.7)), 1.0); }',
   }));
   const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.frustumCulled = false;
   scene.add(sky);
-  scene.fog = new THREE.Fog(0xcfe3f7, 250, 750);
+  scene.fog = new THREE.Fog(th.fog, 350, 1300);
   // nuages
   {
     const [c, g] = canvas(128);
@@ -197,12 +250,12 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
     const ct = keep(new THREE.CanvasTexture(c));
     const cm = keep(new THREE.SpriteMaterial({ map: ct, fog: false, depthWrite: false, transparent: true, opacity: 0.85 }));
     for (let i = 0; i < 26; i++) {
-      const a = rnd() * Math.PI * 2, r = 500 + rnd() * 250;
+      const a = rnd() * Math.PI * 2, r = 900 + rnd() * 500;
       for (let k = 0; k < 4; k++) {
         const s = new THREE.Sprite(cm);
-        s.position.set(Math.cos(a) * r + (rnd() - 0.5) * 60, 160 + rnd() * 90 + k * 4, Math.sin(a) * r + (rnd() - 0.5) * 60);
-        s.scale.set(90 + rnd() * 80, 35 + rnd() * 25, 1);
-        scene.add(s);
+        s.position.set(Math.cos(a) * r + (rnd() - 0.5) * 100, 260 + rnd() * 160 + k * 6, Math.sin(a) * r + (rnd() - 0.5) * 100);
+        s.scale.set(160 + rnd() * 140, 60 + rnd() * 40, 1);
+        sky.add(s);
       }
     }
   }
@@ -213,7 +266,7 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
     scene.environmentIntensity = 0.5;
     pm.dispose();
   }
-  scene.add(new THREE.HemisphereLight(0xdcebff, 0x5d7a3a, 1.1));
+  scene.add(new THREE.HemisphereLight(0xdcebff, th.hemiGround, 1.15));
   const sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -227,7 +280,7 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
   // ----- sol -----
   const b = track.box;
   const cx = (b.minX + b.maxX) / 2 * S, cz = (b.minY + b.maxY) / 2 * S;
-  const size = Math.max(b.maxX - b.minX, b.maxY - b.minY) * S + 900;
+  const size = Math.max(b.maxX - b.minX, b.maxY - b.minY) * S + 1600;
   T.grass.repeat.set(size / 30, size / 30);
   const ground = new THREE.Mesh(keep(new THREE.PlaneGeometry(size, size)), keep(new THREE.MeshStandardMaterial({ map: T.grass, roughness: 0.95 })));
   ground.rotation.x = -Math.PI / 2;
@@ -246,7 +299,7 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
     k.receiveShadow = true;
     scene.add(k);
   }
-  const shoulderMat = keep(new THREE.MeshStandardMaterial({ color: 0xc9b88f, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }));
+  const shoulderMat = keep(new THREE.MeshStandardMaterial({ color: th.shoulder, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }));
   for (const [o0, o1] of [[W + 14, W + 40], [-W - 40, -W - 14]]) {
     const s = new THREE.Mesh(keep(ribbon(track.pts, normals, dist, o0, o1, 0.015, 10)), shoulderMat);
     s.receiveShadow = true;
@@ -259,7 +312,7 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
   for (const side of [1, -1]) {
     const line = cleanOffset(track, side * (W + BAND), nearestFn);
     if (line.length < 8) continue;
-    const w = new THREE.Mesh(keep(wallGeo(line, 0.95, 0.3, 4)), wallMat);
+    const w = new THREE.Mesh(keep(wallGeo(line, 0.95, 0.3, 3)), wallMat);
     w.castShadow = true; w.receiveShadow = true;
     scene.add(w);
     const cap = new THREE.Mesh(keep(wallGeo(line.map(([x, z]) => [x, z]), 0.08, 0, 4)), capMat);
@@ -341,42 +394,120 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
     }
   }
 
-  // ----- arbres et piles de pneus autour du circuit -----
+  // ----- plaques d'accélération -----
+  {
+    const padMat = keep(new THREE.MeshStandardMaterial({ map: T.pad, emissive: 0xff9a10, emissiveMap: T.pad, emissiveIntensity: 0.9, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4 }));
+    T.pad.repeat.set(1, 2);
+    for (const pad of track.pads || []) {
+      const [x, y] = track.pts[pad.i], [tx, ty] = track.tangents[pad.i];
+      const len = pad.len * 25 * S, wid = pad.hw * 2 * S;
+      const m = new THREE.Mesh(keep(new THREE.PlaneGeometry(wid, len)), padMat);
+      m.rotation.order = 'YXZ';
+      m.rotation.set(-Math.PI / 2, -Math.atan2(ty, tx) - Math.PI / 2, 0);
+      const c = len / 2 / S;
+      m.position.set((x + tx * c - ty * pad.off) * S, 0.05, (y + ty * c + tx * pad.off) * S);
+      scene.add(m);
+    }
+    scrollTex = T.pad;
+  }
+
+  // ----- collines / montagnes au loin -----
+  {
+    const cx0 = (b.minX + b.maxX) / 2 * S, cz0 = (b.minY + b.maxY) / 2 * S;
+    const R = Math.max(b.maxX - b.minX, b.maxY - b.minY) * S / 2 + 260;
+    const hillGeo = keep(facets(th.trees === 'cactus' ? new THREE.CylinderGeometry(0.75, 1, 1, 7, 1) : new THREE.ConeGeometry(1, 1, 7, 2)));
+    const capGeo = keep(facets(new THREE.ConeGeometry(0.42, 0.42, 7, 1)));
+    capGeo.translate(0, 0.29, 0);
+    const hillMat = keep(new THREE.MeshStandardMaterial({ roughness: 1 }));
+    const snowMat = keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }));
+    const n = 34;
+    const hills = new THREE.InstancedMesh(hillGeo, hillMat, n);
+    const caps = new THREE.InstancedMesh(capGeo, snowMat, n);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd() * 0.15, r = R + rnd() * 220;
+      const h = th.trees === 'cactus' ? 40 + rnd() * 70 : 70 + rnd() * 120, w = th.trees === 'cactus' ? 60 + rnd() * 90 : 90 + rnd() * 90;
+      q.setFromAxisAngle(v.set(0, 1, 0), rnd() * 6.28);
+      m.compose(v.set(cx0 + Math.cos(a) * r, h / 2 - 2, cz0 + Math.sin(a) * r), q, sc.set(w, h, w));
+      hills.setMatrixAt(i, m);
+      hills.setColorAt(i, col.setHex(th.hills[i % 2]));
+      caps.setMatrixAt(i, m);
+    }
+    scene.add(hills);
+    if (th.hillsSnow) scene.add(caps); else caps.dispose();
+  }
+
+  // ----- arbres (ou cactus / sapins) et piles de pneus autour du circuit -----
   {
     const trunk = keep(new THREE.CylinderGeometry(0.18, 0.26, 1.6, 7));
     trunk.translate(0, 0.8, 0);
-    const leaves = keep(new THREE.IcosahedronGeometry(1.6, 1));
-    leaves.translate(0, 2.9, 0);
-    const leaves2 = keep(new THREE.ConeGeometry(1.5, 3.8, 9));
-    leaves2.translate(0, 3.2, 0);
+    let leaves, leafColor;
+    if (th.trees === 'cactus') {
+      // cactus : tronc + deux bras
+      const parts = [new THREE.CylinderGeometry(0.34, 0.38, 3.2, 8).translate(0, 1.6, 0),
+        new THREE.CylinderGeometry(0.22, 0.22, 1.2, 8).translate(0.62, 2.0, 0), new THREE.CylinderGeometry(0.22, 0.22, 0.5, 8).rotateZ(Math.PI / 2).translate(0.38, 1.45, 0),
+        new THREE.CylinderGeometry(0.2, 0.2, 0.9, 8).translate(-0.58, 2.3, 0), new THREE.CylinderGeometry(0.2, 0.2, 0.45, 8).rotateZ(Math.PI / 2).translate(-0.36, 1.9, 0)];
+      leaves = mergeGeos(parts);
+      leafColor = [0.3, 0.45, 0.32];
+    } else if (th.trees === 'pine') {
+      leaves = mergeGeos([new THREE.ConeGeometry(1.6, 2.4, 8).translate(0, 2.4, 0), new THREE.ConeGeometry(1.2, 2.0, 8).translate(0, 3.6, 0), new THREE.ConeGeometry(0.8, 1.6, 8).translate(0, 4.6, 0)]);
+      leafColor = [0.36, 0.42, 0.24];
+    } else {
+      leaves = mergeGeos([new THREE.IcosahedronGeometry(1.6, 1).translate(0, 2.9, 0), new THREE.IcosahedronGeometry(1.1, 1).translate(0.7, 3.8, 0.3)]);
+      leafColor = [0.27, 0.5, 0.38];
+    }
+    leaves = keep(facets(leaves));
     const trunkMat = keep(new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9 }));
-    const leafMat = keep(new THREE.MeshStandardMaterial({ color: 0x3f8f3a, roughness: 0.85, flatShading: true }));
-    const pineMat = keep(new THREE.MeshStandardMaterial({ color: 0x2f6f3a, roughness: 0.85, flatShading: true }));
-    const want = 320;
+    const leafMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.8 }));
+    const want = 650;
     const spots = [];
     let tries = 0;
     while (spots.length < want && tries < want * 30) {
       tries++;
-      const x = b.minX - 900 + rnd() * (b.maxX - b.minX + 1800);
-      const y = b.minY - 900 + rnd() * (b.maxY - b.minY + 1800);
+      const x = b.minX - 1200 + rnd() * (b.maxX - b.minX + 2400);
+      const y = b.minY - 1200 + rnd() * (b.maxY - b.minY + 2400);
       const d = nearestFn(track, x, y).dist;
-      if (d < W + BAND + 60 || d > W + BAND + 1400) continue;
-      spots.push([x * S, y * S, 0.7 + rnd() * 0.7, rnd() < 0.45]);
+      if (d < W + BAND + 60 || d > W + BAND + 2200) continue;
+      spots.push([x * S, y * S, 0.8 + rnd() * 0.8]);
     }
-    const nPine = spots.filter((s) => s[3]).length;
-    const tr = new THREE.InstancedMesh(trunk, trunkMat, spots.length);
-    const lf = new THREE.InstancedMesh(leaves, leafMat, spots.length - nPine);
-    const pn = new THREE.InstancedMesh(leaves2, pineMat, nPine);
+    const tr = new THREE.InstancedMesh(trunk, trunkMat, th.trees === 'cactus' ? 0 : spots.length);
+    const lf = new THREE.InstancedMesh(leaves, leafMat, spots.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
-    let a = 0, p = 0;
-    spots.forEach(([x, z, s, pine], i) => {
+    spots.forEach(([x, z, s], i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
       m.compose(v.set(x, 0, z), q, sc.set(s, s * (0.9 + rnd() * 0.3), s));
-      tr.setMatrixAt(i, m);
-      if (pine) { pn.setMatrixAt(p, m); pn.setColorAt(p++, col.setHSL(0.33 + rnd() * 0.04, 0.45, 0.28 + rnd() * 0.06)); }
-      else { lf.setMatrixAt(a, m); lf.setColorAt(a++, col.setHSL(0.26 + rnd() * 0.06, 0.5, 0.36 + rnd() * 0.08)); }
+      if (th.trees !== 'cactus') tr.setMatrixAt(i, m);
+      lf.setMatrixAt(i, m);
+      lf.setColorAt(i, col.setHSL(leafColor[0] + rnd() * 0.05, leafColor[1], leafColor[2] + rnd() * 0.08));
     });
-    for (const im of [tr, lf, pn]) { im.castShadow = true; scene.add(im); }
+    for (const im of [tr, lf]) { im.castShadow = true; scene.add(im); }
+    if (th.trees === 'pine') {
+      // neige sur les sapins
+      const snow = keep(facets(mergeGeos([new THREE.ConeGeometry(0.9, 0.8, 8).translate(0, 3.0, 0), new THREE.ConeGeometry(0.62, 0.7, 8).translate(0, 4.1, 0), new THREE.ConeGeometry(0.4, 0.6, 8).translate(0, 5.1, 0)])));
+      const sn = new THREE.InstancedMesh(snow, keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 })), spots.length);
+      for (let i = 0; i < spots.length; i++) { lf.getMatrixAt(i, m); sn.setMatrixAt(i, m); }
+      scene.add(sn);
+    }
+    // ballons colorés au-dessus de la ligne droite de départ
+    {
+      const bal = keep(new THREE.SphereGeometry(1.1, 16, 12));
+      bal.scale(1, 1.2, 1);
+      const balMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.35 }));
+      const pal = [0xff5a36, 0x2f7cf6, 0xffc21f, 0x22c55e, 0xa855f7, 0xffffff];
+      const list = [];
+      for (let i = 0; i < 26; i++) {
+        const k = (track.N - 30 + i * 3) % track.N;
+        const [x, y] = track.pts[k], [tx, ty] = track.tangents[k];
+        for (const sd of [1, -1]) {
+          const off = sd * (W + BAND + 25 + rnd() * 30);
+          list.push([(x - ty * off) * S, 6 + rnd() * 6, (y + tx * off) * S]);
+        }
+      }
+      const bi = new THREE.InstancedMesh(bal, balMat, list.length);
+      list.forEach(([x, y, z], i) => { bi.setMatrixAt(i, m.makeTranslation(x, y, z)); bi.setColorAt(i, col.setHex(pal[i % pal.length])); });
+      scene.add(bi);
+      balloons = { mesh: bi, list };
+    }
     // piles de pneus juste derrière le mur, dans les virages
     const tire = keep(new THREE.TorusGeometry(0.36, 0.16, 8, 16));
     tire.rotateX(Math.PI / 2);
@@ -404,9 +535,17 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
   return {
     scene,
     // l'ombre du soleil suit la voiture
-    followSun(x, z) {
+    followSun(x, z, dt = 0) {
       sun.position.set(x + SUN_DIR.x * 80, SUN_DIR.y * 80, z + SUN_DIR.z * 80);
       sun.target.position.set(x, 0, z);
+      sky.position.set(x, 0, z);
+      time += dt;
+      if (scrollTex) scrollTex.offset.y = -time * 1.5;
+      if (balloons) {
+        const m = new THREE.Matrix4();
+        balloons.list.forEach(([bx, by, bz], i) => balloons.mesh.setMatrixAt(i, m.makeTranslation(bx, by + Math.sin(time * 1.3 + i) * 0.4, bz)));
+        balloons.mesh.instanceMatrix.needsUpdate = true;
+      }
     },
     dispose() {
       scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
@@ -416,7 +555,7 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1) {
 }
 
 // ---------------------------------------------------------------------------
-// Voiture de course stylisée (environ 4,2 m × 1,9 m). L'avant pointe vers -z.
+// Kart stylisé (environ 2,4 m × 1,6 m) avec son pilote. L'avant pointe vers -z.
 // ---------------------------------------------------------------------------
 function side(pts, width, mat, bevel = 0.04) {
   const s = new THREE.Shape();
@@ -437,152 +576,202 @@ const CAR_MATS = {};
 function carMats() {
   if (CAR_MATS.dark) return CAR_MATS;
   Object.assign(CAR_MATS, {
-    dark: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6, metalness: 0.3 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: 0x0d1522, roughness: 0.05, metalness: 0.4, clearcoat: 1, envMapIntensity: 1.5 }),
-    tire: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92 }),
-    rim: new THREE.MeshStandardMaterial({ color: 0xc8ccd4, roughness: 0.25, metalness: 0.9 }),
-    head: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d0, emissiveIntensity: 1.2 }),
-    tail: new THREE.MeshStandardMaterial({ color: 0xff2030, emissive: 0xff1020, emissiveIntensity: 0.9 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x1c1d22, roughness: 0.6, metalness: 0.3 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x9aa0aa, roughness: 0.3, metalness: 0.85 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0x10202e, roughness: 0.05, metalness: 0.3, clearcoat: 1 }),
+    tire: new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.9 }),
+    rim: new THREE.MeshStandardMaterial({ color: 0xe8eaee, roughness: 0.3, metalness: 0.6 }),
+    suit: new THREE.MeshStandardMaterial({ color: 0xf2f3f5, roughness: 0.7 }),
+    glove: new THREE.MeshStandardMaterial({ color: 0x26272c, roughness: 0.8 }),
     white: new THREE.MeshStandardMaterial({ color: 0xf4f4f6, roughness: 0.4 }),
+    flame: new THREE.MeshBasicMaterial({ color: 0x6fd4ff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }),
+    flame2: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
   });
   return CAR_MATS;
 }
+const SPARK_COLORS = [0, 0xfff1b0, 0x47b6ff, 0xff8a1f]; // dérapage simple, niveau 1, niveau 2
 
 export function buildCar(color, number = '') {
   const M = carMats();
-  const paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const owned = [paint];
   const root = new THREE.Group(); // position au sol
   const body = new THREE.Group(); // caisse (roulis / tangage)
   root.add(body);
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 4.6), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.6 }));
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 2.9), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.6 }));
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.05;
+  shadow.position.y = 0.04;
   root.add(shadow);
+  const add = (geo, mat, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 
-  // caisse (profil de côté, u = vers l'avant)
-  const hull = side([
-    [-2.1, 0.28], [-2.12, 0.72], ['q', -2.1, 0.86, -1.9, 0.88], [-1.25, 0.9], [1.0, 0.82],
-    ['q', 1.85, 0.74, 2.05, 0.56], [2.12, 0.42], ['q', 2.1, 0.28, 1.9, 0.26], [-1.9, 0.26],
-  ], 1.86, paint, 0.07);
-  body.add(hull);
-  // bas de caisse et diffuseur
-  const skirt = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.14, 3.9, 2, 0.05), M.dark);
-  skirt.position.set(0, 0.25, 0);
-  body.add(skirt);
-  // habitacle
-  const cabin = side([[-1.2, 0.86], [-0.72, 1.3], [0.3, 1.32], ['q', 0.6, 1.28, 1.05, 0.84]], 1.5, M.glass, 0.06);
-  body.add(cabin);
-  const roof = side([[-0.78, 1.28], [-0.7, 1.35], [0.28, 1.37], [0.36, 1.3]], 1.36, paint, 0.03);
-  body.add(roof);
-  // bande et numéro
-  // bande blanche sur le capot et le coffre
-  const st1 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.015, 2.2), M.white); st1.position.set(0, 0.88, -0.05 - 0.1); st1.rotation.x = 0.035;
-  const st2 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.015, 0.9), M.white); st2.position.set(0, 0.905, 1.6);
-  body.add(st1, st2);
+  // châssis tubulaire bas
+  add(new RoundedBoxGeometry(1.0, 0.08, 2.0, 2, 0.03), M.dark, 0, 0.16, 0.05);
+  // carénage avant (nez) : profil de côté, u = vers l'avant
+  body.add(side([[-0.35, 0.18], [-0.35, 0.42], ['q', 0.1, 0.5, 0.55, 0.42], [1.05, 0.34], ['q', 1.22, 0.3, 1.2, 0.2], [1.12, 0.16], [-0.35, 0.16]], 0.95, paint, 0.06));
+  // pontons latéraux
+  for (const sx of [-1, 1]) {
+    const pod = add(new RoundedBoxGeometry(0.26, 0.24, 1.05, 3, 0.1), paint, sx * 0.62, 0.3, 0.1);
+    pod.rotation.y = sx * 0.06;
+    add(new RoundedBoxGeometry(0.28, 0.05, 1.0, 2, 0.02), M.white, sx * 0.62, 0.43, 0.1);
+  }
+  // pare-chocs avant et arrière
+  add(new RoundedBoxGeometry(1.25, 0.12, 0.16, 2, 0.05), M.dark, 0, 0.22, -1.2);
+  add(new RoundedBoxGeometry(1.55, 0.14, 0.16, 2, 0.05), M.dark, 0, 0.26, 1.2);
+  // moteur + pots
+  add(new RoundedBoxGeometry(0.46, 0.34, 0.42, 2, 0.06), M.metal, 0.12, 0.42, 0.88);
+  add(new RoundedBoxGeometry(0.4, 0.12, 0.38, 2, 0.04), M.dark, 0.12, 0.64, 0.88);
+  const pipeGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.4, 12);
+  pipeGeo.rotateX(Math.PI / 2);
+  const exhausts = [];
+  for (const sx of [-0.22, -0.08]) { add(pipeGeo, M.metal, sx, 0.4, 1.15); exhausts.push([sx, 0.4, 1.36]); }
+  // flammes du boost
+  const flameGeo = new THREE.ConeGeometry(0.11, 0.7, 10);
+  flameGeo.rotateX(Math.PI / 2);
+  flameGeo.translate(0, 0, 0.35);
+  const flames = exhausts.map(([x, y, z]) => {
+    const f = add(flameGeo, M.flame, x, y, z);
+    const inner = new THREE.Mesh(flameGeo, M.flame2);
+    inner.scale.set(0.5, 0.5, 0.6);
+    f.add(inner);
+    f.visible = false;
+    return f;
+  });
+  // aileron arrière
+  add(new RoundedBoxGeometry(1.2, 0.05, 0.3, 2, 0.02), paint, 0, 0.82, 1.12);
+  for (const sx of [-0.45, 0.45]) add(new THREE.BoxGeometry(0.04, 0.3, 0.12), M.dark, sx, 0.67, 1.12);
+  // siège
+  const seat = add(new RoundedBoxGeometry(0.52, 0.6, 0.14, 3, 0.06), M.dark, 0, 0.56, 0.4);
+  seat.rotation.x = -0.3;
+  // volant
+  const wheelR = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 20), M.dark);
+  const col = new THREE.Group();
+  col.position.set(0, 0.62, -0.32);
+  col.rotation.x = -1.0;
+  col.add(wheelR);
+  body.add(col);
+  // pilote : combinaison blanche, casque à la couleur du joueur
+  const driver = new THREE.Group();
+  driver.position.set(0, 0.5, 0.18);
+  body.add(driver);
+  add(new RoundedBoxGeometry(0.46, 0.5, 0.32, 3, 0.12), M.suit, 0, 0.28, 0.02, driver).rotation.x = -0.18;
+  add(new RoundedBoxGeometry(0.48, 0.08, 0.34, 2, 0.03), paint, 0, 0.36, 0.02, driver).rotation.x = -0.18;
+  for (const sx of [-1, 1]) {
+    const arm = add(new THREE.CylinderGeometry(0.06, 0.07, 0.5, 8), M.suit, sx * 0.2, 0.34, -0.2, driver);
+    arm.rotation.x = 1.25; arm.rotation.z = -sx * 0.25;
+    add(new THREE.SphereGeometry(0.065, 10, 8), M.glove, sx * 0.14, 0.18, -0.46, driver);
+    // jambes vers l'avant
+    const leg = add(new THREE.CylinderGeometry(0.07, 0.08, 0.62, 8), M.suit, sx * 0.13, -0.16, -0.42, driver);
+    leg.rotation.x = Math.PI / 2 - 0.12;
+  }
+  const head = new THREE.Group();
+  head.position.set(0, 0.7, 0.0);
+  driver.add(head);
+  add(new THREE.SphereGeometry(0.2, 20, 16), paint, 0, 0, 0, head).scale.set(1, 1.05, 1.1);
+  const visor = add(new THREE.SphereGeometry(0.205, 20, 10, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.32, Math.PI * 0.3), M.glass, 0, 0.0, -0.005, head);
+  visor.scale.set(1, 1.05, 1.1);
+  add(new RoundedBoxGeometry(0.06, 0.06, 0.4, 2, 0.02), M.white, 0, 0.19, 0.02, head);
+  // numéro sur le nez
   if (number !== '') {
     const [c, g] = canvas(128);
     g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill();
-    g.fillStyle = '#111'; g.font = '700 80px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#111'; g.font = '700 80px Rajdhani, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(String(number), 64, 70);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const nm = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.5 });
-    for (const sx of [1, -1]) {
-      const d = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), nm);
-      d.position.set(sx * 0.945, 0.58, 0.1);
-      d.rotation.y = sx * Math.PI / 2;
-      body.add(d);
-    }
+    owned.push(t, nm);
+    const d = add(new THREE.PlaneGeometry(0.34, 0.34), nm, 0, 0.47, -0.62);
+    d.rotation.x = -Math.PI / 2 + 0.16;
   }
-  // phares / feux / calandre
-  for (const sx of [-0.62, 0.62]) {
-    const h = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.1, 0.1, 2, 0.03), M.head);
-    h.position.set(sx, 0.62, -2.02);
-    h.rotation.x = 0.5;
-    body.add(h);
-    const t = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.1, 0.06, 2, 0.02), M.tail);
-    t.position.set(sx, 0.68, 2.13);
-    body.add(t);
-  }
-  const diffuser = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.2, 0.12, 2, 0.04), M.dark);
-  diffuser.position.set(0, 0.36, 2.1);
-  body.add(diffuser);
-  for (const sx of [-0.35, 0.35]) {
-    const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.14, 12), M.rim);
-    ex.rotation.x = Math.PI / 2;
-    ex.position.set(sx, 0.32, 2.16);
-    body.add(ex);
-  }
-  const grille = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.12, 0.08, 2, 0.03), M.dark);
-  grille.position.set(0, 0.4, -2.1);
-  body.add(grille);
-  // aileron
-  const wing = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.05, 0.38, 2, 0.02), paint);
-  wing.position.set(0, 1.18, 1.92);
-  body.add(wing);
-  for (const sx of [-0.6, 0.6]) {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.16), M.dark);
-    s.position.set(sx, 1.02, 1.92);
-    body.add(s);
-  }
-  for (const sx of [-0.9, 0.9]) {
-    const end = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.42), M.dark);
-    end.position.set(sx, 1.18, 1.92);
-    body.add(end);
-  }
-  // rétroviseurs
-  for (const sx of [-0.85, 0.85]) {
-    const m = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.1, 0.12, 2, 0.03), paint);
-    m.position.set(sx, 1.0, -0.62);
-    body.add(m);
-  }
-  // roues
-  const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.3, 22);
-  tireGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.31, 10);
-  rimGeo.rotateZ(Math.PI / 2);
+  // roues : petites devant, larges derrière
   const wheels = [];
-  for (const [x, z, front] of [[-0.86, -1.32, true], [0.86, -1.32, true], [-0.86, 1.3, false], [0.86, 1.3, false]]) {
+  for (const [x, z, front] of [[-0.66, -0.78, true], [0.66, -0.78, true], [-0.7, 0.76, false], [0.7, 0.76, false]]) {
+    const r = front ? 0.24 : 0.28, w = front ? 0.22 : 0.32;
+    const tireGeo = new THREE.CylinderGeometry(r, r, w, 22);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(r * 0.58, r * 0.58, w + 0.01, 10);
+    rimGeo.rotateZ(Math.PI / 2);
     const steer = new THREE.Group();
-    steer.position.set(x, 0.36, z);
+    steer.position.set(x, r, z);
     const spin = new THREE.Group();
     steer.add(spin);
     spin.add(new THREE.Mesh(tireGeo, M.tire), new THREE.Mesh(rimGeo, M.rim));
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.05, 0.34), M.dark);
-    spin.add(spoke);
+    spin.add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.015, 0.05, r * 1.1), M.dark));
     root.add(steer);
-    wheels.push({ steer, spin, front });
+    wheels.push({ steer, spin, front, r });
   }
-  root.traverse((o) => { if (o.isMesh && o !== shadow) { o.castShadow = true; } });
+  // étincelles de dérapage sous les roues arrière
+  const sparkMat = new THREE.SpriteMaterial({ map: sparkTexture(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  owned.push(sparkMat);
+  const sparks = [];
+  for (const sx of [-0.72, 0.72]) for (let k = 0; k < 3; k++) {
+    const sp = new THREE.Sprite(sparkMat);
+    sp.position.set(sx, 0.12, 1.0 + k * 0.12);
+    sp.visible = false;
+    root.add(sp);
+    sparks.push(sp);
+  }
+  root.traverse((o) => { if (o.isMesh && o !== shadow && !flames.includes(o) && o.material !== M.flame2) o.castShadow = true; });
 
-  let roll = 0, pitch = 0;
+  let roll = 0, pitch = 0, t = 0;
   return {
     root,
-    // vitesse (m/s), braquage (-1..1), glisse latérale, accélération
-    animate(speed, steer, slip, accel, dt) {
+    // vitesse (m/s), braquage (-1..1), glisse latérale, accélération, effets { drift: 0..3, boost }
+    animate(speed, steer, slip, accel, dt, fx = null) {
+      t += dt;
       for (const w of wheels) {
-        w.spin.rotation.x -= (speed / 0.36) * dt;
-        if (w.front) w.steer.rotation.y += (-steer * 0.45 - w.steer.rotation.y) * Math.min(1, dt * 10);
+        w.spin.rotation.x -= (speed / w.r) * dt;
+        if (w.front) w.steer.rotation.y += (-steer * 0.5 - w.steer.rotation.y) * Math.min(1, dt * 10);
       }
+      col.rotation.z = steer * 0.9;
+      head.rotation.y = -steer * 0.25;
       roll += (-slip * 0.012 - roll) * Math.min(1, dt * 6);
       pitch += (accel * 0.004 - pitch) * Math.min(1, dt * 5);
-      body.rotation.z = Math.max(-0.08, Math.min(0.08, roll));
+      body.rotation.z = Math.max(-0.07, Math.min(0.07, roll));
       body.rotation.x = Math.max(-0.05, Math.min(0.05, pitch));
+      body.position.y = Math.abs(speed) > 3 ? Math.sin(t * 38) * 0.008 : 0; // vibration du moteur
+      const boost = !!fx?.boost;
+      for (const f of flames) {
+        f.visible = boost;
+        if (boost) f.scale.set(1, 1, 0.8 + Math.random() * 0.6);
+      }
+      const lvl = fx?.drift || 0;
+      sparks.forEach((sp, i) => {
+        sp.visible = lvl > 0 && Math.random() < 0.8;
+        if (!sp.visible) return;
+        const s = 0.14 + Math.random() * (lvl > 1 ? 0.3 : 0.15);
+        sp.scale.set(s, s, 1);
+        sp.position.y = 0.08 + Math.random() * 0.15;
+        sp.position.z = 0.95 + (i % 3) * 0.12 + Math.random() * 0.1;
+      });
+      if (lvl) sparkMat.color.setHex(SPARK_COLORS[lvl]);
     },
     dispose() {
-      root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material === paint || o === shadow) o.material.dispose?.(); } });
-      paint.dispose();
+      root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o === shadow) o.material.dispose(); } });
+      for (const d of owned) d.dispose();
     },
   };
+}
+
+let SPARK = null;
+function sparkTexture() {
+  if (SPARK) return SPARK;
+  const [c, g] = canvas(64);
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.8)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  SPARK = new THREE.CanvasTexture(c);
+  return SPARK;
 }
 
 let BLOB = null;
 function blobTexture() {
   if (BLOB) return BLOB;
   const [c, g] = canvas(64, 128);
-  const grd = g.createRadialGradient(32, 64, 6, 32, 64, 60);
-  grd.addColorStop(0, 'rgba(0,0,0,0.75)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
-  g.setTransform(1, 0, 0, 2, 0, -64);
-  g.fillStyle = grd; g.fillRect(0, 0, 64, 128);
+  // ellipse douce qui s'efface complètement avant les bords
+  g.setTransform(1, 0, 0, 2, 0, 0);
+  const grd = g.createRadialGradient(32, 32, 3, 32, 32, 30);
+  grd.addColorStop(0, 'rgba(0,0,0,0.7)'); grd.addColorStop(0.6, 'rgba(0,0,0,0.35)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   BLOB = new THREE.CanvasTexture(c);
   return BLOB;
 }
