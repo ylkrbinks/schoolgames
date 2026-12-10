@@ -11,15 +11,12 @@ dans cette même session). À annuler quand tout est terminé.
 
 | Tâche | Statut |
 |---|---|
-| A — souris : mesures, cause, correctif, test | fait (revue en cours) |
-| B0 — propositions des 7 cartes | à faire |
-| B1 — Station | à faire |
-| B2 — Skatepark | à faire |
-| B3 — Médina | à faire |
-| B4 — Lagon | à faire |
-| B5 — Sommet | à faire |
-| B6 — Temple | à faire |
-| B7 — Ville | à faire |
+| A — souris : mesures, cause, correctif, test | fait + revue indépendante (7 points corrigés) |
+| B — nouveau rendu stylisé des 6 cartes en plein air | fait |
+| B — abris placés de façon fixe (fin du remplissage au hasard) | fait |
+| B — Lagon : tour et toits redevenus accessibles | fait |
+| B — test « passages et points d'apparition dégagés » | fait (7/7 cartes) |
+| B — Station : nouveau style | non fait (garde son rendu actuel, voir problèmes ouverts) |
 | C1 — drift | à faire |
 | C2 — circuit 1 | à faire |
 | C2 — circuit 2 | à faire |
@@ -86,15 +83,79 @@ physique. Le réseau envoie les angles sans jamais les recevoir en retour. Aucun
   augmenter après les premières secondes.
 - Paramètres → Contrôles → « Mouvement brut » : activé par défaut. Si la souris te paraît différente, tu peux le couper.
 
+## A — revue indépendante (sous-agent) : corrigé
+- La chauffe des shaders pouvait retirer l'arme affichée de la scène : corrigé (l'arme en main n'est jamais touchée).
+- Test souris instable (réapparition au milieu d'un balayage) : relancé jusqu'à 2 fois si une réapparition le fausse.
+- La chauffe était lancée avant la compilation en tâche de fond : elle attend maintenant la fin de compileAsync.
+- Plus de chauffe complète à chaque arrivée de joueur (l'avatar factice chauffe déjà ses shaders).
+- Filtre de pics : seuil abaissé (0,3 → 0,1 × médiane) pour ne plus avaler un vrai « flick ».
+- Capture de la souris : repli automatique sans mouvement brut si le navigateur le refuse (plus besoin de 2e clic).
+- Journal de débogage F8 : la ligne « notes » n'est plus vide.
+
+## B — refonte visuelle des cartes : fait
+
+Ton message : « les graphismes actuels sont mauvais (plats, vides ou surchargés, sans identité) … choisis un style
+stylisé assumé ». Choix : **low-poly coloré, éclairage soigné, contours dessinés**.
+
+### Ce qui a changé
+- `public/js/games/fps/world.js` réécrit : tout le décor fixe est fusionné en quelques maillages par zone de 40 m
+  et par motif (couleurs dans les sommets). Ombrage « peint » (pied des murs plus sombre, dessous sombre),
+  ombres de contact au sol (sous les objets, au pied des murs), liserés clairs sur les plateformes, bandes
+  lumineuses d'accent, soubassements de couleur sur les murs, contours en coque inversée (coupés en qualité
+  basse), ciel en dégradé avec soleil, brume légère, un seul soleil à ombres + lumière du ciel.
+  Objets refaits en formes simples à facettes (caisses à cadre, tonneaux cerclés, jarres, charrettes, étals à
+  rayures, bateaux, palmiers, sapins enneigés, colonnes, idole aux yeux lumineux, voitures, bus, lampadaires…).
+- `public/js/games/fps/looks.js` (nouveau) : palette de 4 couleurs par carte (dominante, 2 secondaires, accent
+  vif réservé aux repères), ciel, brume, soleil, contours, motifs par matériau.
+  Skatepark béton/turquoise/corail/jaune · Médina ocre/terre cuite/bleu/turquoise · Lagon sable/vert/bois/rose ·
+  Sommet neige/bois/ardoise/rouge · Temple mousse/jungle/terre/or · Ville béton/brique/bleu/jaune taxi.
+- `shared.js` : `fillProps` (abris au hasard) remplacé par `coverProps` : grille fixe en quinconce, un petit
+  ensemble composé (grand abri + petit, muret, ou objet du thème) uniquement sur les nœuds sans abri à moins de
+  4,5 m, loin des murs (2,2 m) et des points d'apparition.
+- Lagon : la tour est maintenant agrandie avec la carte (la pente en bois la touche à nouveau, avant il y avait
+  2,25 m de vide) ; les caisses pour monter sur les toits touchent de nouveau les murs.
+- `fps.js` : la qualité basse coupe les contours (`world.setQuality`).
+
+### Mesures avant / après (appels de dessin d'une image, ombres comprises)
+| Carte | Avant | Après |
+|---|---|---|
+| Skatepark | 966 | 61–82 |
+| Médina | 990 | 116–130 |
+| Lagon | 1084 | 142 |
+| Sommet | 843 | 123 |
+| Temple | 221 | 153–168 |
+| Ville | 539 | 275 |
+
+Densité d'objets : 1 petit objet pour 52 à 80 m² selon la carte (règle demandée : au plus 1 pour 36 m²).
+
+### Tests
+- `tests/passages.test.mjs` (nouveau) : chaque point d'apparition est dégagé (disque de 0,6 m de rayon, donc
+  1,2 m de large) et relié à tous les autres ; toute zone de sol de plus de 4 m² est atteignable. 7/7 cartes OK
+  (le Lagon échouait avant la correction de la tour).
+- `tests/collisions.test.mjs` : 7/7 cartes OK. `tests/mouse.test.cjs` : 11/11.
+- Captures à chaque point d'apparition des 6 cartes (rendu logiciel) relues une par une.
+
+### À valider à la main
+- L'allure générale sur un vrai écran (les captures sont en rendu logiciel, 960×540).
+- Qualité basse : plus de contours, doit rester lisible.
+- Les nouveaux abris des grandes cartes (Lagon, Temple, Médina, Sommet, Skatepark) : rien ne doit gêner un passage.
+
 ## Décisions prises à ta place
 
 - Mode autonome : pas d'attente de « suivante », ni de capture validée avant commit (consigne prioritaire de la nuit).
+- B : style stylisé low-poly coloré plutôt que réaliste (suite à ton message). Palettes choisies par moi (ci-dessus).
+- B : les abris sont posés par une règle fixe (grille en quinconce) plutôt qu'un par un à la main : même résultat
+  à chaque chargement, et ça reste juste si une carte change de taille. La Ville garde son placement actuel (déjà fixe).
+- B : la Station Fantôme (rendu à part, `station.view.js`) n'a pas été refaite cette nuit, faute de temps :
+  priorité donnée à la voiture (C1, C2).
 
 ## Commit stable de référence
 
 - Départ : `83076f0` (main).
+- A + revue : `e06b6aa`.
+- B : voir le dernier commit « Arène : abris fixes… ».
 
 ## Problèmes ouverts / prochaines actions
 
-- A : revue indépendante du diff en cours.
-- B : propositions des 7 cartes, puis refonte.
+- Station Fantôme : à passer au même style (palette + contours) plus tard.
+- Reprise à partir de : C1 (drift).
