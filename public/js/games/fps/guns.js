@@ -1,4 +1,4 @@
-// Arène : modèles 3D des armes (fusil d'assaut, sniper) et des bras, construits à partir de profils.
+// Arène : modèles 3D des armes (fusil d'assaut, sniper, mitraillette, pistolet, couteau, fusil à pompe) et des bras, construits à partir de profils.
 // Repère de l'arme : le canon pointe vers -z, y vers le haut, x vers la droite. Unités : mètres (taille réelle).
 // Les profils sont dessinés en (u, v) : u = vers l'avant (bouche du canon), v = vers le haut, axe du canon en v = 0.
 import * as THREE from '../../../vendor/three.min.js';
@@ -329,65 +329,81 @@ export function buildPistol(detail = true) {
   };
 }
 
-// ---------- couteaux ----------
-// Chaque couteau renvoie aussi trick(k, kind) : animation de ses pièces (k de 0 à 1)
-// pour l'inspection (kind = 'inspect') et quand on le sort (kind = 'draw').
-const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
-const clamp01 = (k) => Math.max(0, Math.min(1, k));
-function pins(g, list, w, mat) {
-  for (const [u, v] of list) {
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, w, 12), mat);
-    pin.rotation.z = Math.PI / 2;
-    pin.position.set(0, v, -u);
-    g.add(pin);
-  }
-}
-// Place les pièces d'un groupe autour d'un pivot (les formes sont dessinées en coordonnées absolues).
-function pivotAt(u, v) {
-  const p = new THREE.Group();
-  p.position.set(0, v, -u);
-  const inner = new THREE.Group();
-  inner.position.set(0, -v, u);
-  p.add(inner);
-  return [p, inner];
-}
-
-// Karambit : lame en griffe, anneau au bout du manche (on le fait tourner autour du doigt).
-export function buildKarambit() {
+// ---------- fusil à pompe ----------
+// Crosse en bois, tube magasin sous le canon, pompe en bois (elle recule et emporte la main gauche).
+export function buildShotgun(detail = true) {
   const M = mats();
   const g = new THREE.Group();
-  const RU = -0.104, RV = -0.014; // centre de l'anneau
-  const [spin, k] = pivotAt(RU, RV);
-  g.add(spin);
-  // Lame en bec de faucon : fil poli + dos satiné, séparés par une arête de biseau bien marquée.
-  k.add(profile([[0.0, 0.009], ['q', 0.066, 0.032, 0.114, -0.047], ['q', 0.064, -0.006, 0.006, -0.012], [0.0, -0.012]], 0.0036, M.edge, 0.0008));
-  k.add(profile([[0.0, 0.009], ['q', 0.066, 0.032, 0.114, -0.047], ['q', 0.07, 0.01, 0.0, 0.0]], 0.005, M.satin, 0.0007));
-  k.add(profile([[0.0, 0.0016], ['q', 0.07, 0.0118, 0.1135, -0.0465], ['q', 0.07, 0.0082, 0.0, -0.0016]], 0.0056, M.ridge, 0.0003));
-  // Mitre + manche noir courbé, trois encoches pour les doigts sous le manche
-  k.add(rbox(0.018, 0.027, 0.008, M.satin, 0, -0.0015, 0.002, 0.003));
-  k.add(profile([
-    [0.0, 0.012], ['q', -0.046, 0.015, -0.088, -0.003], [-0.093, -0.022],
-    ['q', -0.084, -0.031, -0.072, -0.016], ['q', -0.06, -0.031, -0.048, -0.016], ['q', -0.036, -0.031, -0.024, -0.016], ['q', -0.012, -0.027, 0.0, -0.016],
-  ], 0.017, M.black, 0.003));
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0058, 12, 28), M.black);
-  ring.rotation.y = Math.PI / 2;
-  ring.position.set(0, RV, -RU);
-  k.add(ring);
-  pins(k, [[-0.028, -0.002], [-0.062, -0.006]], 0.02, M.pin);
+  // Crosse + plaque de couche
+  g.add(profile([[-0.33, -0.092], [-0.33, 0.024], [-0.3, 0.029], [0.0, 0.02], [0.0, -0.042], [-0.05, -0.048], [-0.3, -0.084]], 0.042, M.wood, 0.005));
+  g.add(profile([[-0.345, -0.095], [-0.345, 0.027], [-0.33, 0.027], [-0.33, -0.095]], 0.046, M.rubber, 0.003));
+  // Boîte de culasse, fenêtre d'éjection, pontet et détente
+  g.add(profile([[0.0, -0.05], [0.0, 0.03], [0.22, 0.03], [0.23, 0.02], [0.23, -0.05]], 0.046, M.metal));
+  g.add(rbox(0.004, 0.02, 0.07, M.metalIn, 0.0235, 0.01, -0.1, 0.002));
+  g.add(profile([[0.06, -0.05], [0.06, -0.088], [0.13, -0.086], [0.135, -0.05], [0.125, -0.05], [0.122, -0.078], [0.07, -0.08], [0.07, -0.05]], 0.012, M.metal, 0.002));
+  g.add(profile([[0.098, -0.05], [0.1, -0.07], [0.094, -0.078], [0.092, -0.07], [0.092, -0.05]], 0.006, M.metalLight, 0.001));
+  // Poignée pistolet (même prise que le fusil d'assaut)
+  g.add(profile([[0.03, -0.048], [0.078, -0.048], [0.06, -0.152], [0.052, -0.162], [0.02, -0.16], [0.012, -0.148], [0.022, -0.1]], 0.034, M.polymer, 0.005));
+  // Canon, tube magasin, collier, bouchon
+  g.add(tube(0.22, 0.72, 0.0115, M.metal, 0.016));
+  g.add(tube(0.7, 0.72, 0.0135, M.metal, 0.016));
+  g.add(tube(0.22, 0.64, 0.0105, M.metal, -0.012));
+  g.add(tube(0.64, 0.665, 0.012, M.metalLight, -0.012));
+  g.add(rbox(0.026, 0.05, 0.016, M.metal, 0, 0.002, -0.6, 0.003));
+  // Organes de visée : cran arrière sur la culasse, guidon (bille) au bout du canon
+  g.add(rbox(0.02, 0.008, 0.012, M.metal, 0, 0.036, -0.02, 0.002));
+  g.add(rbox(0.006, 0.006, 0.012, M.metal, -0.007, 0.042, -0.02, 0.001));
+  g.add(rbox(0.006, 0.006, 0.012, M.metal, 0.007, 0.042, -0.02, 0.001));
+  g.add(rbox(0.005, 0.014, 0.006, M.metal, 0, 0.033, -0.705, 0.001));
+  const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 10, 8), M.pin);
+  bead.position.set(0, 0.041, -0.705);
+  g.add(bead);
+  // Pompe (groupe à part : on la fait coulisser)
+  const pump = new THREE.Group();
+  pump.add(profile([[0.3, -0.04], [0.3, 0.004], [0.47, 0.004], [0.47, -0.04]], 0.054, M.wood, 0.006));
+  if (detail) for (let u = 0.32; u < 0.46; u += 0.022) for (const sd of [-1, 1]) pump.add(rbox(0.003, 0.03, 0.006, M.black, sd * 0.0272, -0.018, -u, 0.001));
+  pump.add(rbox(0.008, 0.008, 0.16, M.metal, -0.02, 0.0, -0.3, 0.002)); // barre de liaison
+  g.add(pump);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return {
+    group: g,
+    sight: new THREE.Vector3(0, 0.044, -0.02),
+    muzzle: new THREE.Vector3(0, 0.016, -0.74),
+    eject: new THREE.Vector3(0.026, 0.01, -0.1),
+    grip: new THREE.Vector3(0, -0.1, -0.05),
+    fore: new THREE.Vector3(0, -0.02, -0.39),
+    hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023, trigger: [0, -0.066, -0.095] },
+    hand2: { c: [0, -0.02, -0.39], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.028, hz: 0.024, elbow: [-0.2, -0.16, 0.3] },
+    pump,
+  };
+}
+
+// ---------- couteau de combat ----------
+// Manche le long de -z vers l'arrière, lame vers l'avant : dos droit, tranchant qui remonte vers la pointe.
+export function buildKnife() {
+  const M = mats();
+  const g = new THREE.Group();
+  // Lame (u vers l'avant, v vers le haut) : longueur 0,18 m
+  g.add(profile([[0.0, -0.015], [0.0, 0.012], [0.145, 0.012], [0.182, 0.003], [0.13, -0.011], [0.02, -0.015]], 0.004, M.edge, 0.0008));
+  g.add(profile([[0.0, 0.006], [0.0, 0.012], [0.145, 0.012], [0.16, 0.009], [0.02, 0.006]], 0.0052, M.satin, 0.0006)); // dos
+  // Garde, manche avec 3 bagues, pommeau
+  g.add(rbox(0.014, 0.05, 0.009, M.metal, 0, -0.002, 0.004, 0.003));
+  g.add(rbox(0.021, 0.026, 0.104, M.black, 0, -0.002, 0.06, 0.006));
+  for (const z of [0.03, 0.06, 0.09]) g.add(rbox(0.0235, 0.0285, 0.007, M.g10, 0, -0.002, z, 0.003));
+  g.add(rbox(0.025, 0.03, 0.016, M.metal, 0, -0.002, 0.118, 0.005));
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return {
     group: g,
     sight: new THREE.Vector3(0, 0, 0),
-    muzzle: new THREE.Vector3(0, -0.03, -0.1),
-    grip: new THREE.Vector3(0, -0.008, 0.05),
+    muzzle: new THREE.Vector3(0, 0, -0.18),
+    grip: new THREE.Vector3(0, -0.002, 0.06),
     fore: null,
-    hand: { c: [0, -0.006, 0.072], axis: [0, 0, 1], forearm: [0.29, -0.53, 0.79], hx: 0.0095, hz: 0.013, thumb: 'wrap' },
-    // Tours de lame autour de l'index passé dans l'anneau (1 = un tour complet).
-    spinTo(turns) { spin.rotation.x = -Math.PI * 2 * turns; },
+    hand: { c: [0, -0.004, 0.06], axis: [0, 0, -1], back: [1, 0.35, 0], hx: 0.0115, hz: 0.0135, elbow: [0.1, -0.2, 0.3] },
   };
 }
 
-export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKarambit];
+// Même ordre que WEAPONS (weapons.js : WEAPON_ORDER) : fusil, sniper, mitraillette, pistolet, couteau, pompe.
+export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKnife, buildShotgun];
 
 // Position de chaque arme dans la vue (repère de la caméra) : hanche, distance de visée, échelle, orientation.
 export const VIEWMODEL = {
@@ -395,7 +411,8 @@ export const VIEWMODEL = {
   sniper: { hip: [0.12, -0.135, -0.2], adsDist: 0.12, scale: 0.95, rotY: 0.04 },
   smg: { hip: [0.12, -0.125, -0.27], adsDist: 0.2, scale: 1, rotY: 0.06 },
   pistol: { hip: [0.12, -0.125, -0.3], adsDist: 0.3, scale: 1, rotY: 0.08 },
-  karambit: { hip: [0.09, -0.066, -0.22], adsDist: 0.3, scale: 1.1, rotY: 0.3, rotX: 0.45, rotZ: -0.25 },
+  knife: { hip: [0.13, -0.12, -0.3], adsDist: 0.3, scale: 1.1, rotY: 0.15, rotX: 0.12, rotZ: -0.1 },
+  shotgun: { hip: [0.12, -0.13, -0.24], adsDist: 0.26, scale: 0.95, rotY: 0.05 },
 };
 
 // ---------- bras (vue à la première personne) ----------

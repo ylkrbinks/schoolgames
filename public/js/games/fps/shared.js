@@ -1,5 +1,6 @@
 // Arène : données partagées entre le navigateur et le serveur.
 import { STATION } from './maps/station.js';
+import { COMPILED, WEAPON_ORDER, CLASS_DEFS, COMMON, SECONDARY, MELEE } from './weapons.js';
 // La carte est une liste de blocs (boîtes alignées sur les axes) :
 // [minX, minY, minZ, maxX, maxY, maxZ, matériau]. Unité : le mètre.
 
@@ -21,57 +22,38 @@ export const HITBOX = {
 };
 export const ZONES = ['head', 'body', 'legs']; // ordre de priorité (multiplicateur le plus fort d'abord)
 
-// Le karambit : coup rapide (clic gauche) ou coup puissant (clic droit, très fort dans le dos).
-function knife(id, name, short) {
+// ---------- armes et classes : tout vient de weapons.js ----------
+// WEAPONS[i] : indice i = numéro d'arme envoyé sur le réseau. On ajoute quelques champs pratiques pour le moteur.
+export const WEAPONS = WEAPON_ORDER.map((id) => {
+  const w = COMPILED[id];
+  const melee = w.kind === 'melee';
   return {
-    id, name, short, slot: 3, melee: true, knife: true, fireDelay: 400, damage: 50, headDamage: 50, legDamage: 50, mag: 0, reloadMs: 0, range: 2.2,
-    heavyDelay: 850, heavyDamage: 85, heavyBack: 150, heavyRange: 2.0,
-    auto: true, scope: false, adsFov: 65, recoil: 0, speed: 1.15,
-    spread: { base: 0, move: 0, air: 0, bloom: 0, bloomMax: 0, ads: 1 },
+    ...w,
+    melee,
+    range: melee ? w.range : COMMON.hitscanRange,
+    auto: w.fire.mode === 'auto',
+    scope: !!w.ads?.scope,
+    zoom: w.ads?.zoom ?? 1,
+    speed: w.move,
+    pellets: w.fire.pellets || 1,
+    // Couteau : taille au clic gauche (fireDelay), estoc au clic droit (heavy*)
+    ...(melee ? {
+      fireDelay: w.attacks.slash.time * 1000,
+      heavyDelay: w.attacks.stab.time * 1000,
+      heavyRange: w.attacks.stab.range,
+    } : {}),
   };
-}
+});
+export const WEAPON_INDEX = Object.fromEntries(WEAPON_ORDER.map((id, i) => [id, i]));
+export const PISTOL = WEAPON_INDEX[SECONDARY];
+export const KNIFE = WEAPON_INDEX[MELEE];
+// Changement d'arme : on baisse l'arme en main, puis on lève la nouvelle (on ne peut pas tirer entre les deux).
+export const SWITCH_DOWN = COMMON.swapDown * 1000;
+export const SWITCH_MS = COMMON.swapTime * 1000;
 
-const DEG = Math.PI / 180;
-// Armes. Chaque classe a son arme principale + le pistolet + le karambit.
-// Dispersion (rayon, en radians) : au jugé faible (moins de 2° en courant), en visée (clic droit) 0 : la balle part au centre.
-export const WEAPONS = [
-  {
-    id: 'ar', name: "Fusil d'assaut", short: 'Fusil', slot: 1, fireDelay: 100, damage: 23, headDamage: 34, legDamage: 16, mag: 30, reloadMs: 1400, range: 260,
-    auto: true, scope: false, adsFov: 65, recoil: 0.5 * DEG, speed: 0.95,
-    spread: { base: 0.4 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.2 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
-  },
-  {
-    id: 'sniper', name: 'Sniper', slot: 1, fireDelay: 920, damage: 105, headDamage: 200, legDamage: 65, mag: 3, reloadMs: 1800, range: 450,
-    auto: false, scope: true, adsFov: 35, recoil: 3 * DEG, speed: 0.9,
-    spread: { base: 3 * DEG, move: 1.5 * DEG, air: 3 * DEG, bloom: 0, bloomMax: 0, ads: 0 },
-  },
-  {
-    id: 'smg', name: 'Mitraillette', slot: 1, fireDelay: 65, damage: 14, headDamage: 24, legDamage: 10, mag: 35, reloadMs: 1300, range: 140,
-    auto: true, scope: false, adsFov: 65, recoil: 0.35 * DEG, speed: 1.05,
-    spread: { base: 0.8 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.15 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
-  },
-  {
-    id: 'pistol', name: 'Pistolet', short: 'Pistolet', slot: 2, fireDelay: 150, damage: 20, headDamage: 30, legDamage: 15, mag: 10, reloadMs: 1100, range: 180,
-    auto: false, scope: false, adsFov: 65, recoil: 1 * DEG, speed: 1,
-    spread: { base: 0.35 * DEG, move: 1.8 * DEG, air: 1.6 * DEG, bloom: 0.3 * DEG, bloomMax: 1.2 * DEG, ads: 0 },
-  },
-  knife('karambit', 'Karambit', 'Karambit'),
-];
-export const WEAPON = WEAPONS[0];
-export const PISTOL = 3;
-export const KNIVES = [4]; // un seul couteau : le karambit
-export const KNIFE = KNIVES[0];
-// Changement d'arme : 90 ms pour baisser l'arme, 110 ms pour lever la nouvelle (on ne peut pas tirer entre les deux).
-export const SWITCH_DOWN = 90;
-export const SWITCH_MS = 200;
-
-// Classes (touche B pour changer, appliqué à la manche suivante).
-export const CLASSES = [
-  { name: "Fusil d'assaut", desc: 'Polyvalent, précis à moyenne distance.', primary: 0 },
-  { name: 'Mitraillette', desc: 'Petite, tire très vite. On court plus vite.', primary: 2 },
-  { name: 'Sniper', desc: 'Une balle dans la tête suffit. Clic droit : lunette.', primary: 1 },
-];
-export const loadout = (cls, knifeIdx = 0) => [CLASSES[cls]?.primary ?? 0, PISTOL, KNIVES[knifeIdx] ?? KNIFE];
+// Classes (touche B pour changer) : arme principale + pistolet + couteau.
+export const CLASSES = CLASS_DEFS.map((c) => ({ id: c.id, name: c.name, desc: c.desc, primary: WEAPON_INDEX[c.weapon] }));
+export const loadout = (cls) => [CLASSES[cls]?.primary ?? 0, PISTOL, KNIFE];
 
 export const RULES = {
   warmupMs: 30000, // échauffement au début de la partie (rien ne compte)

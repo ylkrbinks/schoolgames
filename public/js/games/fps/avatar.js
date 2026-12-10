@@ -178,7 +178,7 @@ export function createAvatar(color, name) {
     gun.group.position.copy(handR).addScaledVector(gun.grip, -GUN_SCALE);
     armsGroup.add(gun.group);
     arm(shoulderR, handR);
-    // Main gauche : sous le garde-main, sur la crosse du pistolet, ou le long du corps (karambit).
+    // Main gauche : sous le garde-main, sur la crosse du pistolet, ou le long du corps (couteau).
     const left = gun.fore ? gun.fore.clone().multiplyScalar(GUN_SCALE).add(gun.group.position) : wi === 3 ? handR.clone().add(V(-0.08, -0.03, 0.03)) : V(-0.42, -0.62, -0.05);
     arm(shoulderL, left);
   }

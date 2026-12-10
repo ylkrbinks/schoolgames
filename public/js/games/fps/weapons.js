@@ -37,8 +37,8 @@ export const WEAPON_DEFS = {
     name: "Fusil d'assaut", short: 'Fusil', slot: 1, kind: 'hitscan',
     role: 'Polyvalent : efficace de 0 à 60 m.',
     weakness: 'Battu de près par le pompe et la mitraillette, de loin par le sniper.',
-    damage: { body: 22, head: 1.5, falloff: { start: 25, end: 60, min: 0.6 } },
-    fire: { rate: 10, mode: 'auto', pellets: 1 },
+    damage: { body: 20, head: 1.5, falloff: { start: 25, end: 60, min: 0.6 } },
+    fire: { rate: 9, mode: 'auto', pellets: 1 },
     mag: 30,
     reload: { time: 1.6, mode: 'mag', out: 0.3, in: 0.68 },
     spread: { hip: 1.6, ads: 0.12, move: 1.4, air: 3.0, slide: 1.5, bloom: 0.22, bloomMax: 2.4, bloomRecover: 7 },
@@ -60,7 +60,7 @@ export const WEAPON_DEFS = {
     name: 'Mitraillette', short: 'Mitraillette', slot: 1, kind: 'hitscan',
     role: 'Rapide et mobile, précise même en courant.',
     weakness: 'Dégâts divisés par deux au-delà de 40 m.',
-    damage: { body: 14, head: 1.5, falloff: { start: 15, end: 40, min: 0.5 } },
+    damage: { body: 15, head: 1.5, falloff: { start: 15, end: 40, min: 0.5 } },
     fire: { rate: 15, mode: 'auto', pellets: 1 },
     mag: 40,
     reload: { time: 1.5, mode: 'mag', out: 0.3, in: 0.65 },
@@ -102,7 +102,7 @@ export const WEAPON_DEFS = {
     name: 'Fusil à pompe', short: 'Pompe', slot: 1, kind: 'hitscan',
     role: 'Dévastateur de près : gagne tous les combats dans un couloir.',
     weakness: 'Presque inoffensif au-delà de 15 m, cadence lente.',
-    damage: { body: 12, head: 1.3, falloff: { start: 6, end: 20, min: 0.2 } }, // par plomb
+    damage: { body: 13, head: 1.3, falloff: { start: 6, end: 20, min: 0.2 } }, // par plomb : 8 x 13 = 104 à bout portant
     fire: { rate: 1.2, mode: 'pump', pellets: 8, pumpAt: 0.3 },
     mag: 6,
     // cartouche par cartouche : début 0,25 s, 0,5 s par cartouche, fin 0,3 s ; tirer interrompt le rechargement
@@ -122,7 +122,7 @@ export const WEAPON_DEFS = {
     name: 'Pistolet', short: 'Pistolet', slot: 2, kind: 'hitscan',
     role: 'Arme de secours : précise, sort vite, efficace à la tête.',
     weakness: 'Un tir par clic : perd contre toute arme principale à distance égale.',
-    damage: { body: 25, head: 2, falloff: { start: 20, end: 50, min: 0.6 } },
+    damage: { body: 25, head: 1.8, falloff: { start: 20, end: 50, min: 0.6 } },
     fire: { rate: 6, mode: 'semi', pellets: 1 },
     mag: 15,
     reload: { time: 1.5, mode: 'mag', out: 0.3, in: 0.65 },
@@ -143,8 +143,8 @@ export const WEAPON_DEFS = {
     weakness: 'Portée de 2,2 m.',
     // clic gauche : taille (deux gestes alternés) ; clic droit : estoc, plus lent, plus fort
     attacks: {
-      slash: { damage: 35, time: 0.45, range: 2.2, hitAt: 0.16, alternate: true },
-      stab: { damage: 55, time: 0.8, range: 2.2, hitAt: 0.33 },
+      slash: { damage: 35, time: 0.45, range: 2.2, hitAt: 0.08, alternate: true }, // hitAt : moment du coup (s)
+      stab: { damage: 55, time: 0.8, range: 2.2, hitAt: 0.3 },
     },
     backstab: 'kill', // un coup (taille ou estoc) dans le dos élimine
     backAngle: 0.3, // cosinus minimal entre le regard de la victime et la direction du coup
@@ -226,11 +226,11 @@ export function meleeDamage(w, attack, back) {
   return w.attacks[attack].damage;
 }
 
-// Rayon du cône de dispersion (radians). st : { ads (0..1), moving, air, slide, bloom (radians) }
+// Rayon du cône de dispersion (radians). st : { ads (0..1), moving (0..1), air, slide, bloom (radians) }
 export function spreadCone(w, st) {
   const s = w.spreadRad;
   let r = s.hip + (s.ads - s.hip) * (st.ads || 0);
-  if (st.moving) r += s.move;
+  if (st.moving) r += s.move * (st.moving === true ? 1 : st.moving);
   if (st.air) r += s.air;
   if (st.slide) r += s.slide;
   return r + (st.bloom || 0);
@@ -283,6 +283,21 @@ export function pelletOffsets(w, cone, seed) {
   }
   return out;
 }
+
+// Direction d'un plomb : axe de visée d (unitaire) décalé de [dx, dy] radians (droite, haut).
+export function offsetDir(d, off) {
+  // repère autour de l'axe : droite = d x haut, haut' = droite x d (visée verticale : on prend x comme droite)
+  let rx = -d[2], rz = d[0];
+  let rl = Math.hypot(rx, rz);
+  if (rl < 1e-6) { rx = 1; rz = 0; rl = 1; }
+  rx /= rl; rz /= rl;
+  const ux = -rz * d[1], uy = rz * d[0] - rx * d[2], uz = rx * d[1];
+  const v = [d[0] + rx * off[0] + ux * off[1], d[1] + uy * off[1], d[2] + rz * off[0] + uz * off[1]];
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+// Arrondi du cône envoyé sur le réseau (le client et le serveur calculent avec la même valeur).
+export const netCone = (c) => Math.round(c * 1e5) / 1e5;
 
 // ---------- vérification de l'équilibrage : temps pour éliminer (TTK) ----------
 // Toutes les balles (ou tous les plombs) touchent la même zone. ttk = (touches - 1) x intervalle, rechargements compris.

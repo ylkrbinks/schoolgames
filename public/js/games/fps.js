@@ -4,7 +4,8 @@
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer, rampTop } from './fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer, rampTop } from './fps/shared.js';
+import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
@@ -39,6 +40,7 @@ const SEND_MS = 33;
 const INTERP_MS = 100;
 const BASE_SENS = 0.0022;
 const EPS = 1e-4;
+const DEG = Math.PI / 180;
 
 const KEYS = {
   KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b',
@@ -46,6 +48,7 @@ const KEYS = {
   Space: 'jump', KeyR: 'reload', Tab: 'score',
   ShiftLeft: 'crouch', ShiftRight: 'crouch', KeyC: 'crouch',
   Digit1: 'w1', Digit2: 'w2', Digit3: 'w3', Numpad1: 'w1', Numpad2: 'w2', Numpad3: 'w3',
+  Digit4: 'w4', Numpad4: 'w4', // 4e classe dans le menu
   KeyB: 'class', KeyF: 'inspect',
 };
 const CROSS_COLORS = { blanc: '#ffffff', 'vert fluo': '#39ff14', cyan: '#00e5ff', rouge: '#ff2b3b', jaune: '#ffe600' };
@@ -137,7 +140,7 @@ function loadSettings() {
   s.crossSize = Math.max(2, Math.min(20, s.crossSize));
   s.crossGap = Math.max(0, Math.min(20, s.crossGap));
   delete s.showFps;
-  if (!KNIVES[s.knife]) s.knife = 0;
+  if (!KNIFE_SKINS[s.knife]) s.knife = 0;
   return s;
 }
 
@@ -255,13 +258,13 @@ export default {
 
     // ---------- état ----------
     const me = {
-      pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0, recoil: 0,
+      pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0, recoil: 0, recoilYaw: 0, shotK: 0, lastShot: 0, shake: 0,
       grounded: false, alive: true, hp: PLAYER.maxHp, seq: 0,
       reloadEnd: 0, nextShot: 0, bloom: 0, protectUntil: 0,
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
       crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, prev: null, rpos: [0, 0, 0],
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
-      knife: settings.knife, inspectT: 0, inspectDur: 0, drawT: 0, team: 0, color: 0,
+      inspectT: 0, inspectDur: 0, team: 0, color: 0, pumpUntil: 0, reloadDur: 0, reloadNext: 0, slashSide: 1,
       armor: 0, powerEnd: 0,
     };
     const remotes = new Map(); // id -> { avatar, snaps, ... }
@@ -298,8 +301,16 @@ export default {
       const w = WEAPONS[wi];
       const cfg = VIEW[w.id];
       const model = BUILDERS[wi](true);
-      const arms = buildArms(model, teamColor);
-      model.group.add(arms.group);
+      let arms;
+      if (model.pump) {
+        const a1 = buildArms({ hand: model.hand }, teamColor), a2 = buildArms({ hand2: model.hand2 }, teamColor);
+        model.group.add(a1.group);
+        model.pump.add(a2.group); // la main gauche suit le garde-main quand on pompe
+        arms = { group: a1.group, dispose() { a1.dispose(); a2.dispose(); } };
+      } else {
+        arms = buildArms(model, teamColor);
+        model.group.add(arms.group);
+      }
       const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       flash.position.copy(model.muzzle);
       flash.scale.set(0.2, 0.2, 1);
@@ -344,14 +355,14 @@ export default {
 
     function applyLoadout(cls) {
       me.cls = cls;
-      const lo = loadout(cls, me.knife);
+      const lo = loadout(cls);
       me.ammo = {};
       for (const wi of lo) me.ammo[wi] = WEAPONS[wi].mag;
       me.reloadEnd = 0;
       selectSlot(0, true);
     }
     function selectSlot(slot, instant = false) {
-      const lo = loadout(me.cls, me.knife);
+      const lo = loadout(me.cls);
       const wi = lo[slot];
       if (wi == null || (wi === me.weapon && view && !instant)) return;
       stopInspect();
@@ -360,13 +371,15 @@ export default {
       me.weapon = wi;
       me.reloadEnd = 0;
       me.boltUntil = 0;
+      me.pumpUntil = 0;
+      me.reloadNext = 0;
       me.pendingMelee = null;
       // 90 ms pour baisser l'arme en main, puis 110 ms pour lever la nouvelle (on ne tire pas entre les deux).
       me.switchAt = instant || !view ? 0 : now;
       me.switchEnd = now + (instant ? 0 : SWITCH_MS);
       me.nextShot = Math.max(me.nextShot, me.switchEnd);
-      me.drawT = WEAPONS[wi].knife && !instant ? now + (me.switchAt ? SWITCH_DOWN : 0) : 0; // le karambit tourne en arrivant
       if (!me.switchAt) showView(wi);
+      if (!instant) playKit('swap');
     }
 
     // Inspection (touche F) : on regarde son arme sous toutes les coutures.
@@ -374,15 +387,13 @@ export default {
       const now = performance.now();
       if (!me.alive || phase === 'over' || me.reloadEnd || now < me.switchEnd || me.ads || !view) return;
       me.inspectHold = now;
-      if (me.inspectT && (W().knife || now - me.inspectT < me.inspectDur * 0.85)) return; // karambit : appuyer encore = un tour de plus
-      me.drawT = 0;
+      if (me.inspectT && now - me.inspectT < me.inspectDur * 0.85) return;
       me.inspectT = now;
       me.inspectDur = 2300;
     }
     function stopInspect() {
       if (!me.inspectT) return;
       me.inspectT = 0;
-      for (const v of views.values()) v.spinTo?.(0);
     }
 
     // ---------- carte et collisions ----------
@@ -499,7 +510,7 @@ export default {
       me.moonT = Math.max(0, (me.moonT || 0) - dt);
       if (!me.crouch) { if (me.slideT > 0) me.moonT = 0.15; me.slideT = 0; }
 
-      const run = MOVE.speed * W().speed;
+      const run = MOVE.speed * W().speed * (1 - (1 - (W().ads?.move ?? 1)) * me.adsK);
       me.jumpBuf = Math.max(0, me.jumpBuf - dt);
       const wantJump = canMove && (keys.jump || me.jumpBuf > 0); // Espace maintenu = saut automatique
       const wasGrounded = me.grounded;
@@ -592,24 +603,19 @@ export default {
     }
 
     // ---------- tir ----------
-    function aimDir(spread) {
-      const pitch = me.pitch + me.recoil;
-      const e = new THREE.Euler(pitch, me.yaw, 0, 'YXZ');
-      const d = new THREE.Vector3(0, 0, -1).applyEuler(e);
-      if (spread > 0) {
-        const r = Math.sqrt(Math.random()) * spread, a = Math.random() * Math.PI * 2;
-        d.addScaledVector(new THREE.Vector3(1, 0, 0).applyEuler(e), Math.cos(a) * r)
-          .addScaledVector(new THREE.Vector3(0, 1, 0).applyEuler(e), Math.sin(a) * r).normalize();
-      }
-      return d;
+    // Axe de visée (sans dispersion) : regard + recul en cours.
+    function aimDir() {
+      const e = new THREE.Euler(me.pitch + me.recoil, me.yaw + me.recoilYaw, 0, 'YXZ');
+      return new THREE.Vector3(0, 0, -1).applyEuler(e);
     }
-    function currentSpread() {
-      const w = W(), sp = w.spread;
+    // Rayon du cône de dispersion (radians) — mêmes règles que le serveur (weapons.js).
+    function currentCone() {
+      const w = W(), sr = w.spreadRad;
       const speed = Math.hypot(me.vel[0], me.vel[2]);
-      const base = sp.base + Math.min(1, speed / MOVE.speed) * sp.move + (me.grounded ? 0 : sp.air) + me.bloom;
       // Lunette du sniper : précis seulement une fois la lunette en place.
       const ads = w.scope ? (me.adsK > 0.92 ? 1 : 0) : me.adsK;
-      return base * (1 - (1 - sp.ads) * ads) * (me.crouch && me.slideT <= 0 ? 0.8 : 1);
+      const cone = spreadCone(w, { ads, moving: Math.min(1, speed / MOVE.speed), air: !me.grounded, slide: me.slideT > 0, bloom: me.bloom });
+      return me.crouch && me.slideT <= 0 ? Math.max(sr.ads, cone * 0.8) : cone;
     }
     const eyeHeight = () => PLAYER.eye + (PLAYER.crouchEye - PLAYER.eye) * me.crouchK;
     function muzzleWorld() {
@@ -620,38 +626,36 @@ export default {
       return p.applyMatrix4(camera.matrixWorld);
     }
 
+    const BOLT_MS = 650; // réarmement du sniper : la lunette se baisse un instant
+    const PUMP_MS = 380; // coup de pompe
     function tryFire(now) {
       const w = W();
-      const heavy = !!(w.melee && w.heavyDelay && firing2 && !firing);
+      const heavy = !!(w.melee && firing2 && !firing);
       const want = heavy || (w.auto ? firing || fireQueued : fireQueued);
       if (!want || !locked || !me.alive || (phase !== 'play' && phase !== 'warmup') || now < me.nextShot || now < me.switchEnd) return;
       fireQueued = false;
-      if (me.reloadEnd) return;
-      if (!w.melee && me.ammo[me.weapon] <= 0) { startReload(now); return; }
+      if (me.reloadEnd) {
+        // Pompe : tirer interrompt le rechargement cartouche par cartouche (s'il reste au moins une cartouche).
+        if (!(w.reload?.interruptible && me.ammo[me.weapon] > 0)) return;
+        me.reloadEnd = me.reloadNext = 0;
+      }
+      if (!w.melee && me.ammo[me.weapon] <= 0) { playKit('dry'); if (COMMON.autoReload) startReload(now); return; }
       stopInspect();
       if (!w.melee) me.ammo[me.weapon] -= 1;
       me.nextShot = now + (heavy ? w.heavyDelay : w.fireDelay);
       if (w.melee) {
-        // Le coup part au moment où la lame passe (coup rapide : 70 ms, coup puissant : 330 ms).
+        // Le coup part au moment où la lame passe (taille : hitAt 0,08 s, estoc : 0,3 s). Les tailles alternent de côté.
+        const atk = heavy ? w.attacks.stab : w.attacks.slash;
         if (heavy) me.stabT = 1;
-        else me.swingT = 1;
-        me.pendingMelee = { at: now + (heavy ? 330 : 70), heavy, wi: me.weapon };
+        else { me.swingT = 1; if (atk.alternate) me.slashSide = -me.slashSide; }
+        me.pendingMelee = { at: now + atk.hitAt * 1000, heavy, wi: me.weapon };
+        playSound(w.sound.shot, 1, heavy ? 0.8 : 1);
         return;
       }
       shootNow(w, false);
     }
-    function shootNow(w, heavy) {
-      const now = performance.now();
-      const d = aimDir(currentSpread());
-      const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
-      api.send({
-        a: 'shot', w: me.weapon, o: o.map((v) => +v.toFixed(3)), d: [d.x, d.y, d.z].map((v) => +v.toFixed(4)),
-        ...(heavy ? { h: 1 } : {}), ...(me.slideT > 0 ? { sl: 1 } : {}), ...(!me.grounded ? { air: 1 } : {}),
-      });
-
-      // Effet local immédiat (le serveur confirme les touches).
-      const dir = [d.x, d.y, d.z];
-      const range = heavy ? w.heavyRange : w.range;
+    // Lance un rayon (balle, plomb ou lame) et renvoie le point d'arrivée.
+    function traceLocal(o, dir, range) {
       const wall = rayMap(map, o, dir, range);
       let endT = Math.min(wall.t, range), flesh = false;
       for (const r of remotes.values()) {
@@ -660,47 +664,120 @@ export default {
         if (h && h.t < endT) { endT = h.t; flesh = true; }
       }
       const end = new THREE.Vector3(o[0] + dir[0] * endT, o[1] + dir[1] * endT, o[2] + dir[2] * endT);
+      return { end, flesh, wall: !flesh && wall.t <= range ? wall.n : null };
+    }
+    function shootNow(w, heavy) {
+      const now = performance.now();
+      const c = aimDir();
+      const d = [c.x, c.y, c.z].map((v) => +v.toFixed(4));
+      const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
+      // Dispersion : graine + rayon du cône envoyés au serveur, qui recalcule exactement les mêmes balles / plombs.
+      const seed = (Math.random() * 4294967296) >>> 0;
+      const cone = w.melee ? 0 : netCone(currentCone());
+      api.send({
+        a: 'shot', w: me.weapon, o: o.map((v) => +v.toFixed(3)), d,
+        ...(w.melee ? {} : { s: seed, c: cone }),
+        ...(heavy ? { h: 1 } : {}), ...(me.slideT > 0 ? { sl: 1 } : {}), ...(!me.grounded ? { air: 1 } : {}),
+      });
+
+      // Effet local immédiat (le serveur confirme les touches).
       if (w.melee) {
-        if (flesh) addSparks(end, null, true);
-        else if (wall.t <= range) addSparks(end, wall.n, false);
+        const t = traceLocal(o, d, heavy ? w.heavyRange : w.range);
+        if (t.flesh) { addSparks(t.end, null, true); playSound(w.sound.hitFlesh); }
+        else if (t.wall) { addSparks(t.end, t.wall, false); playSound(w.sound.hitWall); }
         return;
       }
+      const dl = Math.hypot(d[0], d[1], d[2]);
+      const dn = d.map((v) => v / dl);
       const scoped = w.scope && me.adsK > 0.9;
-      addTracer(scoped ? camera.position.clone().add(new THREE.Vector3(0, -0.12, 0)) : muzzleWorld(), end);
-      if (flesh) addSparks(end, null, true);
-      else if (wall.t <= w.range) { addSparks(end, wall.n, false); addDecal(end, wall.n); }
+      const from = scoped ? camera.position.clone().add(new THREE.Vector3(0, -0.12, 0)) : muzzleWorld();
+      const offs = pelletOffsets(w, cone, seed);
+      offs.forEach((off, i) => {
+        const t = traceLocal(o, offsetDir(dn, off), w.range);
+        if (i < 6) addTracer(from, t.end, w.look?.tracer, offs.length > 1 ? 0.6 : 1);
+        if (t.flesh) addSparks(t.end, null, true);
+        else if (t.wall) { if (i % 2 === 0) addSparks(t.end, t.wall, false); addDecal(t.end, t.wall); }
+      });
+      playSound(w.sound.shot);
 
       view.kick = 1;
-      view.flashT = 0.05;
-      // Recul « à ressort » : l'arme part en arrière et se cabre, puis revient toute seule.
-      const rk = w.id === 'sniper' ? 2.2 : w.id === 'pistol' ? 1.5 : 1;
+      view.flashT = 0.05 * (w.look?.flash ?? 1);
+      // Recul « à ressort » : l'arme part en arrière et se cabre, puis revient toute seule (force tirée de recoil.kick).
+      const rk = Math.max(0.6, w.recoil.kick / 0.035);
       // En visée, l'arme ne fait presque que reculer en ligne droite : l'organe de visée reste sur la cible.
       const adsCalm = 1 - 0.8 * me.adsK;
       view.spv[2] += 0.7 * rk * (1 - 0.6 * me.adsK);
       view.spv[1] += 0.08 * rk * adsCalm;
       view.srv[0] += 3 * rk * adsCalm;
       view.srv[2] += (Math.random() - 0.5) * 1.5 * rk * adsCalm;
-      if (w.id !== 'sniper') ejectShell(); // le sniper éjecte au réarmement
-      me.recoil += w.recoil * (0.9 + Math.random() * 0.2) * (1 - 0.5 * me.adsK);
-      me.bloom = Math.min(w.spread.bloomMax, me.bloom + w.spread.bloom);
-      if (w.id === 'sniper') { me.boltUntil = now + 650; setTimeout(() => { if (view && W().id === 'sniper') ejectShell(); }, 330); } // réarmement : la lunette se baisse un instant
+      // Recul du viseur : motif fixe (n° du tir dans la rafale), un peu moins fort en visée.
+      if (now - me.lastShot > w.fireDelay + 250) me.shotK = 0;
+      me.shotK += 1;
+      me.lastShot = now;
+      const [up, drift] = recoilAt(w, me.shotK);
+      const rm = (1 - 0.25 * me.adsK) * (0.95 + Math.random() * 0.1);
+      me.recoil += up * DEG * rm;
+      me.recoilYaw -= drift * DEG * rm; // dérive positive = vers la droite
+      me.shake = Math.max(me.shake, w.recoil.shake || 0);
+      me.bloom = Math.min(w.spreadRad.bloomMax, me.bloom + w.spreadRad.bloom);
+      const mode = w.fire.mode;
+      if (mode === 'bolt') {
+        me.boltUntil = now + BOLT_MS;
+        later(() => { if (view && W() === w) { ejectShell(); playKit('bolt'); } }, BOLT_MS * 0.45);
+      } else if (mode === 'pump') {
+        const at = (w.fire.pumpAt || 0.3) * 1000;
+        me.pumpUntil = now + at + PUMP_MS;
+        later(() => { if (view && W() === w) playKit('pump'); }, at);
+        later(() => { if (view && W() === w) ejectShell(); }, at + PUMP_MS * 0.45);
+      } else ejectShell();
       if (flashLight) { flashLight.intensity = 6; flashLight.position.copy(camera.position); }
-      if (me.ammo[me.weapon] === 0) startReload(now);
+      if (me.ammo[me.weapon] === 0 && COMMON.autoReload) startReload(now + (mode === 'pump' ? (w.fire.pumpAt || 0.3) * 1000 + PUMP_MS : 0));
+    }
+    const timers = new Set();
+    function later(fn, ms) {
+      const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
+      timers.add(id);
     }
 
+    // Rechargement : chargeur entier ('mag') ou cartouche par cartouche ('shell', pompe).
     function startReload(now) {
       const w = W();
-      if (w.melee || me.reloadEnd || me.ammo[me.weapon] === w.mag || !me.alive) return;
+      if (w.melee || !w.reload || me.reloadEnd || me.ammo[me.weapon] >= w.mag || !me.alive) return;
       stopInspect();
-      me.reloadEnd = now + w.reloadMs;
+      const r = w.reload;
+      const at = Math.max(now, performance.now());
+      if (r.mode === 'shell') {
+        const n = w.mag - me.ammo[me.weapon];
+        me.reloadDur = (r.start + n * r.time + r.end) * 1000;
+        me.reloadNext = at + (r.start + r.time) * 1000;
+      } else {
+        me.reloadDur = w.reloadMs;
+        me.reloadNext = 0;
+      }
+      me.reloadEnd = at + me.reloadDur;
+      const token = me.reloadEnd;
+      if (r.mode !== 'shell') for (const [k, f] of [['out', r.out], ['in', r.in]]) later(() => { if (me.reloadEnd === token) playKit(k); }, at - performance.now() + f * me.reloadDur);
+    }
+    function updateReload(now) {
+      if (!me.reloadEnd) return;
+      const w = W();
+      if (me.reloadNext && now >= me.reloadNext) {
+        me.ammo[me.weapon] = Math.min(w.mag, (me.ammo[me.weapon] ?? 0) + 1);
+        playKit('shell');
+        me.reloadNext = me.ammo[me.weapon] < w.mag ? me.reloadNext + w.reload.time * 1000 : 0;
+      }
+      if (now >= me.reloadEnd) {
+        me.reloadEnd = me.reloadNext = 0;
+        if (w.reload?.mode !== 'shell') me.ammo[me.weapon] = w.mag;
+      }
     }
 
     // ---------- effets ----------
     const tracerGeo = new THREE.CylinderGeometry(0.01, 0.01, 1, 6, 1, true);
     tracerGeo.rotateX(Math.PI / 2);
     tracerGeo.translate(0, 0, 0.5);
-    function addTracer(from, to) {
-      const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    function addTracer(from, to, color = 0xffd27a, alpha = 1) {
+      const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ color: color || 0xffd27a, transparent: true, opacity: 0.9 * alpha, blending: THREE.AdditiveBlending, depthWrite: false }));
       m.position.copy(from);
       m.lookAt(to);
       m.scale.set(1, 1, from.distanceTo(to));
@@ -811,6 +888,71 @@ export default {
         o.stop(t + 0.06);
       } catch { /* pas de son */ }
     }
+    // Sons d'armes : synthétisés à partir de la signature de weapons.js (oscillateur qui descend + souffle filtré).
+    // vol : volume (tirs des autres atténués par la distance) ; pitch : variation de hauteur.
+    let noiseBuf = null;
+    function playSound(spec, vol = 1, pitch = 1) {
+      if (!spec) return;
+      try {
+        audio ??= new AudioContext();
+        const t = audio.currentTime, out = audio.destination;
+        const gain = (spec.gain ?? 0.5) * 0.32 * vol;
+        if (gain < 0.004) return;
+        const pv = pitch * (0.96 + Math.random() * 0.08);
+        if (spec.osc) {
+          const o = audio.createOscillator(), g = audio.createGain();
+          o.type = spec.osc;
+          o.frequency.setValueAtTime(spec.f0 * pv, t);
+          o.frequency.exponentialRampToValueAtTime(Math.max(20, spec.f1 * pv), t + spec.dur);
+          g.gain.setValueAtTime(gain, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + spec.dur);
+          o.connect(g).connect(out);
+          o.start(t);
+          o.stop(t + spec.dur + 0.02);
+        }
+        const nz = spec.noise;
+        if (nz) {
+          if (!noiseBuf) {
+            noiseBuf = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+            const ch = noiseBuf.getChannelData(0);
+            for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+          }
+          const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+          src.buffer = noiseBuf;
+          f.type = nz.filter;
+          f.frequency.setValueAtTime(nz.freq * pv, t);
+          if (nz.freqEnd) f.frequency.exponentialRampToValueAtTime(nz.freqEnd * pv, t + nz.dur);
+          f.Q.value = nz.q ?? 1;
+          g.gain.setValueAtTime(gain * 0.9, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + nz.dur);
+          src.connect(f).connect(g).connect(out);
+          src.start(t, Math.random() * 0.5);
+          src.stop(t + nz.dur + 0.02);
+        }
+        if (spec.crack) { // claquement sec (sniper)
+          const o = audio.createOscillator(), g = audio.createGain();
+          o.type = 'square';
+          o.frequency.setValueAtTime(spec.crack, t);
+          g.gain.setValueAtTime(gain * 0.4, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
+          o.connect(g).connect(out);
+          o.start(t);
+          o.stop(t + 0.03);
+        }
+      } catch { /* pas de son */ }
+    }
+    // Petits bruits mécaniques : changement d'arme, chargeur, culasse, pompe, détente à vide.
+    const KIT = {
+      swap: { osc: 'triangle', f0: 700, f1: 380, dur: 0.05, noise: { filter: 'highpass', freq: 2500, q: 0.7, dur: 0.04 }, gain: 0.18 },
+      dry: { osc: 'square', f0: 1600, f1: 1200, dur: 0.02, gain: 0.2 },
+      out: { osc: 'triangle', f0: 520, f1: 300, dur: 0.06, noise: { filter: 'bandpass', freq: 1800, q: 1, dur: 0.05 }, gain: 0.25 },
+      in: { osc: 'square', f0: 900, f1: 600, dur: 0.04, noise: { filter: 'bandpass', freq: 3000, q: 1.2, dur: 0.05 }, gain: 0.3 },
+      shell: { osc: 'triangle', f0: 650, f1: 420, dur: 0.05, noise: { filter: 'bandpass', freq: 2200, q: 1, dur: 0.04 }, gain: 0.25 },
+      pump: { osc: 'sawtooth', f0: 240, f1: 140, dur: 0.12, noise: { filter: 'bandpass', freq: 1400, q: 0.9, dur: 0.14 }, gain: 0.35 },
+      bolt: { osc: 'square', f0: 420, f1: 260, dur: 0.08, noise: { filter: 'bandpass', freq: 2000, q: 1, dur: 0.1 }, gain: 0.3 },
+    };
+    const playKit = (k) => playSound(KIT[k]);
+
     // Sons des dangers de la carte : sirène, train, coupure de courant, bonus ramassé.
     function envSound(kind) {
       try {
@@ -963,7 +1105,7 @@ export default {
     }
     function renderSlots() {
       slots.replaceChildren();
-      loadout(me.cls, me.knife).forEach((wi, i) => {
+      loadout(me.cls).forEach((wi, i) => {
         const s = el('span', i === me.slot ? 'on' : '');
         s.append(el('kbd', null, String(i + 1)), el('em', null, WEAPONS[wi].short ?? WEAPONS[wi].name));
         slots.append(s);
@@ -1026,9 +1168,9 @@ export default {
           // Caractéristiques de l'arme principale (0 à 1)
           const stats = el('div', 'stats');
           for (const [label, v] of [
-            ['Dégâts', pw.damage / 85],
+            ['Dégâts', (pw.damage.body * pw.pellets) / 100],
             ['Cadence', Math.min(1, 75 / pw.fireDelay)],
-            ['Portée', pw.range / 300],
+            ['Portée', pw.damage.falloff ? pw.damage.falloff.end / 100 : 1],
             ['Mobilité', (pw.speed - 0.9) / 0.18],
           ]) {
             const st = el('div', 'stat');
@@ -1039,7 +1181,7 @@ export default {
           }
           info.append(stats);
           const extra = el('div', 'extra');
-          for (const wi of loadout(i, me.knife).slice(1)) {
+          for (const wi of loadout(i).slice(1)) {
             const x = el('span');
             x.append(img(wi, 'mini'), el('em', null, WEAPONS[wi].name));
             extra.append(x);
@@ -1050,7 +1192,7 @@ export default {
           list.append(card);
         });
         body.append(list);
-        body.append(el('p', 'hint', 'Couteau : clic gauche = coup rapide, clic droit = coup puissant. Touche F : inspecter.'), play);
+        body.append(el('p', 'hint', 'Couteau (touche 3) : clic gauche = taille, clic droit = estoc. Dans le dos, un coup élimine. Touche F : inspecter.'), play);
       } else if (menuTab === 'viseur') {
         renderCrossTab(body);
         body.append(play);
@@ -1235,7 +1377,7 @@ export default {
       avatar.root.position.set(p.pos[0], p.pos[1], p.pos[2]);
       remotes.set(p.id, { ...avatar, id: p.id, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });
       avatar.setDead(!p.alive);
-      avatar.setWeapon(loadout(p.cls ?? 0, p.knife ?? 0)[0]);
+      avatar.setWeapon(loadout(p.cls ?? 0)[0]);
     }
     function dropRemote(id) {
       const r = remotes.get(id);
@@ -1341,6 +1483,8 @@ export default {
         me.yaw = d.yaw;
         me.pitch = 0;
         me.recoil = 0;
+        me.recoilYaw = 0;
+        me.shotK = 0;
         me.bloom = 0;
         me.seq = d.seq;
         me.alive = true;
@@ -1361,7 +1505,7 @@ export default {
       r.alive = true;
       r.powerEnd = 0;
       r.setDead(false);
-      r.snaps = [{ t: performance.now(), pos: [...d.pos], yaw: d.yaw, pitch: 0, crouch: false, w: loadout(d.cls ?? 0, d.knife ?? 0)[0] }];
+      r.snaps = [{ t: performance.now(), pos: [...d.pos], yaw: d.yaw, pitch: 0, crouch: false, w: loadout(d.cls ?? 0)[0] }];
       r.root.position.set(...d.pos);
       r.root.rotation.y = d.yaw;
       r.protectUntil = performance.now() + d.protect;
@@ -1443,13 +1587,19 @@ export default {
           const r = remotes.get(d.id);
           const w = WEAPONS[d.w] ?? WEAPONS[0];
           if (r) { r.setWeapon(d.w); r.fire(w.melee); }
-          const end = new THREE.Vector3(...d.e);
-          if (!w.melee) {
-            const from = r ? r.muzzleWorld() : new THREE.Vector3(...d.o);
-            addTracer(from, end);
-          }
-          if (d.flesh) addSparks(end, null, true);
-          else if (d.n) { addSparks(end, d.n, false); addDecal(end, d.n); }
+          const ends = (d.es ?? (d.e ? [d.e] : [])).map((e) => new THREE.Vector3(...e));
+          if (!ends.length) break;
+          const from = !w.melee ? (r ? r.muzzleWorld() : new THREE.Vector3(...d.o)) : null;
+          ends.forEach((end, i) => {
+            if (from && i < 6) addTracer(from, end, w.look?.tracer, ends.length > 1 ? 0.6 : 1);
+            if (d.flesh && i === 0) addSparks(end, null, true);
+            else if (d.n && i % 2 === 0) { addSparks(end, d.n, false); addDecal(end, d.n); }
+          });
+          // Son atténué par la distance
+          const dist = camera.position.distanceTo(new THREE.Vector3(...d.o));
+          const vol = 1 / (1 + dist / 14);
+          playSound(w.sound?.shot, vol * 0.8);
+          if (w.melee && dist < 6) playSound(d.flesh ? w.sound.hitFlesh : d.n ? w.sound.hitWall : null, vol);
           break;
         }
         case 'kill': {
@@ -1532,20 +1682,21 @@ export default {
       }
       return prev[1];
     }
-    // Karambit, coup rapide (400 ms) : on arme à droite, entaille horizontale sèche vers la gauche, retour.
+    // Couteau, taille (0,45 s) : on arme d'un côté, entaille horizontale sèche vers l'autre, retour.
+    // Les tailles alternent : la 2e est le miroir de la 1re (revers).
     const SLASH = [
-      [0.16, [0.05, 0.025, 0.02, 0.1, -0.45, -0.25], easeOut],
-      [0.4, [-0.15, 0.0, -0.06, -0.05, 0.95, 0.35], easeOut],
+      [0.14, [0.05, 0.03, 0.02, 0.12, -0.5, -0.3], easeOut],
+      [0.38, [-0.16, -0.01, -0.07, -0.08, 1.0, 0.4], easeOut],
       [1, POSE0, ease],
     ];
-    // Coup puissant (850 ms) : lame levée au-dessus, estocade plantée de haut en bas, retour.
+    const mirror = (S) => [-S[0], S[1], S[2], S[3], -S[4], -S[5]];
+    // Estoc (0,8 s) : on recule le poing, puis on pousse la lame droit devant, on la retire.
     const STAB = [
-      [0.38, [-0.03, 0.1, 0.05, 0.95, 0.1, 0.15], ease],
-      [0.5, [-0.05, -0.025, -0.13, -0.75, 0.05, -0.05], easeOut],
-      [0.62, [-0.05, -0.03, -0.12, -0.7, 0.05, -0.05], ease],
+      [0.3, [0.01, -0.02, 0.07, -0.18, 0.05, 0.05], ease],
+      [0.42, [-0.03, 0.01, -0.17, 0.05, 0.0, 0.0], easeOut],
+      [0.6, [-0.03, 0.01, -0.16, 0.04, 0.0, 0.0], ease],
       [1, POSE0, ease],
     ];
-    const KNIFE_IN = 1000, KNIFE_SPIN = 550, KNIFE_OUT = 350; // inspection du karambit (ms)
 
     function updateGun(dt, now, mouseDX, mouseDY) {
       // Changement d'arme : l'ancienne descend (90 ms), puis on montre la nouvelle.
@@ -1557,9 +1708,11 @@ export default {
       const bobOn = settings.bob ? 1 : 0.3;
       const moving = me.grounded && me.slideT <= 0 ? Math.min(1, speed / MOVE.speed) * bobOn : 0;
       v.bob += dt * (2.2 + Math.min(speed, 10) * 1.05);
-      v.kick = Math.max(0, v.kick - dt * (w.id === 'sniper' ? 5 : 12));
-      me.swingT = Math.max(0, me.swingT - dt / 0.4);
-      me.stabT = Math.max(0, (me.stabT || 0) - dt / 0.85);
+      v.kick = Math.max(0, v.kick - dt * (w.recoil.kick >= 0.07 ? 5 : 12));
+      if (w.melee) {
+        me.swingT = Math.max(0, me.swingT - dt / w.attacks.slash.time);
+        me.stabT = Math.max(0, (me.stabT || 0) - dt / w.attacks.stab.time);
+      }
       const a = me.adsK, free = 1 - a; // en visée : l'arme ne bouge plus
 
       // --- Ressorts : l'arme « traîne » derrière les mouvements puis revient en place, avec un léger rebond.
@@ -1596,71 +1749,45 @@ export default {
       } else me.switchAt = 0;
       // --- Rechargement : l'arme plonge hors de l'écran en pivotant, puis remonte.
       let rk = 0;
-      if (me.reloadEnd && !w.melee) {
-        const t = clamp01(1 - (me.reloadEnd - now) / w.reloadMs);
-        rk = t < 0.7 ? ease(t / 0.24) : 1 - easeOutBack((t - 0.7) / 0.3);
+      if (me.reloadEnd && !w.melee && me.reloadDur) {
+        const t = clamp01(1 - (me.reloadEnd - now) / me.reloadDur);
+        if (w.reload?.mode === 'shell') rk = 0.55 * Math.min(ease(t / 0.1), 1 - ease((t - 0.88) / 0.12)); // pompe : arme penchée, une cartouche à la fois
+        else rk = t < 0.7 ? ease(t / 0.24) : 1 - easeOutBack((t - 0.7) / 0.3);
       }
-      // --- Karambit : coups
+      // --- Couteau : coups
       let S = POSE0;
-      if (w.knife) {
+      if (w.melee) {
         if (me.stabT > 0) S = keyAnim(1 - me.stabT, STAB);
-        else if (me.swingT > 0) S = keyAnim(1 - me.swingT, SLASH);
+        else if (me.swingT > 0) { S = keyAnim(1 - me.swingT, SLASH); if (me.slashSide < 0) S = mirror(S); }
       }
 
       // --- Inspection (F)
-      let ins = 0, it = 0, roll = 0, turns = 0;
+      let ins = 0, it = 0;
       if (me.inspectT && (me.ads || !me.alive || me.swingT > 0 || me.stabT > 0)) stopInspect();
       if (me.inspectT) {
-        const e = now - me.inspectT;
-        if (w.knife) {
-          // Le poignet tourne pour montrer les deux faces, puis la lame tourne autour de l'index :
-          // un tour de plus tant que F est maintenue (ou à chaque nouvel appui).
-          if (keys.inspect) me.inspectHold = now;
-          const n = Math.max(1, Math.ceil((me.inspectHold - me.inspectT - KNIFE_IN) / KNIFE_SPIN + 0.05));
-          const end = KNIFE_IN + n * KNIFE_SPIN + KNIFE_OUT;
-          if (e >= end) stopInspect();
-          else {
-            ins = ease(Math.min(e / 200, (end - e) / KNIFE_OUT, 1));
-            roll = e < KNIFE_IN ? Math.sin((Math.PI * 2 * e) / KNIFE_IN) * ease(Math.min(1, e / 250)) : 0;
-            const u = Math.min(n, Math.max(0, (e - KNIFE_IN) / KNIFE_SPIN));
-            turns = Math.floor(u) + easeOut(u - Math.floor(u)) * (u < n ? 1 : 0) + (u >= n ? 0 : 0);
-          }
-        } else {
-          it = e / me.inspectDur;
-          if (it >= 1) { stopInspect(); it = 0; } else ins = ease(Math.min(it / 0.15, (1 - it) / 0.15, 1));
-        }
-      }
-      // Tours du karambit : en arrivant (350 ms, en remontant du bas de l'écran) ou pendant l'inspection.
-      let drawRise = 0;
-      if (v.spinTo) {
-        if (me.drawT && now >= me.drawT) {
-          const k = clamp01((now - me.drawT) / 350);
-          v.spinTo(1 - (1 - k) ** 2.4);
-          drawRise = 1 - easeOut(k);
-          if (k >= 1) me.drawT = 0;
-        } else if (me.drawT) { v.spinTo(0); drawRise = 1; }
-        else v.spinTo(turns);
+        it = (now - me.inspectT) / me.inspectDur;
+        if (it >= 1) { stopInspect(); it = 0; } else ins = ease(Math.min(it / 0.15, (1 - it) / 0.15, 1));
       }
       const p = v.hip.clone().lerp(v.ads, a);
       if (ins) {
-        if (w.knife) p.add(new THREE.Vector3(-0.04 * ins, 0.035 * ins, 0));
+        if (w.melee) p.add(new THREE.Vector3(-0.04 * ins, 0.035 * ins, 0));
         else p.add(new THREE.Vector3(-0.05 * ins, 0.03 * ins, 0.04 * ins));
       }
       // Balancement de marche (surtout de côté) + respiration au repos (2 mm)
       const breath = Math.sin(now * 0.0018) * 0.002 * (1 - moving) * free;
       p.x += Math.sin(v.bob) * 0.008 * moving * free + v.sp[0] + dk * 0.04 + rk * 0.03 + S[0];
-      p.y += (-Math.abs(Math.sin(v.bob)) * 0.004 * moving + breath) * free + v.sp[1] - dk * 0.28 - drawRise * 0.1 - rk * 0.3 + S[1];
+      p.y += (-Math.abs(Math.sin(v.bob)) * 0.004 * moving + breath) * free + v.sp[1] - dk * 0.28 - rk * 0.3 + S[1];
       p.z += v.sp[2] + rk * 0.04 + S[2];
-      p.z += v.kick * (w.id === 'sniper' ? 0.02 : 0.01) * (1 - 0.5 * a);
+      p.z += v.kick * Math.min(0.025, (w.recoil.kick || 0.03) * 0.3) * (1 - 0.5 * a);
       v.holder.position.copy(p);
       // Rotation d'inspection des armes à feu : penchée d'un côté puis de l'autre.
       const side = Math.cos(Math.PI * clamp01((it - 0.2) / 0.6));
-      const insX = w.knife ? -0.15 * ins : -0.12 * ins;
-      const insY = w.knife ? 0.55 * ins : 0.75 * ins;
-      const insZ = w.knife ? (0.25 + roll * 0.8) * ins : 0.5 * side * ins;
+      const insX = w.melee ? -0.15 * ins : -0.12 * ins;
+      const insY = w.melee ? 0.55 * ins : 0.75 * ins;
+      const insZ = w.melee ? (0.25 + 0.6 * side) * ins : 0.5 * side * ins;
       const bobRoll = Math.sin(v.bob) * 0.01 * moving * free;
       v.holder.rotation.set(
-        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 - drawRise * 0.4 + S[3] + insX,
+        (v.cfg.rotX || 0) + v.sr[0] - rk * 0.6 - dk * 0.9 + S[3] + insX,
         (v.cfg.rotY || 0) * (1 - a) + v.sr[1] + rk * 0.3 + dk * 0.25 + S[4] + insY,
         (v.cfg.rotZ || 0) + v.sr[2] + bobRoll + rk * 0.75 + dk * 0.35 + me.roll * 1.5 * free + S[5] + insZ,
       );
@@ -1670,6 +1797,11 @@ export default {
         const bk = me.boltUntil > now ? Math.sin(clamp01(1 - (me.boltUntil - now) / 650) * Math.PI) : 0;
         v.bolt.rotation.z = -bk * 1.1;
         v.bolt.position.z = -0.02 + bk * 0.05;
+      }
+      if (v.pump) { // pompe : le garde-main recule puis revient
+        const start = me.pumpUntil - PUMP_MS;
+        const pk = me.pumpUntil > now && now >= start ? Math.sin(clamp01((now - start) / PUMP_MS) * Math.PI) : 0;
+        v.pump.position.z = pk * 0.085;
       }
       v.flashT = Math.max(0, v.flashT - dt);
       v.flash.visible = v.flashT > 0;
@@ -1689,7 +1821,7 @@ export default {
       me.crossMove = (me.crossMove || 0) + (moveK - (me.crossMove || 0)) * Math.min(1, dt * 14);
       const dyn = settings.crossDyn ? 10 * me.crossMove + me.bloom * 300 : 0;
       const gap = Math.max(0, (settings.crossGap + dyn) * (1 - me.adsK));
-      const reload = me.reloadEnd && !w.melee ? clamp01(1 - (me.reloadEnd - now) / w.reloadMs) : -1;
+      const reload = me.reloadEnd && !w.melee && me.reloadDur ? clamp01(1 - (me.reloadEnd - now) / me.reloadDur) : -1;
       const key = reload >= 0 ? `r${Math.round(reload * 80)}` : `${Math.round(gap * 2)}`;
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
       cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped || (!w.melee && me.adsK > 0.35)); // en visée, c'est l'organe de visée de l'arme qui sert
@@ -1786,18 +1918,27 @@ export default {
       for (let i = 0; i < 3; i++) me.rpos[i] = pv[i] + (me.pos[i] - pv[i]) * al;
 
       const w = W();
-      if (me.reloadEnd && now >= me.reloadEnd) { me.reloadEnd = 0; me.ammo[me.weapon] = w.mag; }
+      updateReload(now);
       tryFire(now);
       if (me.pendingMelee && now >= me.pendingMelee.at) {
         const pm = me.pendingMelee;
         me.pendingMelee = null;
         if (me.alive && (phase === 'play' || phase === 'warmup') && me.weapon === pm.wi) shootNow(w, pm.heavy);
       }
-      me.recoil *= Math.exp(-11 * dt);
-      me.bloom = Math.max(0, me.bloom - dt * 0.06);
+      // Recul : après recoverDelay, le viseur revient en ligne droite à recover °/s.
+      if (now - me.lastShot > COMMON.recoverDelay * 1000) {
+        const rl = Math.hypot(me.recoil, me.recoilYaw);
+        if (rl > 0) {
+          const k = Math.max(0, rl - (w.recoil.recover || 8) * DEG * dt) / rl;
+          me.recoil *= k;
+          me.recoilYaw *= k;
+        }
+      }
+      me.bloom = Math.max(0, me.bloom - dt * (w.spreadRad.bloomRecover || 0.06));
+      me.shake = Math.max(0, me.shake - dt * 6);
       me.eyeOffset *= Math.exp(-14 * dt);
       me.crouchK = me.crouch ? Math.min(1, me.crouchK + dt / 0.08) : Math.max(0, me.crouchK - dt / 0.08); // 80 ms
-      me.ads = firing2 && me.alive && locked && !w.melee && !me.reloadEnd && now >= me.switchEnd && now >= me.boltUntil && phase !== 'over';
+      me.ads = firing2 && me.alive && locked && !w.melee && !me.reloadEnd && now >= me.switchEnd && now >= me.boltUntil && now >= me.pumpUntil && phase !== 'over';
       // Visée : 110 ms, départ rapide puis on se pose (ease-out).
       me.adsT = clamp01(me.adsT + (me.ads ? dt : -dt) / 0.11);
       me.adsK = easeOut(me.adsT);
@@ -1805,7 +1946,7 @@ export default {
       const hsp = Math.hypot(me.vel[0], me.vel[2]);
       me.fovBoost = (me.fovBoost || 0) + (clamp01((hsp - MOVE.speed * 1.05) / 12) - (me.fovBoost || 0)) * Math.min(1, dt * 5);
       const baseFov = settings.fov + 5 * me.fovBoost;
-      const hfov = baseFov + (w.adsFov - baseFov) * (w.scope ? (me.adsK > 0.92 ? 1 : me.adsK * 0.3) : me.adsK);
+      const hfov = baseFov + (adsFov(baseFov, w.zoom) - baseFov) * (w.scope ? (me.adsK > 0.92 ? 1 : me.adsK * 0.3) : me.adsK);
       const fov = vfov(hfov);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
       // Légère inclinaison (1°) en glissade seulement, jamais en visant : la caméra reste calme.
@@ -1829,7 +1970,8 @@ export default {
         camera.rotation.set(sp.pitch, sp.root.rotation.y, 0);
       } else {
         camera.position.set(me.rpos[0], me.rpos[1] + eye, me.rpos[2]);
-        camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + me.roll);
+        const shk = me.shake * 0.006 * (1 - 0.6 * me.adsK);
+        camera.rotation.set(me.pitch + me.recoil + (Math.random() - 0.5) * shk, me.yaw + me.recoilYaw + (Math.random() - 0.5) * shk, roll + me.roll);
       }
       // Le train fait trembler la caméra quand il passe tout près.
       const shake = world.shakeAt?.(camera.position.x, camera.position.z) || 0;
@@ -1867,7 +2009,7 @@ export default {
 
     sendTimer = setInterval(() => {
       if (!world || !me.alive || phase === 'over') return;
-      if (!(performance.now() < (me.holdSend || 0))) api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +me.yaw.toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4), c: me.crouch ? 1 : 0, w: me.weapon });
+      if (!(performance.now() < (me.holdSend || 0))) api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +(me.yaw + me.recoilYaw).toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4), c: me.crouch ? 1 : 0, w: me.weapon });
     }, SEND_MS);
 
     // ---------- entrées ----------
@@ -1971,6 +2113,7 @@ export default {
         clearInterval(sendTimer);
         clearTimeout(hitTimer);
         clearTimeout(dmgTimer);
+        for (const id of timers) clearTimeout(id);
         ro.disconnect();
         document.documentElement.classList.remove('fps-on');
         document.removeEventListener('keydown', onKeyDown);

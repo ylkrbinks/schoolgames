@@ -5,7 +5,8 @@
 // Chaque navigateur calcule les déplacements de son joueur et envoie sa position 30 fois/s.
 // Le serveur fait foi pour les combats : il vérifie chaque tir (avec compensation de latence),
 // gère la vie, les classes, les manches et le score.
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
+import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
@@ -62,7 +63,6 @@ export class FpsGame {
         crouch: false,
         cls: 0,
         nextCls: 0,
-        knife: 0,
         weapon: 0,
         armor: 0,
         powerUntil: 0,
@@ -81,7 +81,7 @@ export class FpsGame {
   get rounds() { return this.M.rounds && !this.solo; } // en manches (sinon on réapparaît)
   connected(p) { return this.room.players.has(p.id); }
   enemies(a, b) { return a !== b && (a.team < 0 || a.team !== b.team); }
-  lo(p) { return loadout(p.cls, p.knife); }
+  lo(p) { return loadout(p.cls); }
 
   start() {
     this.snapTimer = setInterval(() => this.snapshot(), SNAP_MS);
@@ -283,7 +283,7 @@ export class FpsGame {
     const protect = first ? 0 : RULES.protectMs;
     p.protectUntil = Date.now() + protect;
     p.lastMove = Date.now();
-    this.room.gbroadcast({ type: 'spawn', id: p.id, seq: p.seq, pos: p.pos, yaw: p.yaw, protect, cls: p.cls, knife: p.knife });
+    this.room.gbroadcast({ type: 'spawn', id: p.id, seq: p.seq, pos: p.pos, yaw: p.yaw, protect, cls: p.cls });
   }
 
   // ---------- messages ----------
@@ -302,7 +302,7 @@ export class FpsGame {
       dark: Math.max(0, this.darkUntil - now),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: this.room.nameOf(p.id), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
-        alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls, knife: p.knife,
+        alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls,
         ar: p.armor, pw: Math.max(0, p.powerUntil - now),
       })),
     });
@@ -352,14 +352,6 @@ export class FpsGame {
       return;
     }
 
-    if (d.a === 'knife') {
-      if (!Number.isInteger(d.k) || KNIVES[d.k] == null) return;
-      const holding = WEAPONS[p.weapon]?.knife;
-      p.knife = d.k;
-      if (holding) p.weapon = KNIVES[d.k];
-      return;
-    }
-
     if (d.a === 'st') {
       if (!p.alive || d.s !== p.seq || !Array.isArray(d.p) || d.p.length !== 3 || !d.p.every(finite)) return;
       if (!finite(d.y) || !finite(d.pi)) return;
@@ -387,7 +379,7 @@ export class FpsGame {
       if (!p.alive || (this.phase !== 'play' && this.phase !== 'warmup')) return;
       if (!this.lo(p).includes(d.w)) return;
       const w = WEAPONS[d.w];
-      const heavy = !!(d.h && w.melee && w.heavyDelay); // coup puissant au couteau (clic droit)
+      const heavy = !!(d.h && w.melee); // couteau : estoc (clic droit), sinon taille
       if (now - (p.lastShotBy[d.w] ?? 0) < (heavy ? w.heavyDelay : w.fireDelay) * 0.8 || now - p.lastShot < 50) return;
       if (!Array.isArray(d.o) || !Array.isArray(d.d) || !d.o.every(finite) || !d.d.every(finite)) return;
       const dl = len(d.d);
@@ -398,8 +390,18 @@ export class FpsGame {
       p.lastShot = now;
       p.lastShotBy[d.w] = now;
       p.weapon = d.w;
+      // Dispersion : le client envoie la graine et le rayon du cône ; le serveur retrouve les mêmes balles / plombs.
+      // Le cône ne peut pas être plus serré que celui de l'arme en visée (pas de tir parfait truqué).
+      let dirs = [dir];
+      if (!w.melee) {
+        const sp = w.spreadRad;
+        const maxCone = sp.hip + sp.move + sp.air + sp.slide + sp.bloomMax;
+        const cone = netCone(Math.min(maxCone, Math.max(sp.ads, finite(d.c) ? d.c : sp.hip)));
+        const seed = Number.isInteger(d.s) ? d.s >>> 0 : 0;
+        dirs = pelletOffsets(w, cone, seed).map((off) => offsetDir(dir, off));
+      }
       // Bonus déclarés par le tireur (glissade, en l'air) : purement cosmétiques, ils ne changent que le score.
-      this.shoot(p, d.o, dir, now, d.w, heavy, { drift: d.sl === 1, air: d.air === 1 });
+      this.shoot(p, d.o, dirs, now, d.w, heavy, { drift: d.sl === 1, air: d.air === 1 });
     }
   }
 
@@ -420,52 +422,68 @@ export class FpsGame {
     return { pos: p.pos, crouch: p.crouch, yaw: p.yaw };
   }
 
-  shoot(shooter, o, d, now, wi, heavy = false, style = {}) {
-    const W0 = WEAPONS[wi];
-    const W = heavy ? { ...W0, range: W0.heavyRange } : W0;
-    const wall = rayMap(this.map, o, d, W.range);
-    let hit = null, target = null, past = null;
+  // Un tir : une ou plusieurs balles (plombs du pompe). Les dégâts sont additionnés par cible.
+  shoot(shooter, o, dirs, now, wi, heavy = false, style = {}) {
+    const W = WEAPONS[wi];
+    const range = W.melee ? (heavy ? W.attacks.stab.range : W.attacks.slash.range) : W.range;
     const rewind = Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
-    for (const t of this.players.values()) {
-      // Pas de tir ami : les balles traversent les coéquipiers.
-      if (!this.enemies(shooter, t) || !t.alive || !this.connected(t)) continue;
-      const at = this.posAt(t, now - rewind);
-      const r = rayPlayer(o, d, at.pos, at.crouch, at.yaw ?? t.yaw, Math.min(wall.t, W.range));
-      if (r && (!hit || r.t < hit.t)) { hit = r; target = t; past = at; }
+    const pastOf = new Map(); // position passée de chaque adversaire (calculée une fois par tir)
+    const targets = new Map(); // cible -> { dmg, head, zone, back }
+    const ends = [];
+    let flesh = false, normal = null;
+    for (const d of dirs) {
+      const wall = rayMap(this.map, o, d, range);
+      let hit = null, target = null;
+      for (const t of this.players.values()) {
+        // Pas de tir ami : les balles traversent les coéquipiers.
+        if (!this.enemies(shooter, t) || !t.alive || !this.connected(t)) continue;
+        if (!pastOf.has(t)) pastOf.set(t, this.posAt(t, now - rewind));
+        const at = pastOf.get(t);
+        const r = rayPlayer(o, d, at.pos, at.crouch, at.yaw ?? t.yaw, Math.min(wall.t, range));
+        if (r && (!hit || r.t < hit.t)) { hit = r; target = t; }
+      }
+      const endT = hit ? hit.t : Math.min(wall.t, range);
+      ends.push([o[0] + d[0] * endT, o[1] + d[1] * endT, o[2] + d[2] * endT].map((v) => +v.toFixed(3)));
+      if (hit) flesh = true;
+      else if (!W.melee && wall.t <= range && !normal) normal = wall.n;
+      if (!target || now < target.protectUntil) continue;
+      const acc = targets.get(target) ?? { dmg: 0, head: false, zone: hit.zone, back: false };
+      if (W.melee) {
+        // Couteau : dans le dos (la victime regarde dans le sens du coup), un coup élimine.
+        const past = pastOf.get(target);
+        const fx = -Math.sin(past.yaw ?? target.yaw), fz = -Math.cos(past.yaw ?? target.yaw);
+        const hx = past.pos[0] - shooter.pos[0], hz = past.pos[2] - shooter.pos[2];
+        const hl = Math.hypot(hx, hz) || 1;
+        acc.back = (fx * hx + fz * hz) / hl > W.backAngle;
+        acc.dmg = acc.back && W.backstab === 'kill' ? 999 : (heavy ? W.attacks.stab : W.attacks.slash).damage;
+      } else {
+        acc.dmg += damageAt(W, hit.zone, hit.t);
+      }
+      if (hit.head) { acc.head = true; acc.zone = 'head'; }
+      targets.set(target, acc);
     }
-    const endT = hit ? hit.t : Math.min(wall.t, W.range);
-    const end = [o[0] + d[0] * endT, o[1] + d[1] * endT, o[2] + d[2] * endT];
-    // Les autres voient la traînée de la balle (ou le coup de couteau).
-    for (const id of this.playerIds) {
-      if (id !== shooter.id) this.room.gsend(id, { type: 'shot', id: shooter.id, o, e: end, n: hit || W.melee || wall.t > W.range ? null : wall.n, flesh: !!hit, w: wi, h: heavy ? 1 : 0 });
-    }
-    if (!target || now < target.protectUntil) return;
+    // Les autres voient les traînées des balles (ou le coup de couteau).
+    const msg = { type: 'shot', id: shooter.id, o, w: wi, h: heavy ? 1 : 0, flesh, n: normal };
+    if (ends.length > 1) msg.es = ends; else msg.e = ends[0];
+    for (const id of this.playerIds) if (id !== shooter.id) this.room.gsend(id, msg);
 
-    let dmg;
-    let back = false;
-    if (heavy) {
-      // Coup puissant : dans le dos (la victime regarde dans le même sens que le coup), il élimine d'un coup.
-      const fx = -Math.sin(past.yaw ?? target.yaw), fz = -Math.cos(past.yaw ?? target.yaw);
-      const hx = past.pos[0] - shooter.pos[0], hz = past.pos[2] - shooter.pos[2];
-      const hl = Math.hypot(hx, hz) || 1;
-      back = (fx * hx + fz * hz) / hl > 0.3;
-      dmg = back ? W0.heavyBack : W0.heavyDamage;
-    } else {
-      dmg = hit.zone === 'head' ? W.headDamage : hit.zone === 'legs' ? W.legDamage ?? W.damage : W.damage;
+    for (const [target, acc] of targets) {
+      if (!target.alive) continue;
+      let dmg = Math.round(acc.dmg);
+      if (now < shooter.powerUntil && dmg < 999) dmg = Math.round(dmg * PICK.power);
+      // L'armure encaisse 60 % des dégâts tant qu'il en reste (sauf le coup de couteau dans le dos).
+      if (target.armor > 0 && !acc.back) {
+        const a = Math.min(target.armor, Math.round(dmg * PICK.armorShare));
+        target.armor -= a;
+        dmg -= a;
+      }
+      target.hp = Math.max(0, target.hp - dmg);
+      target.lastHurt = now;
+      const kill = target.hp <= 0;
+      this.room.gsend(shooter.id, { type: 'hit', head: acc.head, zone: acc.zone, kill, dmg: Math.min(dmg, 100), back: acc.back });
+      this.room.gsend(target.id, { type: 'hurt', hp: Math.ceil(target.hp), ar: target.armor, from: [shooter.pos[0], shooter.pos[2]] });
+      if (kill) this.kill(target, shooter, acc.head, wi, style);
     }
-    if (now < shooter.powerUntil) dmg = Math.round(dmg * PICK.power);
-    // L'armure encaisse 60 % des dégâts tant qu'il en reste (sauf le coup de couteau dans le dos).
-    if (target.armor > 0 && !back) {
-      const a = Math.min(target.armor, Math.round(dmg * PICK.armorShare));
-      target.armor -= a;
-      dmg -= a;
-    }
-    target.hp = Math.max(0, target.hp - dmg);
-    target.lastHurt = now;
-    const kill = target.hp <= 0;
-    this.room.gsend(shooter.id, { type: 'hit', head: hit.head, zone: hit.zone, kill, dmg, back });
-    this.room.gsend(target.id, { type: 'hurt', hp: Math.ceil(target.hp), ar: target.armor, from: [shooter.pos[0], shooter.pos[2]] });
-    if (kill) this.kill(target, shooter, hit.head, wi, style);
   }
 
   kill(victim, killer, head, weapon = 0, style = {}, cause = null) {
