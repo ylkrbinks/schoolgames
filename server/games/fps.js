@@ -26,6 +26,8 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
+const END_MS = 14000; // durée de l'écran de fin de partie
+
 export class FpsGame {
   constructor(room, ids, opts = {}) {
     this.room = room;
@@ -96,7 +98,9 @@ export class FpsGame {
     this.snapTimer = setInterval(() => this.snapshot(), SNAP_MS);
     // Ping : le serveur renvoie à chacun sa latence mesurée au tour précédent.
     this.pingTimer = setInterval(() => {
-      for (const p of this.players.values()) if (this.connected(p)) this.room.gsend(p.id, { type: 'ping', t: Date.now(), rtt: Math.round(p.rtt) });
+      // all : le ping de chacun, pour le tableau des scores (Tab)
+      const all = [...this.players.values()].map((p) => [p.id, Math.round(p.rtt) || 0]);
+      for (const p of this.players.values()) if (this.connected(p)) this.room.gsend(p.id, { type: 'ping', t: Date.now(), rtt: Math.round(p.rtt), all });
     }, 2000);
     if (this.solo) this.nextRound(true);
     else this.startWarmup();
@@ -501,7 +505,7 @@ export class FpsGame {
     victim.powerUntil = 0;
     if (this.phase === 'warmup') {
       // Échauffement : rien ne compte, on revient vite.
-      this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn: RULES.warmRespawnMs, bonus: [], cause });
+      this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn: RULES.warmRespawnMs, bonus: [], cause, khp: killer ? Math.max(0, Math.round(killer.hp)) : null });
       this.timers.push(setTimeout(() => {
         if (this.phase === 'warmup' && this.players.has(victim.id)) this.spawn(victim);
       }, RULES.warmRespawnMs));
@@ -519,7 +523,8 @@ export class FpsGame {
       killer.score += bonus.reduce((s, b) => s + b[1], 0);
     }
     const respawn = this.rounds ? 0 : RULES.respawnMs;
-    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus, cause });
+    // khp : PV restants du tueur (affichés sur l'écran de mort de la victime)
+    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus, cause, khp: killer ? Math.max(0, Math.round(killer.hp)) : null });
     if (!this.rounds) {
       if (!this.solo && killer && killer.kills >= this.M.killsToWin) return this.finish();
       this.timers.push(setTimeout(() => {
@@ -557,10 +562,11 @@ export class FpsGame {
         info: `${i === 0 && !tie && ranking.length > 1 ? 'a gagné ! ' : ''}${p.score} pts · ${p.kills} élim. · ${deaths(p)}`,
       }));
     }
-    this.room.gbroadcast({ type: 'over', winner, team, teamRounds: this.teamRounds, scores: this.scores() });
+    // L'écran de fin (podium, stats, XP) reste 14 s, puis retour au salon pour tout le monde.
+    this.room.gbroadcast({ type: 'over', winner, team, teamRounds: this.teamRounds, scores: this.scores(), ms: END_MS });
     clearInterval(this.snapTimer);
     clearInterval(this.pingTimer);
-    this.timers.push(setTimeout(() => this.room.endGame(results), 6000));
+    this.timers.push(setTimeout(() => this.room.endGame(results), END_MS));
   }
 
   onRejoin(id) { this.sendInit(id); }

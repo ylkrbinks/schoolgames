@@ -12,6 +12,8 @@ import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
+import { sfx } from '../../ui/ui-sfx.js';
+import { DEMO } from '../../ui/demo-data.js';
 
 // Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
 const MOVE = {
@@ -217,13 +219,17 @@ export default {
     const board = el('div', 'f-board hidden');
     // Échauffement : les règles du mode (et de la carte) + qui est prêt
     const warm = el('div', 'f-warm hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, board, alertBox, warm);
+    // Écran de mort : qui, avec quoi, ses PV restants, retour dans… et « Changer de classe »
+    const deathBox = el('div', 'f-death hidden');
+    // Écran de fin de partie : podium, MVP, stats, XP, REJOUER / MENU (au-dessus de tout)
+    const endBox = el('div', 'f-end hidden');
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board, alertBox, warm);
     let ping = null;
 
     const menu = el('div', 'f-menu');
     const menuBox = el('div', 'box');
     menu.append(menuBox);
-    root.append(canvas, hud, menu);
+    root.append(canvas, hud, menu, endBox);
     let menuTab = 'jouer';
 
     // Écran Équipement (ui/loadout.js) : touche B ou onglet « Équipement » du menu
@@ -703,6 +709,7 @@ export default {
       // Dispersion : graine + rayon du cône envoyés au serveur, qui recalcule exactement les mêmes balles / plombs.
       const seed = (Math.random() * 4294967296) >>> 0;
       const cone = w.melee ? 0 : netCone(currentCone());
+      if (!WEAPONS[me.weapon]?.melee) stats.shots += 1; // précision (écran de fin)
       api.send({
         a: 'shot', w: me.weapon, o: o.map((v) => +v.toFixed(3)), d,
         ...(w.melee ? {} : { s: seed, c: cone }),
@@ -1030,6 +1037,7 @@ export default {
     }
     // Messages au centre : la 1re ligne en grand, les bonus en dessous, avec un petit rebond.
     let streak = 0; // éliminations d'affilée sans mourir
+    const stats = { shots: 0, hits: 0, heads: 0, best: 0 }; // mes stats de la partie (hors échauffement)
     const BONUS = {
       kill: ['ÉLIMINATION', 'skull'], head: ['HEADSHOT', 'headshot'], drift: ['EN GLISSADE', 'bolt'],
       air: ['EN PLEIN VOL', 'star'], streak: ['SÉRIE', 'fire'],
@@ -1123,24 +1131,232 @@ export default {
         if (rp) fill(scoreR, `${rank === 0 ? '2e' : '1er'} · ${rp.name}`, rp.kills, null, false, playerColor(rp.team, rp.color));
         else { scoreR.replaceChildren(el('span', 'n', 'Seul ici')); scoreR.classList.add('empty'); }
       }
-      // tableau détaillé (Tab)
-      const title = solo ? 'Entraînement' : M.teams ? `${M.name} : ${mode === 'duel' ? 'premier' : 'première équipe'} à ${M.roundsToWin} manches` : `${M.name} : premier à ${M.killsToWin} éliminations`;
-      board.replaceChildren(el('h3', null, `${title} · ${MAPS[mapIndex].name}`));
-      // Tableau complet (Tab) : rang, pseudo, score, éliminations, morts, ratio.
-      const head = el('div', 'row head');
-      head.append(el('span', null, '#'), el('span', 'n', 'Joueur'), el('span', null, 'Score'), el('span', null, 'Élim.'), el('span', null, 'Morts'), el('span', null, 'Ratio'));
-      board.append(head);
-      const order = [...ids].sort((a, b) => (M.teams && !solo ? info.get(a).team - info.get(b).team : 0) || byScore(a, b));
-      order.forEach((id, i) => {
+      // Tableau des scores (Tab) : équipes en couleur, lignes alternées, K/D, ping, ma ligne surlignée
+      const teams = M.teams && !solo;
+      board.replaceChildren();
+      const hd = el('div', 'hd');
+      const goal = solo ? 'Entraînement' : M.teams ? `${mode === 'duel' ? 'Premier' : 'Première équipe'} à ${M.roundsToWin} manches` : `Premier à ${M.killsToWin} éliminations`;
+      hd.append(el('b', null, solo ? 'Entraînement' : M.name), el('span', null, `${MAPS[mapIndex].name} · ${goal}`));
+      board.append(hd);
+      const cols = () => {
+        const r = el('div', 'row cols');
+        r.append(el('span', 'rk', teams ? '' : '#'), el('span', 'n', 'Joueur'), el('span', null, 'Score'), el('span', null, 'Élim.'), el('span', null, 'Morts'), el('span', null, 'K/D'), el('span', null, 'Ping'));
+        return r;
+      };
+      const line = (id, i) => {
         const p = info.get(id);
-        const row = el('div', 'row' + (id === api.me ? ' me' : '') + (M.teams && !solo ? ` s${p.team}` : ''));
+        const row = el('div', 'row' + (id === api.me ? ' me' : ''));
         const n = el('span', 'n', p.name);
-        n.style.color = hex(playerColor(p.team, p.color));
+        n.style.setProperty('--pc', hex(playerColor(p.team, p.color)));
         const kd = p.deaths ? (p.kills / p.deaths).toFixed(2) : p.kills.toFixed(2);
-        row.append(el('span', 'rk', String(i + 1)), n, el('b', null, String(p.score)), el('span', null, String(p.kills)), el('span', null, String(p.deaths)), el('span', null, kd));
-        board.append(row);
-      });
+        const pg = id === api.me ? ping : p.ping;
+        row.append(el('span', 'rk', teams ? '' : String(i + 1)), n, el('b', null, String(p.score)), el('span', null, String(p.kills)), el('span', null, String(p.deaths)), el('span', null, kd),
+          el('span', 'pg' + (pg > 150 ? ' bad' : pg > 80 ? ' mid' : ''), solo ? '—' : pg == null ? '…' : String(pg)));
+        return row;
+      };
+      if (teams) {
+        for (const t of [0, 1]) {
+          const sec = el('div', 'team');
+          sec.style.setProperty('--tc', hex(playerColor(t, 0)));
+          const th = el('div', 'th');
+          th.append(el('b', null, mode === 'duel' ? TEAM_NAMES[t] : teamLabel(t)), el('span', null, `${teamRounds[t]} manche${teamRounds[t] > 1 ? 's' : ''}`));
+          sec.append(th, cols());
+          const rows = el('div', 'rows');
+          ids.filter((id) => info.get(id).team === t).sort(byScore).forEach((id, i) => rows.append(line(id, i)));
+          sec.append(rows);
+          board.append(sec);
+        }
+      } else {
+        const sec = el('div', 'team solo');
+        sec.append(cols());
+        const rows = el('div', 'rows');
+        [...ids].sort((a, b) => info.get(b).kills - info.get(a).kills || byScore(a, b)).forEach((id, i) => rows.append(line(id, i)));
+        sec.append(rows);
+        board.append(sec);
+      }
     }
+    // ---------- écran de mort ----------
+    let boardOpen = false, boardAt = 0;
+    let deathRespawn = 0, deathTotal = 1, deathNum = el('b'), deathFill = el('u');
+    function showDeath(d) {
+      const k = d.killer && d.killer !== api.me ? info.get(d.killer) : null;
+      deathBox.replaceChildren();
+      deathBox.append(el('small', 'lbl', k ? 'Éliminé par' : d.cause === 'train' ? 'Percuté par le train' : 'Tu t’es éliminé'));
+      if (k) {
+        const who = el('b', 'who', k.name);
+        who.style.color = hex(playerColor(k.team, k.color));
+        const w = WEAPONS[d.w];
+        const how = el('div', 'how');
+        how.innerHTML = `${weaponArt(w?.id ?? 'ar')}<span>${w?.name ?? ''}</span>${d.head ? `<em>${icon('headshot')}à la tête</em>` : ''}`;
+        deathBox.append(who, how);
+        if (d.khp != null) {
+          const hp = el('div', 'khp');
+          const bar = el('i');
+          const f = el('u');
+          f.style.width = `${d.khp}%`;
+          f.style.setProperty('--hue', String(Math.round(130 * (d.khp / 100) ** 1.6)));
+          bar.append(f);
+          hp.append(el('span', null, 'Il lui reste'), el('b', null, `${d.khp} PV`), bar);
+          deathBox.append(hp);
+        }
+      }
+      deathRespawn = d.respawn ? performance.now() + d.respawn : 0;
+      deathTotal = d.respawn || 1;
+      if (deathRespawn) {
+        const rs = el('div', 'respawn');
+        deathNum = el('b', 'num', String(Math.ceil(d.respawn / 1000)));
+        deathFill = el('u');
+        const track = el('i');
+        track.append(deathFill);
+        rs.append(el('span', null, 'Retour dans'), deathNum, track);
+        deathBox.append(rs);
+      } else if (M.rounds && !solo) deathBox.append(el('div', 'note', 'Fin de la manche pour toi'));
+      const cls = el('button', 'btn btn--ghost btn--sm f-cls');
+      cls.innerHTML = '<kbd>B</kbd>Changer de classe';
+      cls.onclick = () => openLoadout();
+      deathBox.append(cls);
+      deathBox.classList.remove('in');
+      void deathBox.offsetWidth;
+      deathBox.classList.add('in');
+    }
+
+    // ---------- écran de fin de partie ----------
+    let endTimer = 0;
+    const CONFETTI = ['#ffb320', '#ff3d9a', '#19cfff', '#36dd6e', '#a66bff', '#ffffff'];
+    function showEnd(d) {
+      const ids = [...info.keys()].filter((id) => info.get(id));
+      const tie = M.teams ? d.team == null : d.winner == null;
+      const won = !tie && (M.teams ? d.team === me.team : d.winner === api.me);
+      const byScore = (a, b) => info.get(b).score - info.get(a).score || info.get(b).kills - info.get(a).kills || info.get(a).deaths - info.get(b).deaths;
+      const order = M.teams ? [...ids].sort(byScore) : [...ids].sort((a, b) => info.get(b).kills - info.get(a).kills || byScore(a, b));
+      const mvp = [...ids].sort(byScore)[0];
+      endBox.replaceChildren();
+      endBox.className = 'f-end ' + (tie ? 'tie' : won ? 'won' : 'lost');
+      if (won || tie) {
+        const c = el('div', 'f-confetti');
+        for (let i = 0; i < 80; i++) {
+          const b = el('i');
+          b.style.cssText = `left:${Math.random() * 100}%;--dx:${Math.round((Math.random() - 0.5) * 220)}px;--r:${Math.round((Math.random() * 2 - 1) * 900)}deg;`
+            + `animation-delay:${(Math.random() * 2.2).toFixed(2)}s;animation-duration:${(2.8 + Math.random() * 2.4).toFixed(2)}s;`
+            + `background:${CONFETTI[i % CONFETTI.length]};width:${5 + Math.round(Math.random() * 6)}px;height:${7 + Math.round(Math.random() * 9)}px`;
+          c.append(b);
+        }
+        endBox.append(c);
+      }
+      // titre
+      const head = el('header');
+      const [ra, rb] = teamRounds;
+      let sub = '';
+      if (M.teams) sub = tie ? `${ra} manches partout` : mode === 'duel' ? `${info.get(d.winner)?.name ?? TEAM_NAMES[d.team]} gagne ${Math.max(ra, rb)} à ${Math.min(ra, rb)}` : `Les ${TEAM_NAMES[d.team]} gagnent ${Math.max(ra, rb)} à ${Math.min(ra, rb)}`;
+      else sub = tie ? 'Personne ne se détache' : `${info.get(d.winner)?.name ?? ''} gagne avec ${info.get(d.winner)?.kills ?? 0} éliminations`;
+      head.append(el('h1', null, tie ? 'Égalité' : won ? 'Victoire !' : 'Défaite'), el('p', null, sub));
+      endBox.append(head);
+      // podium (2e, 1er, 3e) avec les vrais personnages
+      const pod = el('div', 'podium');
+      const top3 = order.slice(0, 3);
+      const pics = [];
+      for (const i of [1, 0, 2]) {
+        const id = top3[i];
+        if (id == null) continue;
+        const p = info.get(id);
+        const col = el('div', `step s${i + 1}${id === api.me ? ' me' : ''}`);
+        col.style.setProperty('--tc', hex(playerColor(p.team, p.color)));
+        col.style.setProperty('--d', `${[0.55, 0.3, 0.05][i]}s`);
+        const pic = el('div', 'pic');
+        if (id === mvp && ids.length > 1) { const m = el('span', 'mvp'); m.innerHTML = `${icon('crown')}MVP`; pic.append(m); }
+        pics.push([pic, p]);
+        const blk = el('div', 'blk');
+        blk.append(el('em', null, String(i + 1)));
+        col.append(pic, el('b', 'nm', p.name), el('span', 'sc', M.teams ? `${p.score} pts` : `${p.kills} élim. · ${p.score} pts`), blk);
+        pod.append(col);
+      }
+      endBox.append(pod);
+      import('../../ui/portraits.js').then((m) => {
+        for (const [pic, p] of pics) {
+          const im = el('img');
+          im.alt = '';
+          im.src = m.portrait(p.look, playerColor(p.team, p.color), p.name);
+          pic.prepend(im);
+        }
+      }).catch(() => {});
+      // mes stats
+      const mine = info.get(api.me) ?? { score: 0, kills: 0, deaths: 0 };
+      const kd = mine.deaths ? (mine.kills / mine.deaths).toFixed(2) : mine.kills.toFixed(2);
+      const acc = stats.shots ? Math.round((100 * Math.min(stats.hits, stats.shots)) / stats.shots) : 0;
+      const st = el('div', 'stats');
+      for (const [k, v] of [['Score', mine.score], ['Élim.', mine.kills], ['Morts', mine.deaths], ['K/D', kd], ['Têtes', stats.heads], ['Précision', `${acc} %`], ['Meilleure série', stats.best]]) {
+        const c = el('div');
+        c.append(el('b', null, String(v)), el('span', null, k));
+        st.append(c);
+      }
+      endBox.append(st);
+      // XP et récompenses (données de démonstration, en attendant la vraie progression)
+      const gain = Math.round(mine.score + (won ? 200 : tie ? 100 : 50));
+      const coins = Math.max(5, Math.round(gain / 10));
+      const xp = el('div', 'xp');
+      const lvl = el('b', 'lvl', `Niv. ${DEMO.level}`);
+      const bar = el('i');
+      const fill = el('u');
+      fill.style.width = `${(DEMO.xp / DEMO.xpNext) * 100}%`;
+      bar.append(fill);
+      const gainEl = el('span', 'gain', '+0 XP');
+      const rew = el('span', 'rew');
+      rew.innerHTML = `${icon('coin')}+${coins}`;
+      const up = el('div', 'up');
+      xp.append(lvl, bar, gainEl, rew, up);
+      endBox.append(xp);
+      // boutons
+      const act = el('div', 'act');
+      const again = el('button', 'btn btn--accent btn--lg f-again');
+      again.innerHTML = `${icon('play')}Rejouer`;
+      again.onclick = () => {
+        sessionStorage.setItem('arena-replay', '1'); // de retour au salon, on sera « Prêt » tout seul
+        again.disabled = true;
+        again.innerHTML = `${icon('check')}Prêt pour la suivante`;
+        sfx.play('confirm');
+      };
+      const back = el('button', 'btn btn--ghost btn--lg');
+      back.innerHTML = `${icon('back')}Menu`;
+      back.onclick = () => { sfx.play('back'); api.leave ? api.leave() : document.getElementById('btn-quit-game')?.click(); };
+      const left = el('span', 'left');
+      act.append(again, back, left);
+      endBox.append(act);
+      // retour au salon
+      const endAt = performance.now() + (d.ms || 14000);
+      clearInterval(endTimer);
+      const tick = () => { left.textContent = `Retour au salon dans ${Math.max(0, Math.ceil((endAt - performance.now()) / 1000))} s`; };
+      tick();
+      endTimer = setInterval(tick, 250);
+      // barre d'XP qui monte (et passage de niveau en grand)
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      (async () => {
+        await wait(1500);
+        const t0 = performance.now();
+        const count = () => { const k = Math.min(1, (performance.now() - t0) / 1200); gainEl.textContent = `+${Math.round(gain * k)} XP`; if (k < 1 && endBox.isConnected) requestAnimationFrame(count); };
+        count();
+        let x = DEMO.xp + gain, L = DEMO.level;
+        const next = DEMO.xpNext;
+        if (x >= next) {
+          fill.style.width = '100%';
+          await wait(900);
+          L += 1;
+          x -= next;
+          lvl.textContent = `Niv. ${L}`;
+          up.textContent = `Niveau ${L} !`;
+          up.classList.add('on');
+          sfx.play('unlock');
+          fill.style.transition = 'none';
+          fill.style.width = '0%';
+          void fill.offsetWidth;
+          fill.style.transition = '';
+          await wait(60);
+        }
+        fill.style.width = `${(Math.min(x, next) / next) * 100}%`;
+      })();
+      endBox.classList.remove('hidden');
+      if (won) sfx.play('unlock');
+    }
+
     function renderSlots() {
       slots.replaceChildren();
       loadout(me.cls).forEach((wi, i) => {
@@ -1157,17 +1373,25 @@ export default {
     function renderMenu() {
       menuBox.replaceChildren();
       menu.classList.toggle('is-pause', menuTab === 'jouer');
+      menu.classList.toggle('is-over', phase === 'over');
       // Vue « pause » : presque transparente, un gros bouton JOUER et des raccourcis vers les réglages
       if (menuTab === 'jouer') {
         const wrap = el('div', 'f-pause');
-        const go = el('button', 'btn btn--accent btn--xl f-go' + (phase === 'over' ? '' : ' btn--play'));
-        go.innerHTML = phase === 'over' ? 'Partie terminée' : `${icon('play')}Jouer`;
-        go.disabled = phase === 'over';
+        if (phase === 'over') return; // l'écran de fin prend la place
+        wrap.append(el('h2', null, 'Pause'));
+        const go = el('button', 'btn btn--accent btn--xl btn--block f-go');
+        go.innerHTML = `${icon('play')}Reprendre`;
         go.onclick = () => lock();
-        const opts = el('button', 'btn btn--ghost btn--sm f-opts');
+        const opts = el('button', 'btn btn--secondary btn--block f-opt');
         opts.innerHTML = `${icon('settings')}Paramètres`;
         opts.onclick = () => { menuTab = 'params'; renderMenu(); };
-        wrap.append(go, opts);
+        const quit = el('button', 'btn btn--pink btn--block f-opt');
+        quit.innerHTML = `${icon('back')}Quitter`;
+        quit.onclick = () => document.getElementById('btn-quit-game')?.click();
+        for (const b of [go, opts, quit]) b.dataset.sfx = 'tick';
+        wrap.append(go, opts, quit);
+        const code = document.getElementById('game-code')?.textContent;
+        wrap.append(el('p', 'f-hint', `${code ? `Code ${code} · ` : ''}Échap pour reprendre`));
         if (isTouch) wrap.append(el('p', 'warn', 'Ce jeu se joue sur ordinateur, avec un clavier et une souris.'));
         menuBox.append(wrap);
         return;
@@ -1454,7 +1678,7 @@ export default {
       if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
       if (d.dark > 0) world.env?.({ ev: 'dark', dur: d.dark });
       for (const p of d.players) {
-        info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0 });
+        info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0, look: p.look, ping: null });
         if (p.id === api.me) {
           me.pos = [...p.pos];
           me.prev = null;
@@ -1540,10 +1764,12 @@ export default {
         case 'init': onInit(d); break;
         case 'spawn': if (world) onSpawn(d); break;
         case 'snap': if (world) onSnap(d); break;
-        case 'ping': api.send({ a: 'pong', t: d.t }); if (Number.isFinite(d.rtt)) ping = d.rtt; break;
+        case 'ping': api.send({ a: 'pong', t: d.t }); if (Number.isFinite(d.rtt)) ping = d.rtt; if (Array.isArray(d.all)) for (const [id, r] of d.all) { const p = info.get(id); if (p) p.ping = r; } break;
         case 'phase': setPhase(d.phase, d.round, d.phaseIn); if (d.phase === 'over') lo.close('back'); else lo.refresh(); if (!locked) renderMenu(); break;
         case 'warm': {
           if (d.end) {
+            Object.assign(stats, { shots: 0, hits: 0, heads: 0, best: 0 });
+            streak = 0;
             setScores(d.scores);
             if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
           }
@@ -1566,7 +1792,7 @@ export default {
           break;
         }
         case 'tp': if (d.seq === me.seq) { me.pos = [...d.pos]; me.prev = null; me.vel = [0, 0, 0]; } break;
-        case 'hit': showHit(d.head, d.kill); break;
+        case 'hit': showHit(d.head, d.kill); if (phase !== 'warmup' && !WEAPONS[me.weapon]?.melee) stats.hits += 1; break;
         case 'env': {
           world?.env?.(d);
           envSound(d.ev);
@@ -1620,6 +1846,7 @@ export default {
           addFeed(d.killer, d.victim, d.head, d.w, d.cause);
           if (d.killer === api.me && d.killer !== d.victim) {
             streak += 1;
+            if (phase !== 'warmup') { stats.best = Math.max(stats.best, streak); if (d.head) stats.heads += 1; }
             if (d.bonus?.length) showPoints(streak >= 2 ? [...d.bonus, ['streak', streak]] : d.bonus);
           }
           if (d.victim === api.me) streak = 0;
@@ -1632,6 +1859,7 @@ export default {
             me.respawnAt = d.respawn ? performance.now() + d.respawn : 0;
             stopInspect();
             me.killer = d.killer && d.killer !== api.me ? info.get(d.killer)?.name ?? '' : '';
+            showDeath(d);
             firing = fireQueued = false;
           } else {
             const r = remotes.get(d.victim);
@@ -1652,6 +1880,8 @@ export default {
           phase = 'over';
           over = { winner: d.winner, team: d.team };
           stopSpectate();
+          deathBox.classList.add('hidden');
+          showEnd(d);
           firing = fireQueued = false;
           if (document.pointerLockElement === canvas) document.exitPointerLock();
           renderMenu();
@@ -1882,10 +2112,8 @@ export default {
       if (phase === 'over' && over) {
         const tie = M.teams ? over.team == null : over.winner == null;
         const won = M.teams ? over.team === me.team : over.winner === api.me;
-        msg = tie ? 'Égalité !' : won ? 'Victoire !' : 'Défaite';
-        cls = tie ? '' : won ? 'win' : 'lose';
-        if (!tie && !won) sub = mode === 'equipes' ? `Les ${TEAM_NAMES[over.team]} gagnent la partie` : `${info.get(over.winner)?.name ?? ''} gagne la partie`;
-        else sub = 'Retour au salon dans un instant…';
+        // l'écran de fin (f-end) s'en charge
+        void tie; void won;
       } else if (phase === 'roundEnd' && roundMsg) {
         msg = roundMsg.text; cls = roundMsg.cls; sub = roundMsg.sub;
       } else if (phase === 'countdown') {
@@ -1894,9 +2122,8 @@ export default {
         const what = solo ? 'Entraînement' : M.rounds ? `Manche ${round}` : `Premier à ${M.killsToWin} éliminations`;
         sub = `${what} · ${CLASSES[me.cls].name} · B pour changer de classe`;
       } else if (!me.alive) {
-        msg = spect ? '' : 'Éliminé';
-        sub = (me.killer ? `Éliminé par ${me.killer}` : '') + (me.respawnAt ? ` · retour dans ${Math.max(0, Math.ceil((me.respawnAt - now) / 1000))} s` : '');
-        if (spect) sub = `Tu regardes ${info.get(spect)?.name ?? ''}${me.killer ? ` · éliminé par ${me.killer}` : ''}`;
+        // sinon c'est l'écran de mort (deathBox)
+        if (spect) sub = `Tu regardes ${info.get(spect)?.name ?? ''}`;
       } else if (now < me.protectUntil) {
         sub = 'Protégé quelques instants';
       }
@@ -1904,7 +2131,19 @@ export default {
       center.replaceChildren();
       if (msg) center.append(el('b', cls, msg));
       if (sub) center.append(el('span', null, sub));
-      board.classList.toggle('hidden', !(keys.score || phase === 'over'));
+      // tableau (Tab) : reconstruit à l'ouverture puis chaque seconde (pings, scores)
+      if (keys.score && phase !== 'over' && (!boardOpen || now - boardAt > 1000)) { renderScores(); boardAt = now; }
+      boardOpen = !!keys.score;
+      board.classList.toggle('hidden', !keys.score || phase === 'over');
+      // écran de mort : visible tant qu'on attend (pas en regardant un coéquipier)
+      const dv = !me.alive && phase !== 'over' && phase !== 'countdown' && deathBox.childElementCount > 0;
+      deathBox.classList.toggle('hidden', !dv);
+      if (dv && deathRespawn) {
+        const l = Math.max(0, deathRespawn - now);
+        const n = String(Math.ceil(l / 1000));
+        if (deathNum.textContent !== n) { deathNum.textContent = n; deathNum.classList.remove('tick'); void deathNum.offsetWidth; deathNum.classList.add('tick'); }
+        deathFill.style.width = `${(l / deathTotal) * 100}%`;
+      }
     }
 
     // ---------- spectateur ----------
@@ -2129,7 +2368,7 @@ export default {
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
         get phase() { return phase; }, get round() { return round; }, info, renderer, get world() { return world; }, get pickups() { return pickups; },
-        hud: { showPoints, addFeed, showHit, showHurt, applySettings },
+        hud: { showPoints, addFeed, showHit, showHurt, applySettings, showDeath, showEnd, stats }, onMsg,
       };
     }
 
@@ -2137,6 +2376,7 @@ export default {
       onMessage: onMsg,
       unmount() {
         cancelAnimationFrame(raf);
+        clearInterval(endTimer);
         lo.destroy();
         warmAlive = false;
         clearInterval(sendTimer);

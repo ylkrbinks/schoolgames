@@ -524,12 +524,6 @@ input:focus { border-color: var(--accent); }
 /* vie et munitions */
 
 /* tableau des scores (Tab) */
-.f-board { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(10, 11, 24, 0.88); border: 1px solid var(--line); border-radius: 20px; padding: 18px 22px; min-width: 340px; }
-.f-board h3 { margin: 0 0 12px; font-weight: 600; text-align: center; }
-.f-board .row { display: grid; grid-template-columns: 1fr auto auto; gap: 18px; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); margin-top: 6px; border-left: 4px solid; }
-.f-board .row.s0 { border-color: #ff4d5e; }
-.f-board .row.s1 { border-color: #4c8bff; }
-.f-board .n { font-weight: 600; }
 
 /* menu (souris libérée) */
 .f-menu { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(6, 7, 16, 0.55); backdrop-filter: blur(3px); z-index: 5; }
@@ -561,9 +555,6 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
     linear-gradient(to bottom, #000 0 38%, transparent 38% 62%, #000 62%) center / 7px 100% no-repeat,
     linear-gradient(to right, #000 0 38%, transparent 38% 62%, #000 62%) center / 100% 7px no-repeat; }
 .f-scope .lens::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff2d3d; box-shadow: 0 0 6px #ff2d3d; }
-.f-board .row { grid-template-columns: 1fr 70px 50px 50px; text-align: center; }
-.f-board .row .n { text-align: left; }
-.f-board .row.head { background: none; border-color: transparent; color: var(--muted); font-size: 0.8rem; font-weight: 600; }
 .f-menu .box { width: min(520px, 94%); max-height: 92%; overflow-y: auto; }
 .f-menu .tabs { display: flex; gap: 6px; margin-bottom: 14px; background: rgba(0, 0, 0, 0.25); padding: 4px; border-radius: 14px; }
 .f-menu .tab { flex: 1; font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--muted); background: none; border: 0; padding: 8px 6px; border-radius: 10px; cursor: pointer; }
@@ -593,9 +584,6 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 /* fil des éliminations, messages, tableau */
 .f-center b { font-family: var(--hud); text-transform: uppercase; letter-spacing: 2px; }
 .f-center span { font-family: var(--hud); border-radius: 3px; background: rgba(8, 10, 18, 0.7); font-size: 1.1rem; letter-spacing: 1px; text-transform: uppercase; }
-.f-board { border-radius: 8px; background: rgba(8, 10, 18, 0.92); border-top: 3px solid var(--amber); }
-.f-board .row { border-radius: 3px; font-size: 1.05rem; }
-.f-board h3 { text-transform: uppercase; letter-spacing: 2px; }
 
 /* menu */
 .f-menu { background: radial-gradient(ellipse at center, rgba(6, 8, 16, 0.45), rgba(6, 8, 16, 0.88)); backdrop-filter: blur(6px); }
@@ -641,8 +629,6 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 /* --- Arène v5 : viseur réglable, couteaux, modes --- */
 .game-fps .f-cross { width: 160px; height: 160px; transform: translate(-50%, -50%); pointer-events: none; }
 .game-fps .f-cross::after { display: none; }
-.f-board .row.me { background: rgba(255, 194, 61, 0.12); }
-.f-board .row .n { font-weight: 700; }
 .f-menu .mapname { font-family: var(--hud); font-weight: 700; font-size: 1.1rem; letter-spacing: 1px; text-transform: uppercase; color: var(--amber); margin: -6px 0 6px; }
 .f-menu h3.sub { font-family: var(--hud); font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; font-size: 1.1rem; margin: 16px 0 8px; }
 .f-menu .hint { color: var(--muted); font-size: 0.85rem; margin-top: 8px; }
@@ -672,10 +658,6 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 /* repère de touche : croix de 12 px (blanche), 16 px et rouge à la tête */
 /* points gagnés (+100 ÉLIMINATION…) */
 /* tableau Tab */
-.f-board { min-width: 520px; }
-.f-board .row { grid-template-columns: 28px 1fr 70px 56px 56px 56px; gap: 10px; }
-.f-board .row .rk { color: var(--amber); font-weight: 700; }
-.f-board .row b { color: #fff; }
 /* menu viseur : couleur en hexadécimal */
 .f-menu .colors input.hex { width: 86px; font: inherit; font-family: var(--hud); font-weight: 700; padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.15); background: rgba(0, 0, 0, 0.3); color: #fff; text-transform: lowercase; }
 
@@ -693,14 +675,6 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 .f-warm li { margin: 4px 0; }
 
 /* Arène : menu pause minimal (gros bouton JOUER + raccourcis), dans le style du site */
-.f-menu.is-pause { background: radial-gradient(ellipse at center, rgba(14, 6, 36, 0.1), rgba(14, 6, 36, 0.55)); backdrop-filter: none; }
-.f-menu.is-pause .box { width: auto; max-height: none; padding: 0; background: none; border: 0; box-shadow: none; overflow: visible; }
-.f-pause { display: flex; flex-direction: column; align-items: center; gap: 22px; }
-.f-menu .f-go { font-size: clamp(30px, 3.2vw, 72px); padding: 0.35em 1.4em; min-width: 6.5em; margin: 0; max-width: none; width: auto; }
-.f-menu .f-go .ico { width: 1em; height: 1em; }
-.f-pause .warn { margin: 0; padding: 6px 12px; border-radius: 8px; background: rgba(14, 6, 36, 0.7); }
-.f-menu .f-opts { font-size: clamp(13px, 0.95vw, 22px); gap: 0.45em; }
-.f-menu .f-opts .ico { width: 1.25em; height: 1.25em; }
 .f-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); color: var(--muted); font-weight: 600; font-size: 0.9rem; }
 .f-foot .f-quit { margin-left: auto; }
 /* Pendant l'Arène, pas de barre du haut : seulement le HUD (Quitter est dans les paramètres) */

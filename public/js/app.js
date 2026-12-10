@@ -282,7 +282,16 @@ function renderLobby() {
   const arena = r.gameId === 'fps';
   $('lobby').classList.toggle('is-arena', arena);
   $('salon').classList.toggle('hidden', !arena);
-  if (arena) { salon.render(r, state.me); return; }
+  if (arena) {
+    // « Rejouer » cliqué à la fin de la partie : on revient au salon déjà prêt
+    if (!r.playing && sessionStorage.getItem('arena-replay')) {
+      sessionStorage.removeItem('arena-replay');
+      const mine = r.players.find((p) => p.id === state.me);
+      if (mine && !mine.ready) net.send({ t: 'ready', on: true });
+    }
+    salon.render(r, state.me);
+    return;
+  }
   $('lobby-code').replaceChildren(...[...r.code].map((d) => el('span', null, d)));
   $('lobby-kind').textContent = r.public ? 'Partie rapide · ouverte à tous' : 'Partie privée · donne le code à tes potes';
   $('player-count').textContent = `(${r.players.length}/8)`;
@@ -376,6 +385,7 @@ function mountGame(gameId) {
     send: (d) => net.send({ t: 'g', d }),
     room: () => state.room,
     toast,
+    leave: () => net.send({ t: 'leave' }),
   });
 }
 
