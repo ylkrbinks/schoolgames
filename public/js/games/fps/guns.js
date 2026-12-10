@@ -399,7 +399,7 @@ export function buildKnife() {
     muzzle: new THREE.Vector3(0, 0, -0.18),
     grip: new THREE.Vector3(0, -0.002, 0.06),
     fore: null,
-    hand: { c: [0, -0.004, 0.06], axis: [0, 0, -1], back: [1, 0.35, 0], hx: 0.0115, hz: 0.0135, elbow: [0.1, -0.2, 0.3] },
+    hand: { c: [0, -0.004, 0.06], axis: [0, 0, -1], back: [-1, 0, 0], hx: 0.0115, hz: 0.0135, elbow: [-0.05, -0.3, 0] },
   };
 }
 
@@ -413,7 +413,7 @@ export const VIEWMODEL = {
   sniper: { hip: [0.1, -0.11, -0.17], adsDist: 0.12, scale: 0.95, rotY: 0.05, rotZ: 0.03 },
   smg: { hip: [0.1, -0.1, -0.24], adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
   pistol: { hip: [0.09, -0.095, -0.27], adsDist: 0.3, scale: 1, rotY: 0.1, rotZ: 0.03 },
-  knife: { hip: [0.11, -0.12, -0.34], adsDist: 0.3, scale: 1, rotY: 0.35, rotX: 0.15, rotZ: -0.25 },
+  knife: { hip: [0.15, -0.075, -0.42], adsDist: 0.3, scale: 1, rotY: 1.35, rotX: 0, rotZ: -0.06 }, // couteau classique : lame vers la gauche, poing fermé, avant-bras vers le bas
   shotgun: { hip: [0.1, -0.105, -0.2], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
 };
 

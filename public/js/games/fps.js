@@ -1690,11 +1690,11 @@ export default {
       [1, POSE0, ease],
     ];
     const mirror = (S) => [-S[0], S[1], S[2], S[3], -S[4], -S[5]];
-    // Estoc (0,8 s) : on recule le poing, puis on pousse la lame droit devant, on la retire.
+    // Estoc (0,8 s) : on recule le poing, puis on tourne la lame vers l'avant et on la pousse droit devant, on la retire.
     const STAB = [
       [0.3, [0.01, -0.02, 0.07, -0.18, 0.05, 0.05], ease],
-      [0.42, [-0.03, 0.01, -0.17, 0.05, 0.0, 0.0], easeOut],
-      [0.6, [-0.03, 0.01, -0.16, 0.04, 0.0, 0.0], ease],
+      [0.42, [-0.05, 0.01, -0.15, 0.05, -1.05, 0.0], easeOut],
+      [0.6, [-0.05, 0.01, -0.14, 0.04, -1.0, 0.0], ease],
       [1, POSE0, ease],
     ];
 
