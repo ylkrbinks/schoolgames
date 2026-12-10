@@ -1,6 +1,8 @@
 // Interface principale : accueil, salon d'attente, lancement des jeux.
 import * as net from './net.js';
 import { loadLook } from './games/fps/skins.js';
+import { DEMO } from '../ui/demo-data.js';
+import { mountSalon } from '../ui/salon.js';
 import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
@@ -209,7 +211,7 @@ $('btn-play').onclick = () => {
   if (!name) return;
   if (picked === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
   if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'quick', gameId: picked, name, token, look: loadLook() });
+  net.send({ t: 'quick', gameId: picked, name, token, ...who() });
 };
 
 // Paramètres (mêmes réglages que l'Arène)
@@ -227,7 +229,7 @@ $('btn-create').onclick = () => {
   const name = pseudo();
   if (!name) return;
   if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'create', name, token, look: loadLook() });
+  net.send({ t: 'create', name, token, ...who() });
 };
 
 function join() {
@@ -236,7 +238,7 @@ function join() {
   const code = $('code').value.trim();
   if (!/^\d{5}$/.test(code)) { toast('Le code fait 5 chiffres.'); $('code').focus(); return; }
   if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'join', code, name, token, look: loadLook() });
+  net.send({ t: 'join', code, name, token, ...who() });
 }
 $('btn-join').onclick = join;
 $('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 5); });
@@ -262,9 +264,25 @@ $('btn-quit-game').onclick = () => {
   ]);
 };
 
+// Ce qu'on envoie de soi en entrant dans une partie : apparence (écran Personnage) et niveau (démo pour l'instant)
+function who() { return { look: loadLook(), level: DEMO.level }; }
+
+// Salon de l'Arène : écran à part (ui/salon.js) ; les autres jeux gardent le salon simple ci-dessous.
+const salon = mountSalon($('salon'), {
+  send: (m) => net.send(m),
+  onLeave: () => net.send({ t: 'leave' }),
+  onCopy: () => $('btn-copy').onclick(),
+  onOtherGame: fromArena() ? null : () => net.send({ t: 'select', gameId: 'cartes' }),
+});
+net.on('chat', (m) => salon.chat(m));
+
 function renderLobby() {
   const r = state.room;
   const isHost = r.hostId === state.me;
+  const arena = r.gameId === 'fps';
+  $('lobby').classList.toggle('is-arena', arena);
+  $('salon').classList.toggle('hidden', !arena);
+  if (arena) { salon.render(r, state.me); return; }
   $('lobby-code').replaceChildren(...[...r.code].map((d) => el('span', null, d)));
   $('lobby-kind').textContent = r.public ? 'Partie rapide · ouverte à tous' : 'Partie privée · donne le code à tes potes';
   $('player-count').textContent = `(${r.players.length}/8)`;
@@ -419,6 +437,7 @@ function rememberArena(r) {
 }
 
 net.on('left', () => {
+  salon.reset();
   if (fromArena()) { backToArena(); return; }
   unmountGame();
   state.room = null;
@@ -449,14 +468,14 @@ net.onOpen(() => {
     const it = intent;
     intent = null;
     history.replaceState(null, '', location.pathname + location.search);
-    if (it.t === 'quick') net.send({ t: 'quick', gameId: 'fps', name, token, look: loadLook(), options: { mode: it.mode, map: it.map } });
-    else if (it.t === 'prive') { selectFps = { mode: it.mode, map: it.map }; net.send({ t: 'create', name, token, look: loadLook() }); }
-    else net.send({ t: 'join', code: it.code, name, token, look: loadLook() });
+    if (it.t === 'quick') net.send({ t: 'quick', gameId: 'fps', name, token, ...who(), options: { mode: it.mode, map: it.map } });
+    else if (it.t === 'prive') { selectFps = { mode: it.mode, map: it.map }; net.send({ t: 'create', name, token, ...who() }); }
+    else net.send({ t: 'join', code: it.code, name, token, ...who() });
     return;
   }
   if (state.code) {
     const name = localStorage.getItem('pseudo') || $('pseudo').value.trim();
-    if (name) net.send({ t: 'join', code: state.code, name, token, look: loadLook() });
+    if (name) net.send({ t: 'join', code: state.code, name, token, ...who() });
   }
 });
 

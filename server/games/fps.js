@@ -5,7 +5,7 @@
 // Chaque navigateur calcule les déplacements de son joueur et envoie sa position 30 fois/s.
 // Le serveur fait foi pour les combats : il vérifie chaque tir (avec compensation de latence),
 // gère la vie, les classes, les manches et le score.
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
+import { MAPS, MODES, assignTeams, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
 import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
 import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
 
@@ -39,8 +39,9 @@ export class FpsGame {
     this.phaseEnd = 0; // fin de la phase en cours (ms)
     this.teamRounds = [0, 0];
     this.players = new Map();
-    // Équipes équilibrées (1 sur 2) ; en chacun pour soi, chacun sa couleur :
+    // Équipes : celle choisie au salon s'il y a de la place, sinon équilibrées (assignTeams) ; en chacun pour soi, chacun sa couleur :
     // celle choisie dans l'écran Personnage si personne ne l'a déjà prise, sinon la première libre.
+    const teams = assignTeams(ids, (id) => room.teamOf?.(id) ?? -1);
     const taken = new Set();
     ids.forEach((id, i) => {
       const look = sanitizeLook(room.lookOf?.(id));
@@ -49,7 +50,7 @@ export class FpsGame {
       taken.add(color);
       this.players.set(id, {
         id,
-        team: this.M.teams ? i % 2 : -1,
+        team: this.M.teams ? teams.get(id) : -1,
         color,
         look,
         pos: [0, 0, 0],

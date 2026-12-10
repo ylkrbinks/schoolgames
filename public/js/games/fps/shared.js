@@ -739,6 +739,18 @@ export const defaultMap = (mode) => {
   return ok.find((i) => MAPS[i].modes[0] === mode) ?? ok[0] ?? 0;
 };
 
+// Équipes (rouges = 0, bleus = 1) : chacun dans celle qu'il a choisie au salon s'il y a de la place,
+// les autres complètent la plus petite. Le salon s'en sert aussi pour montrer d'avance qui sera où.
+export function assignTeams(ids, pref = () => -1) {
+  const cap = Math.ceil(ids.length / 2), size = [0, 0], out = new Map();
+  for (const id of ids) {
+    const t = pref(id);
+    if ((t === 0 || t === 1) && size[t] < cap) { out.set(id, t); size[t] += 1; }
+  }
+  for (const id of ids) if (!out.has(id)) { const t = size[0] <= size[1] ? 0 : 1; out.set(id, t); size[t] += 1; }
+  return out;
+}
+
 // Options du salon (choisies par l'hôte avant de lancer la partie)
 export const OPTIONS = [
   { key: 'mode', label: 'Mode', choices: MODE_IDS.map((id) => [id, MODES[id].name]) },

@@ -18,7 +18,7 @@ export const MODE_CARDS = [
   { id: 'ctf', art: 'ctf', title: 'Capture de drapeau', desc: 'Vole le drapeau adverse et ramène-le chez toi.', players: '6 à 8', goal: '3 captures', soon: true },
 ];
 // Couleurs des vignettes de cartes, d'après leur décor
-const THEME = {
+export const THEME = {
   metro: ['#3b4cc0', '#19cfff'], park: ['#ff5fae', '#ffb320'], desert: ['#ffb320', '#d4572a'], island: ['#19cfff', '#14b86a'],
   snow: ['#bfe6ff', '#6f8cff'], jungle: ['#36dd6e', '#0b7a44'], city: ['#7b2ff7', '#ff3d9a'],
 };
