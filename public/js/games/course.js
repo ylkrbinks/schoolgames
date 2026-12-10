@@ -22,19 +22,19 @@ const CAR_R = 17; // rayon de collision d'un kart
 const COLORS = ['#e5484d', '#3b82f6', '#f2b705', '#a855f7', '#f97316', '#14b8a6', '#ec4899', '#f4f4f5'];
 
 // Physique (unités par seconde ; 15 unités = 1 m). Réglée pour être facile à prendre en main.
-const ACCEL = 720;
-const BRAKE = 1100;
-const MAX_SPEED = 600; // ≈ 144 km/h
-const GRASS_SPEED = 340; // l'herbe ralentit, sans bloquer
-const REVERSE_SPEED = 200;
-const TURN_SPEED = 2.7;
-const GRIP = 11;
+const ACCEL = 480;
+const BRAKE = 900;
+const MAX_SPEED = 430; // ≈ 103 km/h : assez vite pour s'amuser, assez lent pour bien tourner
+const GRASS_SPEED = 280; // l'herbe ralentit, sans bloquer
+const REVERSE_SPEED = 160;
+const TURN_SPEED = 2.5;
+const GRIP = 13;
 const DRIFT_GRIP = 2.4;
 // Boost : 3 charges, une charge revient toutes les BOOST_RECHARGE secondes.
 const BOOST_MAX = 3;
 const BOOST_RECHARGE = 4;
 const BOOST_TIME = 1.3;
-const BOOST_SPEED = 1.32; // vitesse max × 1,32 pendant un boost
+const BOOST_SPEED = 1.25; // vitesse max × 1,25 pendant un boost
 // Dérapage : plus on le tient, plus le mini-turbo à la sortie est long (2 niveaux).
 const DRIFT_LEVELS = [0.8, 1.8]; // secondes de dérapage pour le niveau 1 puis 2
 const DRIFT_TURBO = [0, 0.55, 1.05];
@@ -49,6 +49,16 @@ const ITEMS = {
   eclair: { name: 'Éclair', uses: 1, color: '#ffd23f' },
   bouclier: { name: 'Bouclier', uses: 1, color: '#4ade80' },
 };
+// Icônes des objets (dessins vectoriels, 48 × 48)
+const ICON = {
+  turbo: '<path d="M24 4c3 8 12 12 12 24a12 12 0 0 1-24 0c0-6 3-9 5-12 1 4 3 6 5 6-2-6 0-13 2-18z" fill="#ff8a1f"/><path d="M24 22c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-5 0-7z" fill="#ffe27a"/>',
+  triple: ['translate(-1 14) scale(.55)', 'translate(21 14) scale(.55)', 'translate(10 -1) scale(.55)'].map((t) => `<g transform="${t}"><path d="M24 4c3 8 12 12 12 24a12 12 0 0 1-24 0c0-6 3-9 5-12 1 4 3 6 5 6-2-6 0-13 2-18z" fill="#ff8a1f"/><path d="M24 22c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-5 0-7z" fill="#ffe27a"/></g>`).join(''),
+  mega: '<path d="M24 2l5 12 13 1-10 8 4 13-12-7-12 7 4-13-10-8 13-1z" fill="#c8ff3d"/><path d="M24 30c2 4 6 6 6 10a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-4 0-6z" fill="#ff8a1f"/>',
+  huile: '<path d="M24 5C20 14 11 21 11 30a13 13 0 0 0 26 0c0-9-9-16-13-25z" fill="#5b3bb8"/><ellipse cx="19" cy="29" rx="4" ry="6" fill="#a98bff" opacity=".7"/>',
+  eclair: '<path d="M28 3L10 27h11l-4 18 20-26H26z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/>',
+  bouclier: '<path d="M24 4l16 6v11c0 11-7 19-16 23C15 40 8 32 8 21V10z" fill="#2bb673"/><path d="M24 9l11 4v8c0 8-5 14-11 17z" fill="#7ff0b0"/>',
+};
+const iconSvg = (k) => `<svg viewBox="0 0 48 48" width="48" height="48">${ICON[k]}</svg>`;
 const ITEM_ODDS = { // [en tête, au milieu, derniers]
   turbo: [3, 3, 2], triple: [1, 2, 3], mega: [0, 1, 3], huile: [4, 2, 0], eclair: [0, 1, 2], bouclier: [3, 2, 0],
 };
@@ -192,7 +202,25 @@ export default {
     // Objet en main (haut, au centre)
     const itemBox = el('div', 't-item');
     const itemName = el('b', null, '');
-    itemBox.append(el('span', null, 'Objet'), itemName, el('small', null, 'E'));
+    const reel = el('div', 'reel');
+    const strip = el('div', 'strip');
+    reel.append(strip);
+    itemBox.append(reel, itemName, el('small', null, 'E'));
+    let shownItem = null;
+    // Roulette : une bande d'icônes défile puis ralentit et s'arrête sur l'objet tiré.
+    function spinReel(result) {
+      const keysI = Object.keys(ITEMS);
+      const seq = [];
+      for (let i = 0; i < 16; i++) seq.push(keysI[Math.floor(Math.random() * keysI.length)]);
+      seq.push(result);
+      strip.innerHTML = seq.map((k) => `<i>${iconSvg(k)}</i>`).join('');
+      strip.style.transition = 'none';
+      strip.style.transform = 'translateY(0)';
+      void strip.offsetHeight;
+      strip.style.transition = 'transform 1.5s cubic-bezier(0.12, 0.7, 0.2, 1)';
+      strip.style.transform = `translateY(-${(seq.length - 1) * 56}px)`;
+      shownItem = result;
+    }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     const help = el('div', 't-keys');
     const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner / reculer'], ['Q D ← →', 'Tourner'], ['Espace', 'Déraper (en tournant)'], ['Maj', 'Boost (3 charges)'], ['E', 'Utiliser l\'objet'], ['C', 'Caméra'], ['H', 'Cacher cette aide']];
@@ -332,8 +360,8 @@ export default {
       me.shieldT = Math.max(0, me.shieldT - dt);
 
       // Petit coup de pouce pour ceux qui sont derrière (+3 % de vitesse max par place, 12 % au plus).
-      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (boosting ? (me.megaT > 0 ? 1.45 : BOOST_SPEED) : 1) * (me.slowT > 0 ? 0.65 : 1);
-      if (up || boosting) vf += ACCEL * (boosting ? 2.2 : 1) * (1 - Math.max(0, vf) / (top * 1.2)) * dt;
+      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (boosting ? (me.megaT > 0 ? 1.35 : BOOST_SPEED) : 1) * (me.slowT > 0 ? 0.65 : 1);
+      if (up || boosting) vf += ACCEL * (boosting ? 2 : 1) * (1 - Math.max(0, vf) / (top * 1.2)) * dt;
       if (down && !boosting) vf -= (vf > 0 ? BRAKE : ACCEL * 0.6) * dt;
       if (!up && !down && !boosting) vf -= vf * Math.min(1, 0.7 * dt);
       if (me.finished) vf -= vf * Math.min(1, 2 * dt);
@@ -350,13 +378,13 @@ export default {
       } else me.spinA = 0;
       const steer = racing && me.spinT <= 0 ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
       me.steer += (steer - me.steer) * Math.min(1, dt * 10); // volant progressif
-      const turnFactor = Math.min(1, Math.abs(vf) / 140) * (1 - Math.min(0.3, Math.abs(vf) / MAX_SPEED * 0.3));
+      const turnFactor = Math.min(1, Math.abs(vf) / 110) * (1 - Math.min(0.2, Math.abs(vf) / MAX_SPEED * 0.2));
 
       // Dérapage : Espace + direction. Le sens est fixé au départ ; on règle l'angle avec la direction.
-      if (racing && keys.drift && !me.driftDir && steer !== 0 && vf > 230) { me.driftDir = steer; me.driftT = 0; }
-      if (me.driftDir && (!keys.drift || vf < 150 || !racing)) {
+      if (racing && keys.drift && !me.driftDir && steer !== 0 && vf > 170) { me.driftDir = steer; me.driftT = 0; }
+      if (me.driftDir && (!keys.drift || vf < 110 || !racing)) {
         const lvl = driftLevel();
-        if (lvl > 0 && vf >= 150) me.boostT = Math.max(me.boostT, DRIFT_TURBO[lvl]);
+        if (lvl > 0 && vf >= 110) me.boostT = Math.max(me.boostT, DRIFT_TURBO[lvl]);
         me.driftDir = 0; me.driftT = 0;
       }
       let turn;
@@ -367,6 +395,15 @@ export default {
         turn = me.steer;
       }
       me.a += turn * TURN_SPEED * turnFactor * dt * Math.sign(vf);
+      // Aide à la conduite : hors de la route, si on ne braque pas vers elle, le kart se remet doucement dans l'axe.
+      if (racing && !onRoad && me.spinT <= 0 && vf > 60) {
+        const [tx, ty] = track.tangents[near.i];
+        let da = Math.atan2(ty, tx) - me.a;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        const back = (near.px - me.x) * Math.sin(me.a) * -1 + (near.py - me.y) * Math.cos(me.a); // >0 : la route est à droite
+        const inward = Math.sign(back) === Math.sign(steer) && steer !== 0;
+        if (!inward && Math.abs(da) < 1.4) me.a += Math.sign(da + Math.sign(back) * 0.25) * Math.min(Math.abs(da) + 0.25, 1.2 * dt);
+      }
 
       const grip = me.driftDir ? DRIFT_GRIP : GRIP;
       vl *= Math.exp(-grip * dt);
@@ -475,11 +512,11 @@ export default {
         if (Math.abs(q.x - me.x) > CUBE_R || Math.abs(q.y - me.y) > CUBE_R || Math.hypot(q.x - me.x, q.y - me.y) > CUBE_R) continue;
         cubeT[c] = CUBE_RESPAWN;
         circuit?.showCube(c, false);
-        if (racing && !me.item && me.rollT <= 0) me.rollT = 1.1;
+        if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); }
       }
       if (me.rollT > 0) {
         me.rollT -= dt;
-        if (me.rollT <= 0) { me.item = rollItem(); me.uses = ITEMS[me.item].uses; }
+        if (me.rollT <= 0) { me.item = me.pending || rollItem(); me.uses = ITEMS[me.item].uses; }
       }
       if (racing && keys.item && !me.itemWas && me.item && me.rollT <= 0 && me.spinT <= 0) useItem();
       me.itemWas = keys.item;
@@ -557,7 +594,7 @@ export default {
       camLook.set(x + fx * ahead, lookUp, z + fz * ahead);
       camera.position.copy(camPos);
       camera.lookAt(camLook);
-      const fov = 66 + Math.min(14, speed * 0.3) + (me.boostT > 0 ? 8 : 0);
+      const fov = 66 + Math.min(10, speed * 0.25) + (me.boostT > 0 ? 6 : 0);
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
       myCar.root.visible = camMode !== 2;
     }
@@ -623,16 +660,14 @@ export default {
       gauge.classList.toggle('on', me.boostT > 0);
       // objet
       if (me.rollT > 0) {
-        const keysI = Object.keys(ITEMS);
-        const k = keysI[Math.floor(now / 90) % keysI.length];
-        itemName.textContent = ITEMS[k].name;
+        itemName.textContent = '';
         itemBox.className = 't-item rolling';
-        itemBox.style.setProperty('--c', ITEMS[k].color);
       } else if (me.item) {
+        if (shownItem !== me.item) { strip.style.transition = 'none'; strip.innerHTML = `<i>${iconSvg(me.item)}</i>`; strip.style.transform = 'translateY(0)'; shownItem = me.item; }
         itemName.textContent = ITEMS[me.item].name + (me.uses > 1 ? ` ×${me.uses}` : '');
         itemBox.className = 't-item has';
         itemBox.style.setProperty('--c', ITEMS[me.item].color);
-      } else itemBox.className = 't-item';
+      } else { itemBox.className = 't-item'; if (shownItem) { strip.innerHTML = ''; shownItem = null; } }
       help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
       flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
       const lvl = driftLevel();

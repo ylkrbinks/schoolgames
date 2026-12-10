@@ -460,6 +460,28 @@ function buildTemple() {
 // Ville : très grande carte. Boulevard central, rues en croix, mairie avec toit accessible,
 // parking à étage avec sa rampe, parc, chantier avec échafaudages, station-service, entrepôt,
 // voitures et bus garés comme abris. Symétrie centrale comme les autres cartes.
+const VILLE_A = [[-92, 0, -4], [-92, 0, -1.3], [-92, 0, 1.3], [-92, 0, 4]];
+const VILLE_X = [[0, 1.8, 0], [-50, 3.5, 22], [0, 6.25, 24], [-40, 0, 42], [-70, 0, 20], [-45, 0.05, -28], [-12, 0, 41], [-70, 0, -55], [-58, 0, -3], [-88, 0, 19], [-93, 3.45, -20], [-55, 5.85, -59]];
+
+// Petit hasard reproductible (même carte pour tout le monde)
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+// Place libre ? (aucun bloc qui dépasse du sol à moins de « margin », aucun point d'apparition trop près)
+function isFree(B, spawns, x0, z0, x1, z1, margin = 0.6, y0 = 0, h = 2.6) {
+  for (const b of B) {
+    if (b[4] <= y0 + 0.1 || b[1] > y0 + Math.max(2.6, h)) continue;
+    if (b[0] < x1 + margin && b[3] > x0 - margin && b[2] < z1 + margin && b[5] > z0 - margin) return false;
+  }
+  for (const p of spawns) {
+    if (Math.abs(p[1] - y0) > 1) continue;
+    const dx = Math.max(x0 - p[0], 0, p[0] - x1), dz = Math.max(z0 - p[2], 0, p[2] - z1);
+    if (Math.hypot(dx, dz) < 2.5) return false;
+  }
+  return true;
+}
+
 function buildVille() {
   const { B, box, sym, ramp, stairs, enclose, door, win, bldg, palm } = builder();
   const HX = 100, HZ = 70;
@@ -470,12 +492,19 @@ function buildVille() {
   road(-HX, -7, HX, 7);
   road(-HX, 38, HX, 46); road(-HX, -46, HX, -38);
   for (const x of [-74, -34, 26, 66]) for (const [z0, z1] of [[7, 38], [46, HZ], [-38, -7], [-HZ, -46]]) road(x, z0, x + 8, z1);
-  // Voiture garée (abri bas) et bus (abri haut, on y monte par la dépanneuse)
+  // Voiture garée (abri bas, on peut sauter dessus)
+  const ALL_SP = [...VILLE_A, ...VILLE_X];
+  const rnd = seeded(2024);
   const car = (x, z, alongX, m) => {
     const hx = alongX ? 2.2 : 0.95, hz = alongX ? 0.95 : 2.2;
-    sym(x - hx, 0, z - hz, x + hx, 0.95, z + hz, m);
-    const cx = alongX ? 1.2 : 0.85, cz = alongX ? 0.85 : 1.2;
-    sym(x - cx, 0.95, z - cz, x + cx, 1.55, z + cz, 'dark');
+    sym(x - hx, 0, z - hz, x + hx, 1.45, z + hz, typeof m === 'string' && m.startsWith('car') ? m : 'car' + Math.floor(rnd() * 6));
+  };
+  // Pose seulement si la place est libre (et son symétrique l'est aussi, par construction)
+  const put = (x0, y0, z0, x1, y1, z1, m, margin = 0.6, dir) => {
+    if (Math.max(x0, x1) > -0.5) return false;
+    if (!isFree(B, ALL_SP, Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), margin, y0, y1 - y0)) return false;
+    sym(x0, y0, z0, x1, y1, z1, m, dir);
+    return true;
   };
   // Place centrale : kiosque surélevé, pentes vers le boulevard, marches côté rues
   box(-6, 0, -6, 6, 1.8, 6, 'stone');
@@ -538,15 +567,104 @@ function buildVille() {
   car(-20, 3, true, 'paintR'); car(-50, -3.5, true, 'paintB'); car(-80, 4, true, 'paintY');
   car(-30, 42, true, 'paintG'); car(-70, -42, true, 'paintR'); car(-12, -42, true, 'paintB');
   car(-70, 30, false, 'paintY'); car(-30, -20, false, 'paintG'); car(-70, 58, false, 'paintB');
-  sym(-41, 0, 1.5, -29, 3, 4.5, 'paintY'); // bus
+  sym(-41, 0, 1.5, -29, 3, 4.5, 'bus'); // bus
   ramp(-49, 0, 1.6, -44.5, 1.6, 4.4, 'rail', '+x'); // dépanneuse : on monte sur le bus
   sym(-44.5, 0, 1.6, -42, 1.6, 4.4, 'paintR');
   sym(-24, 0, 8.4, -18, 2.6, 8.8, 'windows'); sym(-24, 2.6, 7.6, -18, 2.8, 9.4, 'roof'); // abribus
   for (const x of [-64, -54]) sym(x - 1.5, 0, -0.4, x + 1.5, 1, 0.4, 'stone');
+  // ---------- remplissage : la ville doit être vivante ----------
+  // Terre-plein planté au milieu du boulevard (bacs + arbres), coupé régulièrement pour traverser
+  for (let x = -90; x < -14; x += 13) { if (put(x, 0, -0.8, x + 6, 0.6, 0.8, 'planter', 0.8)) put(x + 2.75, 0.6, -0.25, x + 3.25, 6, 0.25, 'ctree', 0); }
+  // Trottoirs : lampadaires, arbres, poubelles, bancs, bouches d'incendie
+  const curbs = [];
+  for (const z of [7.8, -7.8, 37.2, -37.2, 46.8, -46.8]) curbs.push(['x', z, -98, -2]);
+  for (const x of [-74.8, -65.2, -34.8, -25.2]) for (const [a, b] of [[8, 36], [47, 69], [-36, -8], [-69, -47]]) curbs.push(['z', x, a, b]);
+  const kit = ['lamp', 'ctree', 'bin', 'ctree', 'ledge', 'hydrant'];
+  for (const [ax, f, a, b] of curbs) {
+    let k = Math.floor(rnd() * kit.length);
+    for (let u = a + 2; u < b - 1; u += 6.5) {
+      const m = kit[k++ % kit.length];
+      const sz = { lamp: [0.3, 5, 0.3], ctree: [0.5, 6, 0.5], bin: [0.6, 1, 0.6], ledge: [2, 0.5, 0.6], hydrant: [0.4, 0.8, 0.4] }[m];
+      let [w, h, d] = sz;
+      if (ax === 'z' && m === 'ledge') [w, d] = [d, w];
+      const x = ax === 'x' ? u : f, z = ax === 'x' ? f : u;
+      put(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, m, 0.4);
+    }
+  }
+  // Voitures garées le long des trottoirs (et quelques-unes au milieu de la rue)
+  for (const z of [5.4, -5.4, 39.6, -39.6, 44.4, -44.4]) for (let x = -96; x < -6; x += 6 + rnd() * 6) if (rnd() < 0.6) put(x - 2.2, 0, z - 0.95, x + 2.2, 1.45, z + 0.95, 'car' + Math.floor(rnd() * 6), 0.5);
+  for (const x of [-72.4, -67.6, -32.4, -27.6]) for (let z = -66; z < 66; z += 6 + rnd() * 7) if (rnd() < 0.5) put(x - 0.95, 0, z - 2.2, x + 0.95, 1.45, z + 2.2, 'car' + Math.floor(rnd() * 6), 0.5);
+  put(-86, 0, 41, -80.8, 2.4, 43.1, 'van', 0.5); put(-60, 0, -43.5, -54.8, 2.4, -41.4, 'van', 0.5);
+  put(-71.2, 0, 50, -68.8, 3, 60, 'bus', 0.5);
+  // Barrages aux carrefours : blocs de béton et plots
+  for (const [x, z] of [[-70, 10], [-30, 10], [-70, 35], [-30, 35], [-70, -10], [-30, -35]]) {
+    put(x - 1.5, 0, z - 0.3, x + 1.5, 1, z + 0.3, 'stone', 0.5);
+    put(x + 2.2, 0, z - 0.2, x + 2.6, 0.7, z + 0.2, 'cone', 0.2); put(x - 2.6, 0, z - 0.2, x - 2.2, 0.7, z + 0.2, 'cone', 0.2);
+  }
+  // Immeubles pour boucher les trous des pâtés de maisons (pleins, de hauteurs variées)
+  const facade = ['brick', 'winB', 'winC', 'winD', 'windows'];
+  for (const [x0, z0, x1, z1] of [[19, 50, 25, 66], [-25, 12, -20, 22], [-99, -66, -88, -50], [-87, -66, -78, -58], [-66, 48, -63.5, 66], [-38, 48, -35.5, 60], [-38, 12, -35.5, 30],
+    [-99, 48, -97, 66], [-65.5, -68, -36, -66.5], [-99, 37, -88, 36.5]]) {
+    put(x0, 0, z0, x1, 8 + Math.floor(rnd() * 4) * 3, z1, facade[Math.floor(rnd() * facade.length)], 0.3);
+  }
+  // Immeuble où l'on entre (2 portes) avec toit accessible par l'escalier de secours
+  bldg(-86, -56, -78, -47.5, 5, 'brick', { n: [door(-82, 2.2)], w: [door(-52, 2)], s: [win(-82)] }, { gaps: { e: [{ at: -48.4, w: 1.8 }] } });
+  stairs(-76.9, -48.2, 0, -1, 1.5, 5.25);
+  // Ruelles : bennes, caisses, palettes près des murs
+  for (const [x, z, al] of [[-97, 40, 1], [-64, 36, 0], [-36.5, 36, 0], [-27, 49, 0], [-84, -36.8, 1], [-50, -36, 1], [-22, -48.5, 1], [-41, 47.5, 1]]) {
+    const hw = al ? 0.9 : 0.55, hd = al ? 0.55 : 0.9;
+    if (put(x - hw, 0, z - hd, x + hw, 1.3, z + hd, 'dumpster', 0.3)) put(x + (al ? 1.4 : 0) - 0.6, 0, z + (al ? 0 : 1.4) - 0.6, x + (al ? 1.4 : 0) + 0.6, 1.2, z + (al ? 0 : 1.4) + 0.6, 'crate', 0.1);
+  }
+  // Toits : climatiseurs et caisses
+  for (const [x, z, y] of [[-12, 18, 6.25], [10, 26, 6.25], [-14, 27, 6.25], [-15, 55, 4.45], [8, 61, 4.45], [-92, 30.5, 3.85], [-88, -20, 7.25], [-84, -30, 7.25], [-82, -52, 5.25]]) {
+    sym(x - 0.8, y, z - 0.6, x + 0.8, y + 1, z + 0.6, 'acunit');
+  }
+  // Place du kiosque : bancs, arbres, poubelles
+  for (const [x, z] of [[-9, 9.5], [9, 9.5]]) put(x - 1, 0, z - 0.3, x + 1, 0.5, z + 0.3, 'ledge', 0.2);
+  for (const [x, z] of [[-14.5, 3.5], [-14.5, -3.5]]) put(x - 0.25, 0, z - 0.25, x + 0.25, 6, z + 0.25, 'ctree', 0.3);
+
   // Repères d'équipe au bout du boulevard
   sym(-99.4, 0, -6, -98.8, 3, -3, 'teamA');
   sym(-99.4, 0, 3, -98.8, 3, 6, 'teamA');
   return B;
+}
+
+// Remplissage des grandes cartes agrandies : petits groupes d'abris (caisses, tonneaux, buissons...)
+// posés au hasard dans les zones vides, toujours à distance des murs, escaliers et points d'apparition.
+const FILL_KITS = {
+  park: [['crate', 1.2, 1.2, 1.2], ['ledge', 2, 0.55, 0.6], ['paintB', 2, 1, 2], ['paintY', 1.4, 0.7, 1.4], ['crate', 1.2, 2.4, 1.2]],
+  desert: [['jar', 0.8, 1, 0.8], ['barrels', 1.2, 1.2, 1.2], ['crate', 1.2, 1.2, 1.2], ['cart', 1.4, 1.2, 2.4], ['crate', 1.2, 2.4, 1.2]],
+  island: [['crate', 1.2, 1.2, 1.2], ['barrels', 1.2, 1.2, 1.2], ['bush', 1.8, 1, 1.4], ['bush', 2.4, 1.3, 1.8], ['jar', 0.8, 1, 0.8], ['crate', 1.2, 2.4, 1.2]],
+  snow: [['snowpile', 2, 1, 1.5], ['crate', 1.2, 1.2, 1.2], ['pine', 0.5, 5.5, 0.5], ['snowpile', 2.6, 1.3, 2], ['log', 2.6, 0.9, 0.8]],
+  jungle: [['bush', 1.8, 1, 1.4], ['mossy', 1.6, 1.1, 1.6], ['crate', 1.2, 1.2, 1.2], ['column', 0.9, 2.4, 0.9], ['bush', 2.4, 1.3, 1.8]],
+};
+function fillProps(map) {
+  const kit = FILL_KITS[map.theme];
+  if (!kit || !map.scale) return map;
+  const rnd = seeded(map.id.length * 7919 + map.boxes.length);
+  const B = map.boxes, SP = map.spawns.ffa;
+  const [bx0, bz0, bx1, bz1] = map.bounds;
+  const groundAt = (x, z) => { let top = -Infinity; for (const b of B) if (!b[7] && x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && b[4] <= 0.15) top = Math.max(top, b[4]); return top; };
+  const add = (x0, y0, z0, x1, y1, z1, m) => { B.push([x0, y0, z0, x1, y1, z1, m], [-x1, y0, -z1, -x0, y1, -z0, m]); };
+  const STEP = 7;
+  for (let x = bx0 + 4; x < -2; x += STEP) for (let z = bz0 + 4; z < bz1 - 4; z += STEP) {
+    if (rnd() > 0.4) continue;
+    const cx = x + (rnd() - 0.5) * 3, cz = z + (rnd() - 0.5) * 3;
+    const g = groundAt(cx, cz);
+    if (Math.abs(g) > 0.06) continue; // pas dans l'eau ni sur un bloc
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let k = 0; k < n; k++) {
+      const [m, w0, h, d0] = kit[Math.floor(rnd() * kit.length)];
+      const turn = rnd() < 0.5;
+      const w = turn ? d0 : w0, d = turn ? w0 : d0;
+      const px = cx + (k ? (rnd() - 0.5) * 3.2 : 0), pz = cz + (k ? (rnd() - 0.5) * 3.2 : 0);
+      const x0 = px - w / 2, z0 = pz - d / 2, x1 = px + w / 2, z1 = pz + d / 2;
+      if (x1 > -1 || Math.abs(groundAt(px, pz) - g) > 0.01) continue;
+      if (!isFree(B, SP, x0, z0, x1, z1, k ? 0.05 : 2.2, g, h)) continue;
+      add(x0, g, z0, x1, g + h, z1, m);
+    }
+  }
+  return map;
 }
 
 // Un point d'apparition posé sur une fine couche (route, pelouse) est remonté sur son dessus.
@@ -620,10 +738,9 @@ export const MAPS = [
     id: 'ville', name: 'Ville', size: 'très grande', theme: 'city', modes: ['ffa', 'equipes'],
     bounds: [-100, -70, 100, 70],
     boxes: buildVille(),
-    spawns: spawnSet([[-92, 0, -4], [-92, 0, -1.3], [-92, 0, 1.3], [-92, 0, 4]],
-      [[0, 1.8, 0], [-50, 3.5, 22], [0, 6.25, 24], [-40, 0, 42], [-70, 0, 20], [-45, 0.05, -28], [-12, 0, 41], [-70, 0, -55], [-58, 0, -3], [-88, 0, 19], [-93, 3.45, -20], [-55, 5.85, -59]]),
+    spawns: spawnSet(VILLE_A, VILLE_X),
   },
-].map(grow).map(liftSpawns);
+].map(grow).map(liftSpawns).map(fillProps);
 // Carte proposée par défaut pour chaque mode
 export const defaultMap = (mode) => Math.max(0, MAPS.findIndex((m) => m.modes[0] === mode));
 

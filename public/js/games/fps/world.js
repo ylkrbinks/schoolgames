@@ -2,7 +2,7 @@
 // couleurs vives, grand soleil. Les blocs de collision de la carte (boîtes et pentes) sont habillés ici,
 // et chaque carte a son décor lointain (ville, désert, océan) qu'on ne peut pas atteindre.
 import * as THREE from '../../../vendor/three.min.js';
-import { RoundedBoxGeometry } from '../../../vendor/three-addons.js';
+import { RoundedBoxGeometry, mergeGeometries } from '../../../vendor/three-addons.js';
 
 // ---------- textures en pixels ----------
 let seed = 12345;
@@ -175,6 +175,14 @@ function makeTextures() {
     }
     for (let i = 0; i < 60; i++) { const x = Math.floor(rnd() * s), y = Math.floor(rnd() * s); rect(g, rnd() < 0.5 ? 0x5f9a3c : 0x76b04a, x, y, 1 + Math.floor(rnd() * 2), 1); }
   });
+  // Briques des immeubles de la Ville
+  T.brick = pixTex(32, 2, (g, s) => {
+    grain(g, s, 0xb5553e, 0.06);
+    for (let y = 0; y < s; y += 4) {
+      rect(g, 0xd9c7b8, 0, y, s, 1);
+      for (let x = (y / 4) % 2 ? 4 : 0; x < s; x += 8) rect(g, 0xd9c7b8, x, y, 1, 4);
+    }
+  });
   // Asphalte des rues de la Ville
   T.asphalt = pixTex(32, 4, (g, s) => {
     grain(g, s, 0x55595f, 0.06);
@@ -273,7 +281,17 @@ export function buildWorld(map, quality, renderer) {
     cloud: lam({ color: 0xffffff, emissive: 0x9fb4c8, emissiveIntensity: 0.35 }),
   };
   for (const k of ['park', 'mural', 'paintR', 'paintB', 'paintY', 'paintG', 'deck', 'plank', 'hut', 'ledge', 'crate', 'sand', 'grass', 'tile',
-    'stuccoA', 'stuccoB', 'stuccoC', 'roof', 'fountain', 'stone', 'rock', 'thatch', 'teamA', 'teamB', 'windows', 'snow', 'log', 'roofRed', 'mossy', 'asphalt']) M[k] = lam({ map: T[k] });
+    'stuccoA', 'stuccoB', 'stuccoC', 'roof', 'fountain', 'stone', 'rock', 'thatch', 'teamA', 'teamB', 'windows', 'snow', 'log', 'roofRed', 'mossy', 'asphalt', 'brick']) M[k] = lam({ map: T[k] });
+  // façades de couleurs différentes (même texture de fenêtres)
+  M.winB = lam({ map: T.windows, color: 0xffd2b0 }); M.winC = lam({ map: T.windows, color: 0xc9e2ff }); M.winD = lam({ map: T.windows, color: 0xd8f5c8 });
+  M.carPaint = [0xe5484d, 0x3b82f6, 0xf2b705, 0x22a06b, 0xf4f4f5, 0x2b2f3a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.3 }));
+  M.glass = new THREE.MeshStandardMaterial({ color: 0x24384d, roughness: 0.1, metalness: 0.5 });
+  M.tyre = lam({ color: 0x1c1c1f });
+  M.lampOn = new THREE.MeshBasicMaterial({ color: 0xfff2c4 });
+  M.binGreen = lam({ color: 0x2f6b4a });
+  M.red = lam({ color: 0xd23b33 });
+  M.orange = lam({ color: 0xff7a1a });
+  M.metal = new THREE.MeshStandardMaterial({ color: 0xaab2bc, roughness: 0.4, metalness: 0.7 });
   M.ice = new THREE.MeshStandardMaterial({ map: T.ice, roughness: 0.12, metalness: 0.05 });
   M.column = M.mossy;
   M.pineLeaf = lam({ color: 0x2f7d4f }); M.snowCap = lam({ color: 0xffffff }); M.bushLeaf = lam({ color: 0x3c9a46 }); M.crown = lam({ color: 0x3f9b4a }); M.crown2 = lam({ color: 0x2f8541 });
@@ -395,6 +413,83 @@ export function buildWorld(map, quality, renderer) {
     }
     if (m === 'park' || m === 'sand' || m === 'grass' || m === 'snow' || m === 'asphalt') {
       addMesh(meterUV(new THREE.BoxGeometry(w, h, d), textured(mat), c), mat, c.x, c.y, c.z, false);
+      continue;
+    }
+    // ----- mobilier et véhicules de la Ville -----
+    if (m === 'winB' || m === 'winC' || m === 'winD') {
+      addMesh(meterUV(new THREE.BoxGeometry(w, h, d), 3, c), M[m], c.x, c.y, c.z);
+      continue;
+    }
+    if (/^car\d$/.test(m)) {
+      // voiture : la boîte de collision couvre la caisse ; l'avant est sur le grand axe
+      const along = w >= d, L = along ? w : d, Wd = along ? d : w;
+      const g = new THREE.Group();
+      g.position.set(c.x, y0, c.z);
+      if (!along) g.rotation.y = Math.PI / 2;
+      solid.add(g);
+      const paint = M.carPaint[(Number(m.slice(3)) || 0) % M.carPaint.length];
+      const part = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; g.add(o); return o; };
+      part(rounded(L, h * 0.45, Wd, 0.18), paint, 0, 0.3 + h * 0.225, 0);
+      part(rounded(L * 0.52, h * 0.38, Wd * 0.9, 0.15), M.glass, -L * 0.04, 0.3 + h * 0.45 + h * 0.18, 0);
+      part(rounded(L * 0.48, 0.06, Wd * 0.86, 0.03), paint, -L * 0.04, 0.3 + h * 0.45 + h * 0.38, 0);
+      const tyre = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 14); tyre.rotateX(Math.PI / 2);
+      for (const sx of [-L * 0.32, L * 0.32]) for (const sz of [-Wd / 2 + 0.12, Wd / 2 - 0.12]) part(tyre, M.tyre, sx, 0.34, sz);
+      for (const sz of [-Wd * 0.33, Wd * 0.33]) { part(new THREE.BoxGeometry(0.05, 0.12, 0.3), M.lampOn, L / 2 + 0.005, 0.55, sz); part(new THREE.BoxGeometry(0.05, 0.12, 0.3), M.red, -L / 2 - 0.005, 0.6, sz); }
+      contact(x0, z0, x1, z1, 0, 0.3);
+      continue;
+    }
+    if (m === 'bus' || m === 'van') {
+      const along = w >= d;
+      addMesh(rounded(w, h - 0.35, d, 0.25), m === 'bus' ? M.carPaint[2] : M.carPaint[4], c.x, y0 + 0.35 + (h - 0.35) / 2, c.z);
+      // bande de vitres
+      const gw = along ? w * (m === 'bus' ? 0.9 : 0.35) : d + 0.04, gd = along ? d + 0.04 : d * (m === 'bus' ? 0.9 : 0.35);
+      addMesh(new THREE.BoxGeometry(along ? gw : w + 0.04, h * 0.25, along ? gd : gd), M.glass, c.x + (m === 'van' && along ? w * 0.3 : 0), y1 - h * 0.3, c.z + (m === 'van' && !along ? d * 0.3 : 0), false);
+      const tyre = new THREE.CylinderGeometry(0.45, 0.45, 0.3, 14);
+      if (along) tyre.rotateX(Math.PI / 2); else tyre.rotateZ(Math.PI / 2);
+      const Lh = (along ? w : d) * 0.34;
+      for (const a of [-Lh, Lh]) for (const b of [-1, 1]) addMesh(tyre, M.tyre, c.x + (along ? a : b * (w / 2 - 0.1)), y0 + 0.45, c.z + (along ? b * (d / 2 - 0.1) : a), false);
+      contact(x0, z0, x1, z1, 0, 0.35);
+      continue;
+    }
+    if (m === 'lamp') {
+      addMesh(new THREE.CylinderGeometry(0.08, 0.12, h, 8), M.dark, c.x, c.y, c.z);
+      addMesh(new THREE.BoxGeometry(0.1, 0.1, 1.2), M.dark, c.x, y1 - 0.1, c.z + 0.55, false);
+      addMesh(new THREE.BoxGeometry(0.4, 0.12, 0.5), M.dark, c.x, y1 - 0.15, c.z + 1.1, false);
+      addMesh(new THREE.BoxGeometry(0.32, 0.04, 0.42), M.lampOn, c.x, y1 - 0.22, c.z + 1.1, false);
+      continue;
+    }
+    if (m === 'ctree') {
+      addMesh(new THREE.CylinderGeometry(0.14, 0.2, h * 0.55, 8), M.bark, c.x, y0 + h * 0.275, c.z);
+      const crown = addMesh(facets(new THREE.IcosahedronGeometry(1.6, 1)), (Math.round(c.x + c.z) & 1) ? M.crown : M.crown2, c.x, y0 + h * 0.7, c.z);
+      crown.scale.y = 1.15;
+      addMesh(new THREE.BoxGeometry(1.2, 0.04, 1.2), M.dark, c.x, y0 + 0.02, c.z, false);
+      continue;
+    }
+    if (m === 'bin') {
+      addMesh(new THREE.CylinderGeometry(w / 2, w / 2 * 0.9, h - 0.08, 12), M.binGreen, c.x, y0 + (h - 0.08) / 2, c.z);
+      addMesh(new THREE.CylinderGeometry(w / 2 + 0.04, w / 2 + 0.04, 0.08, 12), M.dark, c.x, y1 - 0.04, c.z, false);
+      continue;
+    }
+    if (m === 'dumpster') {
+      addMesh(rounded(w, h - 0.1, d, 0.06), M.binGreen, c.x, y0 + (h - 0.1) / 2, c.z);
+      addMesh(new THREE.BoxGeometry(w + 0.06, 0.1, d + 0.06), M.dark, c.x, y1 - 0.05, c.z, false);
+      contact(x0, z0, x1, z1, 0, 0.25);
+      continue;
+    }
+    if (m === 'hydrant') {
+      addMesh(new THREE.CylinderGeometry(w / 2 * 0.7, w / 2 * 0.8, h * 0.8, 10), M.red, c.x, y0 + h * 0.4, c.z);
+      addMesh(new THREE.SphereGeometry(w / 2 * 0.72, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.red, c.x, y0 + h * 0.8, c.z, false);
+      addMesh(new THREE.CylinderGeometry(0.06, 0.06, w, 8).rotateZ(Math.PI / 2), M.red, c.x, y0 + h * 0.55, c.z, false);
+      continue;
+    }
+    if (m === 'cone') {
+      addMesh(new THREE.ConeGeometry(w / 2, h, 12), M.orange, c.x, c.y, c.z);
+      addMesh(new THREE.CylinderGeometry(w * 0.33, w * 0.38, 0.1, 12), M.white, c.x, y0 + h * 0.55, c.z, false);
+      continue;
+    }
+    if (m === 'acunit') {
+      addMesh(rounded(w, h, d, 0.05), M.metal, c.x, c.y, c.z);
+      addMesh(new THREE.CylinderGeometry(Math.min(w, d) * 0.3, Math.min(w, d) * 0.3, 0.04, 16), M.dark, c.x, y1 + 0.01, c.z, false);
       continue;
     }
     if (m === 'crate') {
@@ -586,6 +681,35 @@ export function buildWorld(map, quality, renderer) {
       addMesh(new THREE.BoxGeometry(0.08, 0.06, d + 0.04), M.rail, x1, y1 - 0.02, c.z, false);
     }
     if (y0 < 0.01 && h > 0.4 && w < 12 && d < 12 && m !== 'mural') contact(x0, z0, x1, z1, 0, 0.3);
+  }
+
+  // ---------- fusion des objets fixes par matériau (beaucoup moins d'appels de dessin) ----------
+  {
+    solid.updateMatrixWorld(true);
+    const buckets = new Map(), drop = [];
+    solid.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material)) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      g.clearGroups();
+      const key = o.material.uuid + (o.castShadow ? '+' : '-');
+      if (!buckets.has(key)) buckets.set(key, { mat: o.material, cast: o.castShadow, list: [] });
+      buckets.get(key).list.push(g);
+      drop.push(o);
+    });
+    for (const o of drop) { o.removeFromParent(); o.geometry.dispose(); }
+    for (const { mat, cast, list } of buckets.values()) {
+      const geo = mergeGeometries(list, false);
+      list.forEach((g) => g.dispose());
+      if (!geo) continue;
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = cast; m.receiveShadow = true;
+      solid.add(m);
+    }
+    for (const c of [...solid.children]) if (c.isGroup && c.children.length === 0) c.removeFromParent();
   }
 
   // ---------- décor lointain (hors de portée) ----------

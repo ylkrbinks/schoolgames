@@ -590,12 +590,15 @@ ol.results li:first-child::before { background: var(--accent); color: var(--acce
 .t-keys kbd { min-width: 62px; text-align: center; padding: 2px 6px; border-radius: 5px; background: #f4f4f5; color: #111; font: 700 0.78rem var(--head, sans-serif); box-shadow: 0 2px 0 #9aa0aa; }
 .t-keys.intro { transform: scale(1.35); }
 .t-keys.hidden { opacity: 0; transform: translateX(-20px); }
-.t-item { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); min-width: 170px; display: grid; justify-items: center; gap: 2px; padding: 6px 16px 8px; border-radius: 12px; background: rgba(10, 11, 24, 0.6); border: 2px dashed rgba(255, 255, 255, 0.25); }
-.t-item span { font: 700 0.7rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #cfd3ef; }
-.t-item b { font-size: 1.25rem; font-weight: 700; min-height: 1.4em; }
+.t-item { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; }
+.t-item .reel { width: 64px; height: 62px; border-radius: 14px; overflow: hidden; background: rgba(10, 11, 24, 0.75); border: 3px solid rgba(255, 255, 255, 0.35); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
+.t-item .strip { display: grid; }
+.t-item .strip i { display: grid; place-items: center; width: 58px; height: 56px; }
+.t-item .strip svg { width: 44px; height: 44px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
+.t-item b { font-size: 1rem; font-weight: 700; min-height: 1.2em; color: var(--c, #fff); text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
 .t-item small { display: none; font: 700 0.72rem var(--head, sans-serif); color: #111; background: #f4f4f5; border-radius: 4px; padding: 0 6px; }
-.t-item.has, .t-item.rolling { border: 2px solid var(--c, #fff); background: rgba(10, 11, 24, 0.8); }
-.t-item.has b, .t-item.rolling b { color: var(--c, #fff); }
+.t-item.rolling .reel { border-color: #fff; box-shadow: 0 0 18px rgba(255, 255, 255, 0.6); }
+.t-item.has .reel { border-color: var(--c, #fff); }
 .t-item.has small { display: inline-block; }
 .t-item.has small::before { content: 'Touche '; }
 .t-flash { position: absolute; inset: 0; pointer-events: none; transition: box-shadow 0.3s; }
