@@ -21,6 +21,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x404060, 1.2));
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1, 2, 1.5); scene.add(sun);
 const groups = list.map((wi) => {
   const m = BUILDERS[wi](true);
+  if (q.get('thumb') && m.hand) m.hand.thumb = q.get('thumb').split(',').map(Number); // essai de pose du pouce
   const arms = buildArms(m, 0x3060c0);
   if (m.pump) { const a = buildArms({ hand2: m.hand2 }, 0x3060c0); m.pump.add(a.group); m.group.add(buildArms({ hand: m.hand }, 0x3060c0).group); }
   else m.group.add(arms.group);

@@ -239,8 +239,8 @@ export default {
     const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     gunScene.environment = roomEnv;
     gunScene.environmentIntensity = 0.55;
-    gunScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3328, 1.3));
-    const gunSun = new THREE.DirectionalLight(0xfff0d8, 2.2);
+    gunScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3328, 0.85));
+    const gunSun = new THREE.DirectionalLight(0xfff0d8, 1.5);
     gunSun.position.set(1, 2, 1);
     gunScene.add(gunSun);
     const gunFill = new THREE.DirectionalLight(0xb8c8ff, 0.6);

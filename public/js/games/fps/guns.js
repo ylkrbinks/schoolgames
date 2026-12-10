@@ -324,8 +324,8 @@ export function buildPistol(detail = true) {
     eject: new THREE.Vector3(0.02, 0.03, -0.07),
     grip: new THREE.Vector3(0, -0.08, 0.0),
     fore: new THREE.Vector3(-0.03, -0.09, 0.005), // main gauche contre la droite
-    hand: { c: [0, -0.07, -0.004], axis: [0, 0.109, -0.024], back: [1, 0, 0], hx: 0.0185, hz: 0.024, trigger: [0, -0.04, -0.062] },
-    hand2: { c: [-0.014, -0.084, -0.006], axis: [0, 0.109, -0.024], back: [-1, 0, 0], hx: 0.033, hz: 0.036, wrap: 1.9, elbow: [-0.16, -0.2, 0.3] },
+    hand: { c: [0, -0.07, -0.004], axis: [0, 0.109, -0.024], back: [1, 0, 0], hx: 0.0185, hz: 0.024, trigger: [0, -0.04, -0.062], thumb: [-0.4, -0.6, 1, 0] }, // pouce qui passe derrière la poignée et se pose à plat sur le flanc gauche
+    // tenu à une main : une seule main bien lisible (la main gauche en coupe faisait un amas de doigts vu de dessus)
     slide,
   };
 }
@@ -412,7 +412,7 @@ export const VIEWMODEL = {
   ar: { hip: [0.1, -0.105, -0.2], adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
   sniper: { hip: [0.1, -0.11, -0.17], adsDist: 0.12, scale: 0.95, rotY: 0.05, rotZ: 0.03 },
   smg: { hip: [0.1, -0.1, -0.24], adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
-  pistol: { hip: [0.09, -0.095, -0.27], adsDist: 0.3, scale: 1, rotY: 0.1, rotZ: 0.03 },
+  pistol: { hip: [0.1, -0.075, -0.3], adsDist: 0.3, scale: 1, rotY: 0.3, rotZ: 0.05 },
   knife: { hip: [0.15, -0.075, -0.42], adsDist: 0.3, scale: 1, rotY: 1.35, rotX: 0, rotZ: -0.06 }, // couteau classique : lame vers la gauche, poing fermé, avant-bras vers le bas
   shotgun: { hip: [0.1, -0.105, -0.2], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
 };
@@ -440,7 +440,7 @@ function beam(mat, w, a, b, d = w) {
 // La main est posée sur l'arme puis ses doigts s'enroulent tout seuls autour de la poignée (wrapAround).
 // spec : c (centre de la prise), axis (direction de l'index le long de la poignée), back (dos de la main)
 // ou forearm (direction du coude), hx/hz (demi-épaisseurs de la poignée), trigger (détente : l'index s'y pose).
-export const HAND_LOOK = { skin: SKIN_TONES[1], glove: 'aucun' }; // mains nues : bien lisibles sur des armes sombres
+export const HAND_LOOK = { skin: SKIN_TONES[2], glove: 'aucun' }; // mains nues : bien lisibles sur des armes sombres
 const GRIP_Z = -0.074; // où tombe la poignée sous la main (repère de la main : doigts vers -z, dos vers +y)
 const PALM_GAP = 0.028; // distance paume -> surface de la poignée
 function placeHand(spec, left, accent) {
@@ -468,6 +468,7 @@ function placeHand(spec, left, accent) {
   const start = knife ? HAND_POSES.couteau : spec.forearm || spec.wrap ? HAND_POSES.gardemain : HAND_POSES.poignee;
   const digits = spec.trigger ? ['middle', 'ring', 'pinky', 'thumb'] : ['index', 'middle', 'ring', 'pinky', 'thumb'];
   hand.wrapAround(grip, digits, start);
+  if (spec.thumb) hand.setPose({ ...hand.pose, thumb: spec.thumb }); // pouce posé à la main (ex. pistolet : à plat sur le flanc)
   const g = hand.root;
   g.quaternion.setFromRotationMatrix(basis);
   // le centre de la poignée (repère de la main) doit tomber sur spec.c
