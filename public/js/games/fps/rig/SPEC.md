@@ -9,7 +9,7 @@ Les nouveaux modules remplacent progressivement `buildArms` / `fist` (guns.js) e
 | `rig/materials.js` | matériaux partagés par couleur (flat + liseré « rim »), `chamferBox` (44 triangles), `shade` | 1 |
 | `rig/hand.js` | `createHand`, poses (`HAND_POSES`, `blendPose`), enroulement auto `wrapAround`, 8 peaux, 6 gants | 1 |
 | `rig/arm.js` | bras complet (manche, avant-bras conique, manchette, détails) + IK à 2 segments | 2 |
-| `rig/grips.js` | ancrages de chaque arme (main droite, main gauche, ADS, recharge, inspection) + poses de doigts | 3 |
+| `rig/grips.js` | ancrages des 5 armes + couteau (main droite, main gauche, ADS, recharge, inspection) + poses de doigts | 3 |
 | `rig/fpsanim.js` | animations FPS pilotées par les ancrages (idle, tir, recharge avec chargeur tenu, swap, inspection, ADS) | 3 |
 | `rig/viewmodel.js` | rendu du viewmodel : caméra dédiée (FOV 68), effacement de la profondeur, éclairage rim | 4 |
 | `rig/character.js` | personnage articulé, vêtements, couleur d'équipe, locomotion, mort | 5–6 |

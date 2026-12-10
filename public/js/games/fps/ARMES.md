@@ -1,20 +1,19 @@
 # Système d'armes de l'Arène
 
-Toutes les armes sont décrites dans `weapons.js` (données pures, lues par le navigateur ET le serveur).
+5 armes à balles (fusil d'assaut, mitraillette, sniper, fusil à pompe, pistolet) + 1 couteau de combat.
+Toutes sont décrites dans `weapons.js` (données pures, lues par le navigateur ET le serveur).
 Un seul moteur lit cette config : aucune arme n'a de code à elle.
 
 ## Modules
 | Fichier | Côté | Rôle | Étape |
 |---|---|---|---|
-| `fps/weapons.js` | partagé | config des 9 armes et 8 classes + calculs communs (portée, dispersion, recul, plombs à graine, TTK) | 1 |
+| `fps/weapons.js` | partagé | config des 5 armes + couteau, 4 classes, apparences de couteau + calculs communs (portée, dispersion, recul, plombs à graine, couteau, TTK) | 1 |
 | `fps/shared.js` | partagé | carte, joueur, boîtes de tir ; `WEAPONS` / `CLASSES` / `loadout` dérivés de weapons.js | 2 |
 | `fps/weaponsys.js` | client | `WeaponSystem` : états (prête, tir, culasse/pompe, rechargement, changement, visée), cadence, chargeur, rechargement chargeur ou cartouche, visée, dispersion + bloom, recul (dessin + retour), prédiction locale | 2 |
 | `server/games/fps.js` | serveur | arbitre : vérifie cadence / munitions / origine, recalcule les plombs avec la graine, compensation de latence, zones, portée, tête, armure, élimination | 2 |
-| `fps/projectiles.js` | client | roquettes et flèches (pool), traînée, flèches plantées, explosion + onde de choc, rocket jump local | 3 |
-| `server/games/fps-proj.js` | serveur | simulation des projectiles (sous-pas de 10 ms), collisions carte + joueurs, explosions, poussée | 3 |
-| `fps/guns.js` | client | modèles low-poly des 9 armes + animations (recul, rechargement, changement, inspection, balancement) | 4 |
+| `fps/guns.js` | client | modèles des 5 armes + couteau de combat (+ karambit en apparence, optionnel) et leurs animations | 3–4 |
 | `fps/vfx.js` | client | pools : flash, douilles (InstancedMesh), traceurs, impacts, décalcomanies, nombres de dégâts | 5 |
-| `fps/sfx.js` | client | sons WebAudio synthétisés à partir de `sound` (tir, rechargement en 2 temps, changement, touche, tête, élimination, clic à vide, explosion) | 5 |
+| `fps/sfx.js` | client | sons WebAudio synthétisés à partir de `sound` (tir, rechargement en 2 temps, changement, touche, tête, élimination, clic à vide, couteau sur mur / sur joueur) | 5 |
 | `fps/hud.js` | client | viseur dynamique (reflète la dispersion), munitions, indicateurs, fil des éliminations, menu des classes | 6 |
 | `fps.js` | client | boucle de jeu : entrées, physique, réseau ; branche les modules ci-dessus | 2–6 |
 
@@ -36,5 +35,4 @@ Un seul moteur lit cette config : aucune arme n'a de code à elle.
 8. **Retour visuel** : hitmarker blanc (corps), rouge + son aigu (tête), croix spéciale (élimination), chiffre de dégâts,
    vignette rouge + flèche de direction chez la victime, ligne dans le fil des éliminations avec l'icône de l'arme.
 
-Projectiles (roquette, flèche) : même début, mais le serveur crée un projectile simulé, et le client en affiche une copie
-prédite. L'impact (direct, explosion, flèche plantée) est décidé par le serveur.
+Toutes les armes sont hitscan : il n'y a aucun projectile simulé.
