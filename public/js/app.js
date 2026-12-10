@@ -88,6 +88,7 @@ export function toast(msg, ms = 2500) {
 function show(screen) {
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
   document.body.classList.toggle('in-game', screen === 'game');
+  $('btn-home').classList.toggle('hidden', screen === 'game');
 }
 
 // Petite fenêtre de choix : actions = [{ label, cls, fn, disabled, note }]
@@ -250,6 +251,12 @@ $('btn-copy').onclick = async () => {
   try { await navigator.clipboard.writeText(link); toast('Lien copié !'); } catch { toast(link, 5000); }
 };
 $('btn-leave').onclick = () => net.send({ t: 'leave' });
+// Maison : dans le salon on le quitte ; sur l'accueil on revient à l'onglet Jouer, en haut
+$('btn-home').onclick = () => {
+  if (state.room) { $('btn-leave').click(); return; }
+  if (localStorage.getItem('pseudo')) openTab('jouer');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 $('btn-start').onclick = () => net.send({ t: 'start' });
 // Quitter une partie en cours : seul (on rentre à l'accueil, les autres continuent)
 // ou avec le groupe (la partie s'arrête et tout le monde revient au salon).
@@ -281,6 +288,7 @@ function renderLobby() {
   const isHost = r.hostId === state.me;
   const arena = r.gameId === 'fps';
   $('lobby').classList.toggle('is-arena', arena);
+  $('btn-home').classList.toggle('hidden', arena); // le salon de l'Arène a son propre bouton retour
   $('salon').classList.toggle('hidden', !arena);
   if (arena) {
     // « Rejouer » cliqué à la fin de la partie : on revient au salon déjà prêt

@@ -192,3 +192,7 @@ ol.results li:first-child::before { background: var(--accent); color: var(--text
 @media (max-width: 480px) {
   .pick-list { grid-template-columns: 1fr; }
 }
+
+/* bouton maison, toujours en haut à gauche */
+.site-home { position: fixed; left: max(14px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); z-index: 40; font-size: clamp(18px, 1.35vw, 30px); rotate: -4deg; }
+.site-home:hover { rotate: 0deg; }
