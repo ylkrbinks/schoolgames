@@ -74,6 +74,9 @@ export const CLASSES = [
 export const loadout = (cls, knifeIdx = 0) => [CLASSES[cls]?.primary ?? 0, PISTOL, KNIVES[knifeIdx] ?? KNIFE];
 
 export const RULES = {
+  warmupMs: 30000, // échauffement au début de la partie (rien ne compte)
+  warmReadyMs: 3000, // quand tout le monde est prêt, l'échauffement se termine vite
+  warmRespawnMs: 1000,
   roundEndMs: 3000, // pause entre deux manches
   countdownMs: 3000, // compte à rebours au début de chaque manche
   respawnMs: 2000, // réapparition (chacun pour soi, entraînement)

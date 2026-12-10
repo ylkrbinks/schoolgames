@@ -32,7 +32,7 @@ export class FpsGame {
     this.M = MODES[this.mode];
     this.mapIndex = MAPS[Number(opts.map)] ? Number(opts.map) : 0;
     this.map = MAPS[this.mapIndex];
-    this.phase = 'countdown'; // countdown -> play -> roundEnd -> countdown ... -> over
+    this.phase = 'countdown'; // (warmup ->) countdown -> play -> roundEnd -> countdown ... -> over
     this.round = 0;
     this.phaseEnd = 0; // fin de la phase en cours (ms)
     this.teamRounds = [0, 0];
@@ -89,8 +89,45 @@ export class FpsGame {
     this.pingTimer = setInterval(() => {
       for (const p of this.players.values()) if (this.connected(p)) this.room.gsend(p.id, { type: 'ping', t: Date.now(), rtt: Math.round(p.rtt) });
     }, 2000);
-    this.nextRound(true);
+    if (this.solo) this.nextRound(true);
+    else this.startWarmup();
     this.startHazards();
+  }
+
+  // ---------- échauffement (30 s) : on se met en jambes, rien ne compte ----------
+  startWarmup() {
+    this.phase = 'warmup';
+    this.phaseEnd = Date.now() + RULES.warmupMs;
+    this.ready = new Set();
+    for (const p of this.players.values()) this.spawn(p);
+    for (const id of this.playerIds) this.sendInit(id);
+    this.later(RULES.warmupMs, () => this.endWarmup());
+  }
+
+  setReady(id) {
+    if (this.phase !== 'warmup' || this.ready.has(id)) return;
+    this.ready.add(id);
+    this.room.gbroadcast({ type: 'warm', ready: [...this.ready] });
+    this.checkReady();
+  }
+
+  // Tout le monde est prêt : l'échauffement se termine dans 3 s.
+  checkReady() {
+    if (this.phase !== 'warmup') return;
+    const left = [...this.players.values()].filter((p) => this.connected(p));
+    if (!left.length || !left.every((p) => this.ready.has(p.id))) return;
+    if (this.phaseEnd - Date.now() <= RULES.warmReadyMs) return;
+    this.phaseEnd = Date.now() + RULES.warmReadyMs;
+    this.broadcastPhase();
+    this.later(RULES.warmReadyMs, () => this.endWarmup());
+  }
+
+  endWarmup() {
+    if (this.phase !== 'warmup') return;
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; }
+    this.pk = this.pk.map(() => true);
+    this.room.gbroadcast({ type: 'warm', end: true, scores: this.scores(), pk: this.pk });
+    this.nextRound();
   }
 
   // ---------- dangers de la carte (horloge du serveur, la même pour tous) ----------
@@ -130,7 +167,7 @@ export class FpsGame {
     const head = tr.dir * (-tr.x0 + tr.h.speed * t), tail = head - tr.dir * tr.h.length;
     const [bx0, by0, bz0, bx1, by1, bz1] = tr.h.box;
     const xa = Math.max(bx0, Math.min(head, tail)), xb = Math.min(bx1, Math.max(head, tail));
-    if (xa >= xb || this.phase !== 'play') return;
+    if (xa >= xb || (this.phase !== 'play' && this.phase !== 'warmup')) return;
     for (const p of this.players.values()) {
       if (!p.alive || !this.connected(p)) continue;
       const [x, y, z] = p.pos, hgt = p.crouch ? PLAYER.crouchHeight : PLAYER.height;
@@ -145,7 +182,7 @@ export class FpsGame {
   // Ramassage des bonus (le serveur vérifie la position envoyée par le joueur).
   touchPickups(p, now) {
     const list = this.map.pickups;
-    if (!list || !p.alive || (this.phase !== 'play' && !this.solo)) return;
+    if (!list || !p.alive || (this.phase !== 'play' && this.phase !== 'warmup' && !this.solo)) return;
     list.forEach((pk, i) => {
       if (!this.pk[i]) return;
       const [x, y, z] = pk.pos;
@@ -280,6 +317,7 @@ export class FpsGame {
       teamRounds: this.teamRounds,
       solo: this.solo,
       phaseIn: this.phaseEnd ? this.phaseEnd - now : 0,
+      ready: this.ready ? [...this.ready] : [],
       pk: this.pk,
       dark: Math.max(0, this.darkUntil - now),
       players: [...this.players.values()].map((p) => ({
@@ -302,7 +340,7 @@ export class FpsGame {
     const now = Date.now();
     this.trainHits(now);
     // Régénération : +15 PV/s après 3,5 s sans dégâts.
-    if (this.phase === 'play' || this.phase === 'roundEnd') {
+    if (this.phase === 'play' || this.phase === 'roundEnd' || this.phase === 'warmup') {
       for (const pl of this.players.values()) {
         if (pl.alive && pl.hp < PLAYER.maxHp && now - pl.lastHurt > REGEN_DELAY) pl.hp = Math.min(PLAYER.maxHp, pl.hp + (REGEN_RATE * SNAP_MS) / 1000);
       }
@@ -329,10 +367,12 @@ export class FpsGame {
       if (!Number.isInteger(d.c) || !CLASSES[d.c]) return;
       p.nextCls = d.c;
       // Pendant le compte à rebours (ou à l'entraînement), le changement est immédiat.
-      if (this.phase === 'countdown' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; }
+      if (this.phase === 'countdown' || this.phase === 'warmup' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; }
       this.room.gsend(id, { type: 'cls', cls: p.cls, next: p.nextCls });
       return;
     }
+
+    if (d.a === 'ready') { this.setReady(id); return; }
 
     if (d.a === 'knife') {
       if (!Number.isInteger(d.k) || KNIVES[d.k] == null) return;
@@ -366,7 +406,7 @@ export class FpsGame {
     }
 
     if (d.a === 'shot') {
-      if (!p.alive || this.phase !== 'play') return;
+      if (!p.alive || (this.phase !== 'play' && this.phase !== 'warmup')) return;
       if (!this.lo(p).includes(d.w)) return;
       const w = WEAPONS[d.w];
       const heavy = !!(d.h && w.melee && w.heavyDelay); // coup puissant au couteau (clic droit)
@@ -454,6 +494,14 @@ export class FpsGame {
     victim.alive = false;
     victim.armor = 0;
     victim.powerUntil = 0;
+    if (this.phase === 'warmup') {
+      // Échauffement : rien ne compte, on revient vite.
+      this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn: RULES.warmRespawnMs, bonus: [], cause });
+      this.timers.push(setTimeout(() => {
+        if (this.phase === 'warmup' && this.players.has(victim.id)) this.spawn(victim);
+      }, RULES.warmRespawnMs));
+      return;
+    }
     victim.deaths += 1;
     // Points : +100 l'élimination, +50 à la tête, +25 en glissade, +25 en l'air.
     const bonus = [];
@@ -520,6 +568,7 @@ export class FpsGame {
     if (left.length === 0) return this.room.endGame(null);
     if (this.playerIds.length < 2) return;
     this.room.gbroadcast({ type: 'left', id });
+    if (this.phase === 'warmup') this.checkReady();
     if (this.M.teams) {
       // Une équipe vide : l'autre gagne la partie.
       for (const t of [0, 1]) {

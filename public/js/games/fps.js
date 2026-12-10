@@ -46,7 +46,7 @@ const KEYS = {
   Space: 'jump', KeyR: 'reload', Tab: 'score',
   ShiftLeft: 'crouch', ShiftRight: 'crouch', KeyC: 'crouch',
   Digit1: 'w1', Digit2: 'w2', Digit3: 'w3', Numpad1: 'w1', Numpad2: 'w2', Numpad3: 'w3',
-  KeyB: 'class', KeyF: 'inspect',
+  KeyB: 'class', KeyF: 'inspect', Enter: 'ready', NumpadEnter: 'ready',
 };
 const CROSS_COLORS = { blanc: '#ffffff', 'vert fluo': '#39ff14', cyan: '#00e5ff', rouge: '#ff2b3b', jaune: '#ffe600' };
 const CROSS_STYLES = [['croix', 'Croix'], ['point', 'Point seul'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['cercle', 'Cercle']];
@@ -207,7 +207,9 @@ export default {
     const slots = el('div', 'slots');
     ammo.append(wname, ammoLine, ammoHint, slots);
     const board = el('div', 'f-board hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, tl, tr, center, pops, health, ammo, board, alertBox);
+    // Échauffement : les règles du mode (et de la carte) + qui est prêt
+    const warm = el('div', 'f-warm hidden');
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, tl, tr, center, pops, health, ammo, board, alertBox, warm);
     let ping = null;
 
     const menu = el('div', 'f-menu');
@@ -276,6 +278,8 @@ export default {
     let phaseEnd = 0;
     let roundMsg = null; // { text, cls, until }
     let over = null;
+    let ready = new Set(); // joueurs prêts pendant l'échauffement
+    let warmKey = '';
     let raf = 0, lastFrame = 0, sendTimer = 0;
     let hitTimer = 0, dmgTimer = 0;
     let fpsCount = 0, fpsTime = 0;
@@ -480,7 +484,7 @@ export default {
     }
 
     function physics(dt) {
-      const canMove = me.alive && (phase === 'play' || phase === 'roundEnd');
+      const canMove = me.alive && (phase === 'play' || phase === 'roundEnd' || phase === 'warmup');
       const f = canMove ? (keys.f ? 1 : 0) - (keys.b ? 1 : 0) : 0;
       const s = canMove ? (keys.r ? 1 : 0) - (keys.l ? 1 : 0) : 0;
       const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw);
@@ -621,7 +625,7 @@ export default {
       const w = W();
       const heavy = !!(w.melee && w.heavyDelay && firing2 && !firing);
       const want = heavy || (w.auto ? firing || fireQueued : fireQueued);
-      if (!want || !locked || !me.alive || phase !== 'play' || now < me.nextShot || now < me.switchEnd) return;
+      if (!want || !locked || !me.alive || (phase !== 'play' && phase !== 'warmup') || now < me.nextShot || now < me.switchEnd) return;
       fireQueued = false;
       if (me.reloadEnd) return;
       if (!w.melee && me.ammo[me.weapon] <= 0) { startReload(now); return; }
@@ -997,6 +1001,7 @@ export default {
         else if (M.teams) goal = `Tu es chez les ${TEAM_NAMES[me.team]}. Élimine toute l’équipe adverse pour gagner la manche (pas de réapparition pendant la manche). Première équipe à ${M.roundsToWin} manches.`;
         else goal = `Tout le monde contre tout le monde. On réapparaît 2 s après avoir été éliminé. Le premier à ${M.killsToWin} éliminations gagne (${Math.round(M.timeMs / 60000)} min max).`;
         body.append(el('p', 'goal', goal));
+        if (phase === 'warmup' && !solo) body.append(el('p', 'goal', 'Échauffement de 30 s avant le début de la partie : rien ne compte. Appuie sur Entrée quand tu es prêt.'));
         const c = CLASSES[me.cls];
         const later = M.rounds && !solo ? 'à la prochaine manche' : 'à ta prochaine apparition';
         body.append(el('p', 'goal', `Classe : ${c.name}${me.nextCls !== me.cls ? ` → ${CLASSES[me.nextCls].name} ${later}` : ''} (touche B pour changer).`));
@@ -1239,6 +1244,52 @@ export default {
       if (spect === id) spect = null;
     }
 
+    // Règles du mode (et dangers / bonus de la carte), affichées pendant l'échauffement.
+    function rulesFor() {
+      const map = MAPS[mapIndex];
+      const min = (ms) => Math.round(ms / 60000);
+      const L = [];
+      if (mode === 'duel') {
+        L.push('1 contre 1 : élimine ton adversaire pour gagner la manche.');
+        L.push(`Le premier à ${M.roundsToWin} manches gagne la partie.`);
+        L.push(`Pas de réapparition pendant une manche. ${min(M.roundMs)} min max : sinon, celui qui a le plus de vie gagne.`);
+      } else if (M.teams) {
+        L.push(`Tu es chez les ${TEAM_NAMES[me.team] ?? '…'}. Élimine toute l’équipe adverse pour gagner la manche.`);
+        L.push(`Première équipe à ${M.roundsToWin} manches. Pas de tir ami.`);
+        L.push('Éliminé : tu regardes un coéquipier jusqu’à la manche suivante.');
+      } else {
+        L.push('Tout le monde contre tout le monde. On réapparaît 2 s après avoir été éliminé.');
+        L.push(`Le premier à ${M.killsToWin} éliminations gagne (${min(M.timeMs)} min max, sinon le meilleur).`);
+        L.push('Points : +100 élimination, +50 tête, +25 en glissade, +25 en l’air.');
+      }
+      const hz = map.hazards || [];
+      if (hz.some((h) => h.type === 'train')) L.push('Un train passe sur la voie 1 (sirène 3 s avant) : sors des rails ou accroupis-toi dans la niche.');
+      if (hz.some((h) => h.type === 'blackout')) L.push('Coupures de courant de quelques secondes : profites-en pour bouger.');
+      if (map.pickups?.length) L.push('Bonus à ramasser : soin (vert), armure (bleu), puissance (violet).');
+      L.push('La vie remonte après 3,5 s sans dégâts. B : changer de classe.');
+      return L;
+    }
+
+    function renderWarm(now) {
+      const show = phase === 'warmup' && !solo;
+      warm.classList.toggle('hidden', !show);
+      if (!show) { warmKey = ''; return; }
+      const players = [...info.keys()];
+      const n = players.filter((id) => ready.has(id)).length;
+      const s = Math.max(0, Math.ceil((phaseEnd - now) / 1000));
+      const key = `${s}|${n}|${players.length}|${ready.has(api.me)}|${me.team}`;
+      if (key === warmKey) return;
+      warmKey = key;
+      const ul = el('ul');
+      for (const line of rulesFor()) ul.append(el('li', null, line));
+      warm.replaceChildren(
+        el('div', 'hd', `Échauffement · ${M.name}`),
+        el('div', 'sub', `La partie commence dans ${s} s · rien ne compte, entraîne-toi !`),
+        ul,
+        el('div', 'rdy' + (ready.has(api.me) ? ' ok' : ''), ready.has(api.me) ? `Tu es prêt · ${n}/${players.length} prêts` : `Entrée : je suis prêt · ${n}/${players.length} prêts`),
+      );
+    }
+
     function setPhase(p, r, inMs) {
       phase = p;
       if (r) round = r;
@@ -1254,6 +1305,7 @@ export default {
       teamRounds = d.teamRounds || [0, 0];
       setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
+      ready = new Set(d.ready || []);
       if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
       if (d.dark > 0) world.env?.({ ev: 'dark', dur: d.dark });
       for (const p of d.players) {
@@ -1338,6 +1390,15 @@ export default {
         case 'snap': if (world) onSnap(d); break;
         case 'ping': api.send({ a: 'pong', t: d.t }); if (Number.isFinite(d.rtt)) ping = d.rtt; break;
         case 'phase': setPhase(d.phase, d.round, d.phaseIn); if (!locked) renderMenu(); break;
+        case 'warm': {
+          if (Array.isArray(d.ready)) ready = new Set(d.ready);
+          if (d.end) {
+            ready = new Set();
+            setScores(d.scores);
+            if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
+          }
+          break;
+        }
         case 'cls': {
           me.nextCls = d.next;
           if (d.cls !== me.cls) { applyLoadout(d.cls); renderSlots(); }
@@ -1661,8 +1722,8 @@ export default {
       ammo.classList.toggle('low', !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4));
       ammoHint.textContent = me.reloadEnd ? 'Rechargement…' : !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4) ? 'R pour recharger' : '';
       const left = phaseEnd ? phaseEnd - now : 0;
-      roundLbl.textContent = solo ? 'Entraînement' : M.rounds ? `Manche ${round}` : M.name;
-      clock.textContent = phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00';
+      roundLbl.textContent = solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : M.rounds ? `Manche ${round}` : M.name;
+      clock.textContent = phase === 'warmup' ? fmtClock(Math.max(0, left)) : phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00';
       clockBox.classList.toggle('low', phase === 'play' && phaseEnd > 0 && left < 20000);
 
       let msg = '', sub = '', cls = '';
@@ -1687,6 +1748,7 @@ export default {
       } else if (now < me.protectUntil) {
         sub = 'Protégé quelques instants';
       }
+      renderWarm(now);
       center.replaceChildren();
       if (msg) center.append(el('b', cls, msg));
       if (sub) center.append(el('span', null, sub));
@@ -1701,7 +1763,7 @@ export default {
       spect = null;
     }
     function updateSpectate(now) {
-      if (me.alive || !M.rounds || solo || phase === 'over' || now - me.deathAt < 1500) { if (me.alive) stopSpectate(); return; }
+      if (me.alive || !M.rounds || solo || phase === 'over' || phase === 'warmup' || now - me.deathAt < 1500) { if (me.alive) stopSpectate(); return; }
       if (spect && remotes.get(spect)?.alive) return;
       stopSpectate();
       const mate = [...remotes.values()].find((r) => r.alive && info.get(r.id)?.team === me.team);
@@ -1736,7 +1798,7 @@ export default {
       if (me.pendingMelee && now >= me.pendingMelee.at) {
         const pm = me.pendingMelee;
         me.pendingMelee = null;
-        if (me.alive && phase === 'play' && me.weapon === pm.wi) shootNow(w, pm.heavy);
+        if (me.alive && (phase === 'play' || phase === 'warmup') && me.weapon === pm.wi) shootNow(w, pm.heavy);
       }
       me.recoil *= Math.exp(-11 * dt);
       me.bloom = Math.max(0, me.bloom - dt * 0.06);
@@ -1824,6 +1886,7 @@ export default {
       if (e.repeat && k !== 'f' && k !== 'b' && k !== 'l' && k !== 'r') { keys[k] = true; return; }
       if (k === 'class') { if (phase !== 'over') { if (!locked && menuTab === 'classe') lock(); else openMenu('classe'); } return; }
       if (!locked && menuTab === 'classe' && k[0] === 'w') { chooseClass(Number(k[1]) - 1); return; }
+      if (k === 'ready') { if (phase === 'warmup' && !ready.has(api.me)) api.send({ a: 'ready' }); return; }
       if (k === 'jump') me.jumpBuf = MOVE.jumpBuffer;
       if (k === 'reload') startReload(performance.now());
       if (k === 'inspect' && locked) startInspect();
