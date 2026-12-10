@@ -14,7 +14,7 @@ const HISTORY_MS = 1000;
 const MAX_REWIND_MS = 300;
 const INTERP_MS = 100; // retard d'affichage des adversaires chez le client
 const MAX_HSPEED = 34; // m/s toléré à l'horizontale (glissades enchaînées : ~28 m/s au plus)
-const MAX_VSPEED = 60; // chutes
+const MAX_VSPEED = 70; // chutes (plafonnées à 55 m/s chez le client)
 const REGEN_DELAY = 3500; // la vie remonte après 3,5 s sans dégâts
 const REGEN_RATE = 15; // PV par seconde
 // Points : élimination, tête, en glissade, en l'air.

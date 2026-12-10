@@ -45,6 +45,7 @@ const SEND_MS = 33;
 const INTERP_MS = 100;
 const BASE_SENS = 0.0022;
 const EPS = 1e-4;
+const BOUND_AXES = [[0, 0, 2], [2, 1, 3]]; // [axe de position, borne min, borne max] dans map.bounds
 const DEG = Math.PI / 180;
 
 // Touches : deux touches réglables par action (Paramètres → Contrôles).
@@ -415,7 +416,15 @@ export default {
     // Prépare les armes en arrière-plan (les mains sont calculées une seule fois) pour éviter un à-coup au premier changement.
     let warmAlive = true;
     const warmViews = (i = 0) => {
-      if (!warmAlive || i >= WEAPONS.length) return;
+      if (!warmAlive) return;
+      if (i >= WEAPONS.length) {
+        // Shaders des armes compilés d'avance (sinon petit gel à la première sortie de chaque arme).
+        const extra = [...views.values()].filter((v) => v !== view);
+        for (const v of extra) gunScene.add(v.holder);
+        try { renderer.compile(gunScene, gunCam); } catch { /* rien */ }
+        for (const v of extra) gunScene.remove(v.holder);
+        return;
+      }
       getView(i);
       setTimeout(() => warmViews(i + 1), 80);
     };
@@ -494,10 +503,13 @@ export default {
     }
     function moveAxis(axis, amount, canStep) {
       if (!amount) return;
-      const p = me.pos;
+      const p = me.pos, from = p[axis], fromY = p[1];
       p[axis] += amount;
       for (const b of map.boxes) {
         if (!overlaps(p[0], p[1], p[2], b)) continue;
+        // Bloc déjà touché avant ce mouvement vertical : ce n'est ni un sol ni un plafond (sinon un saut
+        // contre un bloc frôlé de côté renverrait le joueur sous le sol).
+        if (axis === 1 && overlaps(p[0], fromY, p[2], b)) continue;
         const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
         if (axis !== 1) {
           const rise = top - p[1];
@@ -514,6 +526,12 @@ export default {
           if (amount < 0) { p[1] = top; me.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
           me.vel[1] = 0;
         }
+      }
+      // Passage juste de la largeur du joueur : la correction l'a poussé dans un autre bloc. On annule ce pas.
+      if (blockedAt(p[0], p[1], p[2]) && !blockedAt(...(axis === 1 ? [p[0], fromY, p[2]] : axis === 0 ? [from, fromY, p[2]] : [p[0], fromY, from]))) {
+        p[axis] = from;
+        p[1] = fromY;
+        if (axis !== 1) me.vel[axis] = 0;
       }
     }
     function groundBelow(maxDrop) {
@@ -656,7 +674,7 @@ export default {
       const hs = hspeed();
       if (hs > MOVE.maxHoriz) scaleH(MOVE.maxHoriz / hs);
       const gy = MOVE.gravity + (!me.grounded && me.crouch ? MOVE.fastFall : 0);
-      me.vel[1] -= gy * dt;
+      me.vel[1] = Math.max(-55, me.vel[1] - gy * dt); // vitesse de chute plafonnée (pas de traversée des dalles fines)
 
       moveAxis(0, me.vel[0] * dt, wasGrounded);
       moveAxis(2, me.vel[2] * dt, wasGrounded);
@@ -685,7 +703,20 @@ export default {
         if (canMove && (keys.jump || me.jumpBuf > 0)) doJump(run);
       }
       me.groundT = me.grounded ? (wasGrounded ? (me.groundT || 0) + dt : 0) : 0;
-      if (me.pos[1] < -20) { me.pos = [0, 3, 0]; me.vel = [0, 0, 0]; me.prev = null; } // sécurité
+      // On reste dans l'enceinte, quelle que soit la hauteur du saut.
+      const ph = PLAYER.half;
+      for (const [ax, lo, hi] of BOUND_AXES) {
+        const min = map.bounds[lo] + ph, max = map.bounds[hi] - ph;
+        if (me.pos[ax] < min) { me.pos[ax] = min; me.vel[ax] = Math.max(0, me.vel[ax]); }
+        else if (me.pos[ax] > max) { me.pos[ax] = max; me.vel[ax] = Math.min(0, me.vel[ax]); }
+      }
+      if (me.pos[1] < -20) { // sécurité : retour au point d'apparition le plus proche
+        let best = null, bd = Infinity;
+        for (const sp of map.spawns.ffa) { const d = Math.hypot(sp[0] - me.pos[0], sp[2] - me.pos[2]); if (d < bd) { bd = d; best = sp; } }
+        me.pos = best ? [best[0], best[1] + 0.01, best[2]] : [0, 3, 0];
+        me.vel = [0, 0, 0];
+        me.prev = null;
+      }
     }
 
     // ---------- tir ----------
@@ -1817,6 +1848,7 @@ export default {
       world.scene.add(flashLight);
       if (map.pickups) pickups = createPickups(world.scene, map.pickups);
       applyQuality();
+      renderer.compileAsync?.(world.scene, camera).catch(() => {});
     }
 
     function ensureRemote(p) {
@@ -1965,13 +1997,23 @@ export default {
       r.protectUntil = performance.now() + d.protect;
     }
 
+    // Horloge des instantanés : on place chaque instantané à l'heure où le serveur l'a fait (et non à
+    // son arrivée), décalée de la latence la plus basse observée. Les paquets qui arrivent groupés
+    // (gigue réseau) ne font donc plus avancer les adversaires par à-coups.
+    let snapOff = null;
     function onSnap(d) {
-      const now = performance.now();
+      let now = performance.now();
+      if (Number.isFinite(d.t)) {
+        const est = now - d.t;
+        snapOff = snapOff == null || est < snapOff ? est : snapOff + (est - snapOff) * 0.02;
+        now = d.t + snapOff;
+      }
       for (const [id, x, y, z, yaw, pitch, alive, hp, crouch, w] of d.p) {
         if (id === api.me) { if (me.alive && alive) me.hp = hp; continue; }
         const r = remotes.get(id);
         if (!r || !alive) continue;
-        r.snaps.push({ t: now, pos: [x, y, z], yaw, pitch, crouch: crouch === 1, w });
+        const lastT = r.snaps.length ? r.snaps[r.snaps.length - 1].t : -Infinity;
+        r.snaps.push({ t: Math.max(now, lastT + 1), pos: [x, y, z], yaw, pitch, crouch: crouch === 1, w });
         if (r.snaps.length > 30) r.snaps.shift();
       }
     }
@@ -2115,7 +2157,12 @@ export default {
         if (r.alive && s.length) {
           let a = s[0], b = s[0];
           for (let i = s.length - 1; i >= 0; i--) { if (s[i].t <= t) { a = s[i]; b = s[i + 1] || s[i]; break; } }
-          const k = b === a ? 0 : Math.min(1, (t - a.t) / Math.max(1, b.t - a.t));
+          let k = b === a ? 0 : Math.min(1, (t - a.t) / Math.max(1, b.t - a.t));
+          // Instantané en retard : on prolonge le dernier mouvement (100 ms au plus) au lieu de figer l'adversaire.
+          if (b === a && a === s[s.length - 1] && s.length > 1 && t > a.t) {
+            const p0 = s[s.length - 2];
+            if (a.t - p0.t < 250) { b = a; a = p0; k = 1 + Math.min(t - b.t, 100) / Math.max(1, b.t - a.t); }
+          }
           r.root.position.set(a.pos[0] + (b.pos[0] - a.pos[0]) * k, a.pos[1] + (b.pos[1] - a.pos[1]) * k, a.pos[2] + (b.pos[2] - a.pos[2]) * k);
           r.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
           r.pitch = a.pitch + (b.pitch - a.pitch) * k;
@@ -2162,6 +2209,7 @@ export default {
       [1, POSE0, ease],
     ];
 
+    const gunPos = new THREE.Vector3(); // réutilisé à chaque image (pas d'allocation)
     function updateGun(dt, now, mouseDX, mouseDY) {
       // Changement d'arme : l'ancienne descend (90 ms), puis on montre la nouvelle.
       if (me.switchAt && now >= me.switchAt + SWITCH_DOWN && (!view || view !== views.get(me.weapon))) showView(me.weapon);
@@ -2235,10 +2283,10 @@ export default {
         it = (now - me.inspectT) / me.inspectDur;
         if (it >= 1) { stopInspect(); it = 0; } else ins = ease(Math.min(it / 0.15, (1 - it) / 0.15, 1));
       }
-      const p = v.hip.clone().lerp(v.ads, a);
+      const p = gunPos.copy(v.hip).lerp(v.ads, a);
       if (ins) {
-        if (w.melee) p.add(new THREE.Vector3(-0.04 * ins, 0.035 * ins, 0));
-        else p.add(new THREE.Vector3(-0.05 * ins, 0.03 * ins, 0.04 * ins));
+        if (w.melee) { p.x -= 0.04 * ins; p.y += 0.035 * ins; }
+        else { p.x -= 0.05 * ins; p.y += 0.03 * ins; p.z += 0.04 * ins; }
       }
       // Balancement de marche (surtout de côté) + respiration au repos (2 mm)
       const breath = Math.sin(now * 0.0018) * 0.002 * (1 - moving) * free;
@@ -2278,6 +2326,9 @@ export default {
       if (v.dot) v.dot.material.opacity = 0.4 + a * 0.6;
     }
 
+    // Écritures du HUD seulement quand la valeur change : pas de recalcul de style inutile à chaque image.
+    const txt = (node, v) => { if (node._t !== v) { node._t = v; node.textContent = v; } };
+    const prop = (node, k, v) => { const c = node._p || (node._p = {}); if (c[k] !== v) { c[k] = v; node.style.setProperty(k, v); } };
     function updateHud(now, dt) {
       const w = W();
       const scoped = w.scope && me.adsK > 0.92 && me.alive;
@@ -2293,29 +2344,29 @@ export default {
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
       cross.classList.toggle('drawing', now < me.switchEnd); // arme pas encore sortie : viseur pâle
       cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped || (!w.melee && me.adsK > 0.35)); // en visée, c'est l'organe de visée de l'arme qui sert
-      hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
+      txt(hpNum, String(Math.max(0, Math.round(me.hp))));
       armorTag.classList.toggle('hidden', !(me.alive && me.armor > 0));
-      armorTag.textContent = `ARMURE ${Math.round(me.armor)}`;
+      txt(armorTag, `ARMURE ${Math.round(me.armor)}`);
       const pwLeft = me.alive ? Math.ceil((me.powerEnd - now) / 1000) : 0;
       powerTag.classList.toggle('hidden', pwLeft <= 0);
-      powerTag.textContent = `PUISSANCE ${pwLeft} s`;
+      txt(powerTag, `PUISSANCE ${pwLeft} s`);
       const ws = world?.state?.();
       const alertText = ws?.warning || ws?.train ? 'TRAIN EN APPROCHE · QUITTE LA VOIE 1 OU ACCROUPIS-TOI DANS LA NICHE' : ws && ws.power < 0.5 ? 'COUPURE DE COURANT' : '';
       alertBox.classList.toggle('hidden', !alertText);
       alertBox.classList.toggle('train', !!(ws?.warning || ws?.train));
-      if (alertBox.textContent !== alertText) alertBox.textContent = alertText;
+      txt(alertBox, alertText);
       // Vie : couleur continue vert → orange → rouge, clignote sous 25 %
       const hp = Math.max(0, Math.min(100, me.hp));
-      hpFill.style.width = `${hp}%`;
-      health.style.setProperty('--hue', String(Math.round(130 * (hp / 100) ** 1.6)));
+      prop(hpFill, 'width', `${hp}%`);
+      prop(health, '--hue', String(Math.round(130 * (hp / 100) ** 1.6)));
       health.classList.toggle('crit', me.alive && hp < 25);
       vignette.classList.toggle('low', me.alive && hp <= 30);
-      if (wname.textContent !== w.name) wname.textContent = w.name;
+      txt(wname, w.name);
       ammo.classList.toggle('melee', !!w.melee);
       const mag = me.ammo[me.weapon] ?? 0;
       const lowAmmo = !w.melee && mag <= Math.ceil(w.mag / 4);
-      ammoNum.textContent = w.melee ? '∞' : String(mag);
-      ammoMax.textContent = w.melee ? '' : `/ ${w.mag}`;
+      txt(ammoNum, w.melee ? '∞' : String(mag));
+      txt(ammoMax, w.melee ? '' : `/ ${w.mag}`);
       ammo.classList.toggle('low', lowAmmo);
       ammo.classList.toggle('empty', !w.melee && mag === 0);
       // Contrôle contextuel au-dessus des munitions
@@ -2325,8 +2376,8 @@ export default {
         ammoHint.innerHTML = hint === 'reload' ? `${icon('reload')}<span>Rechargement…</span>` : hint === 'low' ? '<kbd>R</kbd><span>Recharger</span>' : '';
       }
       const left = phaseEnd ? phaseEnd - now : 0;
-      roundLbl.textContent = solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : M.rounds ? `Manche ${round}` : `Premier à ${M.killsToWin}`;
-      clock.textContent = phase === 'warmup' ? fmtClock(Math.max(0, left)) : phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00';
+      txt(roundLbl, solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : M.rounds ? `Manche ${round}` : `Premier à ${M.killsToWin}`);
+      txt(clock, phase === 'warmup' ? fmtClock(Math.max(0, left)) : phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00');
       clockBox.classList.toggle('low', phase === 'play' && phaseEnd > 0 && left < 20000);
 
       let msg = '', sub = '', cls = '';
@@ -2349,9 +2400,14 @@ export default {
         sub = 'Protégé quelques instants';
       }
       renderWarm(now);
-      center.replaceChildren();
-      if (msg) center.append(el('b', cls, msg));
-      if (sub) center.append(el('span', null, sub));
+      // Le message central n'est reconstruit que s'il change (pas de nœuds DOM créés à chaque image).
+      const centerKey = `${cls}|${msg}|${sub}`;
+      if (center._k !== centerKey) {
+        center._k = centerKey;
+        center.replaceChildren();
+        if (msg) center.append(el('b', cls, msg));
+        if (sub) center.append(el('span', null, sub));
+      }
       // tableau (Tab) : reconstruit à l'ouverture puis chaque seconde (pings, scores)
       if (keys.score && phase !== 'over' && (!boardOpen || now - boardAt > 1000)) { renderScores(); boardAt = now; }
       boardOpen = !!keys.score;
@@ -2363,7 +2419,7 @@ export default {
         const l = Math.max(0, deathRespawn - now);
         const n = String(Math.ceil(l / 1000));
         if (deathNum.textContent !== n) { deathNum.textContent = n; deathNum.classList.remove('tick'); void deathNum.offsetWidth; deathNum.classList.add('tick'); }
-        deathFill.style.width = `${(l / deathTotal) * 100}%`;
+        prop(deathFill, 'width', `${((l / deathTotal) * 100).toFixed(1)}%`);
       }
     }
 
