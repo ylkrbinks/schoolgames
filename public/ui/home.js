@@ -77,7 +77,6 @@ $('#btn-modes').onclick = () => wipe(() => modes.open());
 
 // ---------- navigation ----------
 const SOON = {
-  loadout: ['Équipement', 'loadout', 'Choisis tes armes, tes accessoires et ta classe préférée.'],
   character: ['Personnage', 'character', 'Change de tenue, de coiffure et de couleurs.'],
   shop: ['Boutique', 'shop', 'Tenues, peintures d’armes et traînées de balles.'],
   quests: ['Quêtes', 'quests', 'Des missions chaque jour et chaque semaine pour gagner de l’XP.'],

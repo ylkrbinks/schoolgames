@@ -424,7 +424,7 @@ net.on('left', () => {
   state.me = null;
   state.code = null;
   sessionStorage.removeItem('code');
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname + location.search);
   $('code').value = '';
   show('home');
 });
@@ -436,7 +436,7 @@ net.on('error', (m) => {
   if (!state.room && state.code) {
     state.code = null;
     sessionStorage.removeItem('code');
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', location.pathname + location.search);
     show('home');
   }
 });
@@ -447,7 +447,7 @@ net.onOpen(() => {
     const name = localStorage.getItem('pseudo');
     const it = intent;
     intent = null;
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', location.pathname + location.search);
     if (it.t === 'quick') net.send({ t: 'quick', gameId: 'fps', name, token, options: { mode: it.mode, map: it.map } });
     else if (it.t === 'prive') { selectFps = { mode: it.mode, map: it.map }; net.send({ t: 'create', name, token }); }
     else net.send({ t: 'join', code: it.code, name, token });

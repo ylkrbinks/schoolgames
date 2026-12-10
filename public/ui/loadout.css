@@ -1,0 +1,79 @@
+/* Arène — écran Équipement (ui/loadout.js), ouvert en jeu avec la touche B. Chargé par loadout.js lui-même. */
+.lo-screen {
+  position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4); overflow: auto; color: var(--white); font-family: var(--font-body, inherit);
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(44, 23, 102, 0.82), rgba(14, 6, 36, 0.94));
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  animation: lo-in 220ms var(--ease-out);
+}
+@keyframes lo-in { from { opacity: 0; transform: scale(1.02); } }
+.lo-top { display: flex; align-items: center; gap: var(--sp-4); }
+.lo-top .back { font-size: var(--fs-sm); flex: none; }
+.lo-title {
+  margin: 0 auto 0 0; font-family: var(--font-display); font-weight: 400; text-transform: uppercase;
+  font-size: clamp(30px, 2.8vw, 72px); line-height: 1; color: var(--white);
+  -webkit-text-stroke: calc(var(--bw) * 0.9) var(--outline); paint-order: stroke fill; text-shadow: 0 5px 0 var(--outline);
+  transform: rotate(-2deg);
+}
+.lo-top .kbd-hints { display: inline-flex; align-items: center; gap: 0.35em; }
+.lo {
+  flex: 1; display: grid; gap: var(--sp-4); align-items: stretch; min-height: 0;
+  grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.6fr) minmax(0, 0.95fr);
+  max-width: 2400px; width: 100%; margin: 0 auto; font-size: clamp(13px, 0.95vw, 26px);
+}
+.lo-list { align-self: center; padding: 0.6em 0.4em 0.6em 0.2em; }
+.lo-head {
+  margin: 0 0 0.6em; font-family: var(--font-display); font-weight: 400;
+  text-transform: uppercase; font-size: 1.15em; color: var(--ink-100); text-shadow: 0 2px 0 var(--outline);
+}
+.lo-items { display: grid; gap: var(--sp-3); grid-template-columns: 1fr; }
+.lo-key { position: absolute; top: 0.45em; left: 0.45em; }
+.lo-item { font: inherit; color: var(--white); cursor: pointer; padding: 0.9em 0.7em 0.7em; min-height: 6.4em; }
+.lo-item .ico-weapon { height: 3.2em; max-width: 72%; }
+.lo-item.is-equipped { --rar: var(--r-rare); }
+.lo-tag {
+  position: absolute; top: 0.35em; right: 0.35em; display: inline-flex; align-items: center; gap: 0.2em;
+  padding: 0.15em 0.5em; font-size: 0.72em; font-weight: 800; text-transform: uppercase; color: #063a1a;
+  background: var(--green); border: 2px solid var(--outline); border-radius: var(--r-pill); box-shadow: 0 2px 0 var(--outline);
+}
+.lo-tag .ico { width: 1.1em; height: 1.1em; }
+.lo-tag:not(.hidden) { animation: pop-in 260ms var(--ease-back); }
+
+.lo-stage { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.lo-canvas { flex: 1; width: 100%; min-height: 260px; cursor: grab; touch-action: none; display: block; }
+.lo-canvas:active { cursor: grabbing; }
+.lo-stage::before {
+  content: ''; position: absolute; left: 12%; right: 12%; bottom: 13%; height: 12%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(ellipse, rgba(123, 47, 247, 0.55), transparent 70%);
+}
+.lo-name { position: absolute; top: 0.4em; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 0.4em; pointer-events: none; }
+.lo-name h3 {
+  margin: 0; font-family: var(--font-display); font-weight: 400; text-transform: uppercase; font-size: 2.6em; line-height: 1;
+  color: var(--white); -webkit-text-stroke: calc(var(--bw) * 0.8) var(--outline); paint-order: stroke fill; text-shadow: 0 4px 0 var(--outline);
+}
+.lo-inspect { position: absolute; bottom: 2.4em; left: 50%; transform: translateX(-50%); }
+.lo-hint { position: absolute; bottom: 0.2em; left: 0; right: 0; justify-content: center; margin: 0; display: flex; align-items: center; gap: 0.3em; opacity: 0.7; }
+.lo-hint .ico { width: 1.3em; height: 1.3em; }
+
+.lo-stats { display: flex; flex-direction: column; align-self: center; padding-top: calc(var(--sp-4) + var(--sp-3)); }
+.lo-stats .stat-line { display: grid; grid-template-columns: 6.5em 1fr 2.6em; gap: 0.7em; align-items: center; margin: 0.55em 0; font-weight: 700; }
+.lo-stats .stat-bar { height: 1em; }
+.lo-stats .num { text-align: right; font-family: var(--font-display); }
+.lo-stats .num.up { color: var(--green-l); }
+.lo-stats .num.down { color: var(--red-l); }
+.lo-facts { display: flex; flex-wrap: wrap; gap: 0.4em; margin: 0.8em 0 0.2em; }
+.lo-facts span { padding: 0.2em 0.6em; border-radius: var(--r-pill); background: var(--ink-900); border: 2px solid var(--outline); font-weight: 700; font-size: 0.9em; }
+.lo-cmp, .lo-note { min-height: 1.4em; margin: 0.2em 0 0.4em; }
+.lo-note { color: var(--accent-l); font-weight: 700; margin-top: 0.6em; text-align: center; }
+.lo-cmp b { color: var(--accent-l); }
+#lo-equip { font-size: 1.5em; }
+#lo-equip:disabled { opacity: 0.75; filter: saturate(0.6); cursor: default; }
+
+@media (max-width: 900px) {
+  .lo-top .kbd-hints { display: none; }
+  .lo { grid-template-columns: 1fr; }
+  .lo-stage { min-height: 300px; }
+}
+#lo-equip.is-done { animation: pop-in 420ms var(--ease-back); }
+
+.lo-open > .f-menu { visibility: hidden; }

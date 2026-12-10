@@ -10,6 +10,8 @@ import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
+import { mountLoadout } from '../../ui/loadout.js';
+import { icon } from '../../ui/icons.js';
 
 // Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
 const MOVE = {
@@ -220,6 +222,29 @@ export default {
     menu.append(menuBox);
     root.append(canvas, hud, menu);
     let menuTab = 'jouer';
+
+    // Écran Équipement (ui/loadout.js) : touche B ou onglet « Équipement » du menu
+    const loHost = el('section');
+    root.append(loHost);
+    const lo = mountLoadout(loHost, {
+      equipped: () => me.nextCls,
+      onEquip: (c) => chooseClass(c),
+      note: () => {
+        if (me.nextCls === me.cls) return '';
+        const later = M.rounds && !solo ? 'à la prochaine manche' : 'à ta prochaine apparition';
+        return `Tu l’auras ${phase === 'countdown' || phase === 'warmup' || solo ? 'tout de suite' : later}.`;
+      },
+      onClose: (how) => { root.classList.remove('lo-open'); if (how === 'back') renderMenu(); else lock(); },
+    });
+    function openLoadout() {
+      if (phase === 'over' || lo.isOpen) return;
+      menuTab = 'jouer';
+      if (TEST) { locked = false; menu.classList.remove('hidden'); }
+      else if (document.pointerLockElement === canvas) document.exitPointerLock();
+      renderMenu();
+      root.classList.add('lo-open'); // le menu pause ne se voit pas derrière
+      lo.open();
+    }
 
     // ---------- 3D ----------
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -1120,8 +1145,24 @@ export default {
     // ---------- menu (Jouer / Classe / Paramètres / Commandes) ----------
     function renderMenu() {
       menuBox.replaceChildren();
+      menu.classList.toggle('is-pause', menuTab === 'jouer');
+      // Vue « pause » : presque transparente, un gros bouton JOUER et des raccourcis vers les réglages
+      if (menuTab === 'jouer') {
+        const wrap = el('div', 'f-pause');
+        const go = el('button', 'btn btn--accent btn--xl f-go' + (phase === 'over' ? '' : ' btn--play'));
+        go.innerHTML = phase === 'over' ? 'Partie terminée' : `${icon('play')}Jouer`;
+        go.disabled = phase === 'over';
+        go.onclick = () => lock();
+        const opts = el('button', 'btn btn--ghost btn--sm f-opts');
+        opts.innerHTML = `${icon('settings')}Paramètres`;
+        opts.onclick = () => { menuTab = 'params'; renderMenu(); };
+        wrap.append(go, opts);
+        if (isTouch) wrap.append(el('p', 'warn', 'Ce jeu se joue sur ordinateur, avec un clavier et une souris.'));
+        menuBox.append(wrap);
+        return;
+      }
       const tabs = el('div', 'tabs');
-      for (const [id, t] of [['jouer', 'Jouer'], ['classe', 'Classe'], ['viseur', 'Viseur'], ['params', 'Paramètres'], ['touches', 'Commandes']]) {
+      for (const [id, t] of [['jouer', '← Jouer'], ['params', 'Paramètres'], ['viseur', 'Viseur'], ['touches', 'Commandes']]) {
         const b = el('button', 'tab' + (menuTab === id ? ' on' : ''), t);
         b.onclick = () => { menuTab = id; renderMenu(); };
         tabs.append(b);
@@ -1129,72 +1170,19 @@ export default {
       menuBox.append(tabs);
       const body = el('div', 'tabbody');
       menuBox.append(body);
-      const play = el('button', 'btn primary big', locked ? 'Reprendre' : phase === 'over' ? 'Partie terminée' : 'Cliquer pour jouer');
+      // bas du panneau : code de la partie et Quitter (la barre du haut est masquée pendant le jeu)
+      const foot = el('div', 'f-foot');
+      const code = document.getElementById('game-code')?.textContent;
+      if (code) foot.append(el('span', null, `Code de la partie : ${code}`));
+      const quit = el('button', 'btn btn--ghost btn--sm f-quit', 'Quitter la partie');
+      quit.onclick = () => document.getElementById('btn-quit-game')?.click();
+      foot.append(quit);
+      menuBox.append(foot); // sous le contenu de l'onglet (body est rempli juste après)
+      const play = el('button', 'btn primary big', phase === 'over' ? 'Partie terminée' : 'Jouer');
       play.disabled = phase === 'over';
       play.onclick = () => lock();
 
-      if (menuTab === 'jouer') {
-        body.append(el('h2', null, `Arène : ${solo ? 'Entraînement' : M.name}`));
-        body.append(el('p', 'mapname', `Carte : ${MAPS[mapIndex].name}`));
-        if (isTouch) body.append(el('p', 'warn', 'Ce jeu se joue sur ordinateur, avec un clavier et une souris.'));
-        let goal;
-        if (solo) goal = 'Tu es seul : entraîne-toi à viser et à te déplacer sur la carte. Invite des potes pour jouer pour de vrai !';
-        else if (mode === 'duel') goal = `Une élimination = une manche gagnée. Le premier à ${M.roundsToWin} manches gagne.`;
-        else if (M.teams) goal = `Tu es chez les ${TEAM_NAMES[me.team]}. Élimine toute l’équipe adverse pour gagner la manche (pas de réapparition pendant la manche). Première équipe à ${M.roundsToWin} manches.`;
-        else goal = `Tout le monde contre tout le monde. On réapparaît 2 s après avoir été éliminé. Le premier à ${M.killsToWin} éliminations gagne (${Math.round(M.timeMs / 60000)} min max).`;
-        body.append(el('p', 'goal', goal));
-        if (phase === 'warmup' && !solo) body.append(el('p', 'goal', 'Échauffement de 30 s avant le début de la partie : rien ne compte.'));
-        const c = CLASSES[me.cls];
-        const later = M.rounds && !solo ? 'à la prochaine manche' : 'à ta prochaine apparition';
-        body.append(el('p', 'goal', `Classe : ${c.name}${me.nextCls !== me.cls ? ` → ${CLASSES[me.nextCls].name} ${later}` : ''} (touche B pour changer).`));
-        body.append(play);
-      } else if (menuTab === 'classe') {
-        body.append(el('p', 'goal', M.rounds && !solo ? 'Choisis ta classe. Elle s’applique à la prochaine manche (tout de suite pendant le compte à rebours).' : 'Choisis ta classe. Elle s’applique à ta prochaine apparition.'));
-        const list = el('div', 'classes');
-        const pics = getPics();
-        const img = (wi, cls) => {
-          const im = el('img', cls);
-          if (pics[wi]) im.src = pics[wi];
-          im.alt = WEAPONS[wi].name;
-          im.draggable = false;
-          return im;
-        };
-        CLASSES.forEach((c, i) => {
-          const pw = WEAPONS[c.primary];
-          const card = el('button', 'cls' + (i === me.nextCls ? ' on' : ''));
-          const pic = el('div', 'pic');
-          pic.append(img(c.primary, 'main'));
-          const info = el('div', 'info');
-          info.append(el('b', null, `${i + 1}. ${c.name}`), el('span', null, c.desc));
-          // Caractéristiques de l'arme principale (0 à 1)
-          const stats = el('div', 'stats');
-          for (const [label, v] of [
-            ['Dégâts', (pw.damage.body * pw.pellets) / 100],
-            ['Cadence', Math.min(1, 75 / pw.fireDelay)],
-            ['Portée', pw.damage.falloff ? pw.damage.falloff.end / 100 : 1],
-            ['Mobilité', (pw.speed - 0.9) / 0.18],
-          ]) {
-            const st = el('div', 'stat');
-            const bar = el('i');
-            bar.style.setProperty('--v', String(Math.max(0.08, Math.min(1, v))));
-            st.append(el('span', null, label), bar);
-            stats.append(st);
-          }
-          info.append(stats);
-          const extra = el('div', 'extra');
-          for (const wi of loadout(i).slice(1)) {
-            const x = el('span');
-            x.append(img(wi, 'mini'), el('em', null, WEAPONS[wi].name));
-            extra.append(x);
-          }
-          info.append(extra);
-          card.append(pic, info);
-          card.onclick = () => chooseClass(i);
-          list.append(card);
-        });
-        body.append(list);
-        body.append(el('p', 'hint', 'Couteau (touche 3) : clic gauche = taille, clic droit = estoc. Dans le dos, un coup élimine. Touche F : inspecter.'), play);
-      } else if (menuTab === 'viseur') {
+      if (menuTab === 'viseur') {
         renderCrossTab(body);
         body.append(play);
       } else if (menuTab === 'params') {
@@ -1326,6 +1314,7 @@ export default {
     function chooseClass(i) {
       if (!CLASSES[i]) return;
       me.nextCls = i;
+      localStorage.setItem('arena-class', String(i)); // retenue pour les prochaines parties et l'écran Équipement
       api.send({ a: 'cls', c: i });
       renderMenu();
     }
@@ -1354,6 +1343,7 @@ export default {
       if (p && p.catch) p.catch(() => {});
     }
     function openMenu(tab) {
+      if (tab === 'classe') return openLoadout();
       menuTab = tab;
       if (TEST) { locked = false; menu.classList.remove('hidden'); renderMenu(); return; }
       if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -1474,7 +1464,12 @@ export default {
       renderScores();
       renderSlots();
       renderMenu();
+      // Classe choisie dans l'écran Équipement de l'accueil (ou à la dernière partie) : appliquée dès le début
+      const pref = Number(localStorage.getItem('arena-class'));
+      if (!prefSent && CLASSES[pref] && pref !== me.cls) chooseClass(pref);
+      prefSent = true;
     }
+    let prefSent = false;
 
     function onSpawn(d) {
       if (d.id === api.me) {
@@ -1529,7 +1524,7 @@ export default {
         case 'spawn': if (world) onSpawn(d); break;
         case 'snap': if (world) onSnap(d); break;
         case 'ping': api.send({ a: 'pong', t: d.t }); if (Number.isFinite(d.rtt)) ping = d.rtt; break;
-        case 'phase': setPhase(d.phase, d.round, d.phaseIn); if (!locked) renderMenu(); break;
+        case 'phase': setPhase(d.phase, d.round, d.phaseIn); if (d.phase === 'over') lo.close('back'); else lo.refresh(); if (!locked) renderMenu(); break;
         case 'warm': {
           if (d.end) {
             setScores(d.scores);
@@ -2020,8 +2015,8 @@ export default {
       if (!k || typing(e)) return;
       e.preventDefault(); // pas de défilement de la page (espace, flèches) ni de focus (Tab)
       if (e.repeat && k !== 'f' && k !== 'b' && k !== 'l' && k !== 'r') { keys[k] = true; return; }
-      if (k === 'class') { if (phase !== 'over') { if (!locked && menuTab === 'classe') lock(); else openMenu('classe'); } return; }
-      if (!locked && menuTab === 'classe' && k[0] === 'w') { chooseClass(Number(k[1]) - 1); return; }
+      if (lo.isOpen) { if (k === 'class' && !e.repeat) lo.close('game'); return; } // B : retour au jeu
+      if (k === 'class') { if (phase !== 'over' && !e.repeat) openLoadout(); return; }
       if (k === 'jump') me.jumpBuf = MOVE.jumpBuffer;
       if (k === 'reload') startReload(performance.now());
       if (k === 'inspect' && locked) startInspect();
@@ -2055,7 +2050,7 @@ export default {
     // La molette change d'arme et ne fait jamais défiler la page.
     let wheelAt = 0;
     const onWheel = (e) => {
-      if (!locked && menu.contains(e.target)) return; // laisser défiler le menu
+      if (!locked && (menu.contains(e.target) || loHost.contains(e.target))) return; // laisser défiler les menus
       e.preventDefault();
       if (!locked || !me.alive) return;
       const now = performance.now();
@@ -2110,6 +2105,7 @@ export default {
       onMessage: onMsg,
       unmount() {
         cancelAnimationFrame(raf);
+        lo.destroy();
         warmAlive = false;
         clearInterval(sendTimer);
         clearTimeout(hitTimer);
