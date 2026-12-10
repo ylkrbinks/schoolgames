@@ -1886,6 +1886,7 @@ export default {
       const high = settings.quality === 'haute';
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? 1.5 : 0.85));
       renderer.shadowMap.enabled = high;
+      world?.setQuality?.(settings.quality);
       world?.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
       warmPending = 1;
       resize();
