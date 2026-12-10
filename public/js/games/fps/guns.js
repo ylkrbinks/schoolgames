@@ -399,7 +399,7 @@ export function buildKnife() {
     muzzle: new THREE.Vector3(0, 0, -0.18),
     grip: new THREE.Vector3(0, -0.002, 0.06),
     fore: null,
-    hand: { c: [0, -0.004, 0.06], axis: [0, 0, -1], back: [-1, 0, 0], hx: 0.0115, hz: 0.0135, elbow: [-0.05, -0.3, 0] },
+    hand: { c: [0, -0.004, 0.06], axis: [0, 0, -1], back: [-0.3, 1, 0], hx: 0.0115, hz: 0.0135, elbow: [-0.28, -0.12, 0.12] },
   };
 }
 
