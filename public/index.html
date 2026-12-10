@@ -5,78 +5,108 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Jeux entre potes</title>
   <meta name="description" content="Des petits jeux à plusieurs, sans inscription : un pseudo, un code à 5 chiffres, et c'est parti.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23111214'/><rect x='22' y='22' width='24' height='24' fill='%23c8ff3d'/><rect x='54' y='22' width='24' height='24' fill='%23fff'/><rect x='22' y='54' width='24' height='24' fill='%23fff'/><rect x='54' y='54' width='24' height='24' fill='%23fff'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%237b2ff7'/><rect x='22' y='22' width='24' height='24' rx='6' fill='%23ffb320'/><rect x='54' y='22' width='24' height='24' rx='6' fill='%23fff'/><rect x='22' y='54' width='24' height='24' rx='6' fill='%23fff'/><rect x='54' y='54' width='24' height='24' rx='6' fill='%2319cfff'/></svg>">
+  <link rel="preload" href="fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="ui/ui-tokens.css">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/site.css">
   <script src="config.js"></script>
 </head>
-<body>
+<body class="ui">
+  <div id="bg"></div>
   <div id="status" class="status hidden"></div>
   <div id="toast" class="toast hidden"></div>
 
-  <!-- Accueil : 1) le prénom, 2) code, partie rapide ou partie privée -->
+  <!-- Accueil : 1) le prénom, 2) onglets Jouer / Amis / Paramètres -->
   <main id="home" class="screen">
-    <header class="brand">
-      <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <h1 class="logo">Jeux entre potes</h1>
-      <p class="tagline">Sans inscription · jusqu’à 8 joueurs</p>
+    <header class="site-top">
+      <h1 class="game-logo site-logo" aria-label="Jeux entre potes"><span style="--i:0">J</span><span style="--i:1">e</span><span style="--i:2">u</span><span style="--i:3">x</span><small>entre potes</small></h1>
+      <button id="me-chip" class="me-chip hidden" data-tip="Changer de prénom"><span class="me-av" id="me-av"></span><b id="hello-name"></b></button>
     </header>
 
-    <section id="step-name" class="panel">
+    <section id="step-name" class="panel panel--accent name-card">
+      <div class="ribbon"><svg class="ico" data-i="user"></svg>Salut !</div>
       <label for="pseudo">Ton prénom</label>
       <div class="row">
-        <input id="pseudo" maxlength="16" autocomplete="off" placeholder="ex. Max">
-        <button id="btn-next" class="btn primary">Continuer</button>
+        <input id="pseudo" class="field" maxlength="16" autocomplete="off" placeholder="ex. Max">
+        <button id="btn-next" class="btn btn--accent" data-sfx="confirm">Continuer</button>
       </div>
+      <p class="muted small">Sans inscription · jusqu’à 8 joueurs</p>
     </section>
 
     <section id="step-play" class="hidden">
-      <div class="hello">
-        <span>Salut <b id="hello-name"></b></span>
-        <button id="btn-rename" class="btn ghost small">Changer de prénom</button>
+      <div class="tabs" role="tablist" aria-label="Menu">
+        <button class="tab" role="tab" data-tab="jouer" aria-selected="true"><svg class="ico" data-i="play"></svg>Jouer</button>
+        <button class="tab" role="tab" data-tab="amis"><svg class="ico" data-i="friends"></svg>Amis</button>
+        <button class="tab" role="tab" data-tab="params"><svg class="ico" data-i="settings"></svg>Paramètres</button>
       </div>
 
-      <div class="panel">
-        <h2>Rejoindre avec un code</h2>
-        <div class="row">
-          <input id="code" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="5 chiffres" class="code-input">
-          <button id="btn-join" class="btn">Rejoindre</button>
+      <!-- Jouer : choisir un jeu, puis le gros bouton -->
+      <div class="tab-page" data-page="jouer" role="tabpanel">
+        <div id="quick-list" class="pick-list" role="radiogroup" aria-label="Choisis un jeu"></div>
+        <button id="btn-play" class="btn btn--accent btn--xl btn--play btn--block play-big" data-sfx="confirm">
+          <svg class="ico" data-i="play"></svg><span class="btn-stack">Jouer<span class="btn-sub" id="play-sub"></span></span>
+        </button>
+        <p class="muted small center">Partie rapide : tu rejoins une partie ouverte, ou une nouvelle s’ouvre.</p>
+      </div>
+
+      <!-- Amis : code, partie privée -->
+      <div class="tab-page hidden" data-page="amis" role="tabpanel">
+        <div class="panel panel--cyan">
+          <div class="ribbon"><svg class="ico" data-i="key"></svg>Rejoindre un pote</div>
+          <label for="code">Code de la partie (5 chiffres)</label>
+          <div class="row">
+            <input id="code" class="field code-input" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="12345">
+            <button id="btn-join" class="btn btn--secondary" data-sfx="confirm">Rejoindre</button>
+          </div>
+        </div>
+        <div class="panel panel--pink">
+          <div class="ribbon"><svg class="ico" data-i="users"></svg>Inviter des potes</div>
+          <p class="muted">Crée une partie privée : tu reçois un code et un lien à leur envoyer, puis tu choisis le jeu.</p>
+          <button id="btn-create" class="btn btn--pink btn--block" data-sfx="confirm"><svg class="ico" data-i="plus"></svg>Créer une partie privée</button>
         </div>
       </div>
 
-      <div class="panel">
-        <h2>Partie rapide</h2>
-        <p class="muted hint">Choisis un jeu : tu rejoins une partie ouverte, ou une nouvelle s’ouvre.</p>
-        <div id="quick-list" class="quick-list"></div>
+      <!-- Paramètres -->
+      <div class="tab-page hidden" data-page="params" role="tabpanel">
+        <div class="panel">
+          <label class="opt-row"><span>Ton prénom</span>
+            <span class="row"><input id="rename" class="field" maxlength="16" autocomplete="off"><button id="btn-rename" class="btn btn--sm">OK</button></span>
+          </label>
+          <label class="opt-row"><span>Sons de l’interface</span><input class="slider" type="range" id="o-ui" min="0" max="100"></label>
+          <label class="opt-row"><span>Réduire les animations</span><span class="switch"><input type="checkbox" id="o-reduce"><span class="track"></span></span></label>
+          <label class="opt-row"><span>Mode économie (PC peu puissant)</span><span class="switch"><input type="checkbox" id="o-eco"><span class="track"></span></span></label>
+          <label class="opt-row"><span>Couleurs pour daltoniens</span><span class="switch"><input type="checkbox" id="o-cb"><span class="track"></span></span></label>
+        </div>
+        <p class="muted small center">Les réglages propres à un jeu (souris, viseur…) sont dans le jeu lui-même.</p>
       </div>
-
-      <button id="btn-create" class="btn primary big">Créer une partie privée</button>
     </section>
   </main>
 
   <!-- Salon d'attente -->
   <main id="lobby" class="screen hidden">
-    <div class="lobby-head">
+    <div class="panel panel--accent lobby-head">
       <div id="lobby-kind" class="muted">Code de la partie : donne-le à tes potes</div>
       <div id="lobby-code" class="big-code"></div>
-      <button id="btn-copy" class="btn small">Copier le lien</button>
+      <button id="btn-copy" class="btn btn--secondary btn--sm"><svg class="ico" data-i="copy"></svg>Copier le lien</button>
     </div>
 
-    <div id="results" class="panel hidden"></div>
+    <div id="results" class="panel panel--green hidden"></div>
 
     <div class="panel">
-      <h2>Joueurs <span id="player-count" class="muted"></span></h2>
+      <div class="ribbon"><svg class="ico" data-i="users"></svg>Joueurs <span id="player-count"></span></div>
       <ul id="player-list" class="player-list"></ul>
     </div>
 
-    <div class="panel">
-      <h2>Jeu</h2>
+    <div class="panel panel--pink">
+      <div class="ribbon"><svg class="ico" data-i="play"></svg>Jeu</div>
       <div id="game-list" class="game-list"></div>
       <div id="game-options" class="game-options hidden"></div>
       <p id="lobby-hint" class="muted center"></p>
-      <button id="btn-start" class="btn primary big hidden">Lancer la partie</button>
+      <button id="btn-start" class="btn btn--accent btn--xl btn--block btn--play hidden" data-sfx="confirm"><svg class="ico" data-i="play"></svg>Lancer la partie</button>
     </div>
 
-    <button id="btn-leave" class="btn ghost">Quitter</button>
+    <button id="btn-leave" class="btn btn--ghost btn--sm" data-sfx="back"><svg class="ico" data-i="back"></svg>Quitter</button>
   </main>
 
   <!-- Jeu en cours -->
@@ -84,14 +114,14 @@
     <div class="game-bar">
       <b id="game-title"></b>
       <span class="muted">Code <span id="game-code"></span></span>
-      <button id="btn-quit-game" class="btn small ghost">Quitter</button>
+      <button id="btn-quit-game" class="btn btn--ghost btn--sm" data-sfx="back">Quitter</button>
     </div>
     <div id="game-root"></div>
   </section>
 
   <!-- Fenêtre de choix (ex. quitter seul ou avec le groupe) -->
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-box">
+    <div class="modal-box panel">
       <h2 id="modal-title"></h2>
       <p id="modal-text" class="muted"></p>
       <div id="modal-actions" class="modal-actions"></div>

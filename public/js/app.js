@@ -3,6 +3,14 @@ import * as net from './net.js';
 import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
+import { applyPrefs, setPref, getPref, mountBackground, bindSounds, bindTabs, hydrateIcons } from '../ui/ui-kit.js';
+import { sfx, setVolume, getVolume } from '../ui/ui-sfx.js';
+
+applyPrefs();
+mountBackground(document.getElementById('bg'), { shapes: 10, seed: 5 });
+hydrateIcons();
+for (const id of ['home', 'lobby', 'modal']) bindSounds(document.getElementById(id));
+bindSounds(document.querySelector('.game-bar'));
 
 // Pictogrammes des jeux (traits simples, pas d'emoji)
 const ICONS = {
@@ -76,6 +84,7 @@ export function toast(msg, ms = 2500) {
 
 function show(screen) {
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
+  document.body.classList.toggle('in-game', screen === 'game');
 }
 
 // Petite fenêtre de choix : actions = [{ label, cls, fn, disabled, note }]
@@ -97,7 +106,7 @@ function ask(title, text, actions) {
 }
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').classList.add('hidden'); });
-const icon = (id) => { const i = el('span', 'ico c-' + GAMES[id].color); i.innerHTML = ICONS[id]; return i; };
+const icon = (id) => { const i = el('span', 'gico c-' + GAMES[id].color); i.innerHTML = ICONS[id]; return i; };
 
 // ---------- venue de l'accueil de l'Arène (arene.html) ----------
 // #arene-jouer : partie rapide · #arene-mode : partie privée réglée sur l'Arène (mode + carte) · #arene-code-12345 : rejoindre
@@ -107,26 +116,42 @@ let selectFps = false; // après « arene-mode » : choisir l'Arène dans le sal
 const fromArena = () => sessionStorage.getItem('arena') === '1';
 function backToArena() { location.href = 'arene.html'; }
 
-// ---------- accueil : d'abord le prénom, ensuite code / partie rapide / partie privée ----------
+// ---------- accueil : d'abord le prénom, ensuite les onglets Jouer / Amis / Paramètres ----------
 $('pseudo').value = localStorage.getItem('pseudo') || '';
 const hashCode = location.hash.replace('#', '');
 if (/^\d{5}$/.test(hashCode)) $('code').value = hashCode;
 
+let openTab = () => {};
 function step(name) {
   $('step-name').classList.toggle('hidden', name !== 'name');
   $('step-play').classList.toggle('hidden', name !== 'play');
-  if (name === 'play') $('hello-name').textContent = localStorage.getItem('pseudo') || '';
-  else $('pseudo').focus();
+  $('me-chip').classList.toggle('hidden', name !== 'play');
+  if (name === 'play') {
+    const p = localStorage.getItem('pseudo') || '';
+    $('hello-name').textContent = p;
+    $('me-av').textContent = p.slice(0, 1).toUpperCase();
+    $('rename').value = p;
+  } else $('pseudo').focus();
 }
 $('btn-next').onclick = () => {
   const p = $('pseudo').value.trim();
   if (!p) { toast('Écris ton prénom !'); $('pseudo').focus(); return; }
   localStorage.setItem('pseudo', p);
   step('play');
-  if (/^\d{5}$/.test($('code').value)) $('btn-join').focus();
+  if (/^\d{5}$/.test($('code').value)) { openTab('amis'); $('btn-join').focus(); }
 };
-$('btn-rename').onclick = () => step('name');
 $('pseudo').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-next').click(); });
+$('me-chip').onclick = () => { openTab('params'); $('rename').focus(); $('rename').select(); };
+function rename() {
+  const p = $('rename').value.trim();
+  if (!p) { toast('Écris ton prénom !'); $('rename').focus(); return; }
+  localStorage.setItem('pseudo', p);
+  $('pseudo').value = p;
+  step('play');
+  toast('C’est noté, ' + p + ' !');
+}
+$('btn-rename').onclick = rename;
+$('rename').addEventListener('keydown', (e) => { if (e.key === 'Enter') rename(); });
 step(localStorage.getItem('pseudo') ? 'play' : 'name');
 
 function pseudo() {
@@ -135,18 +160,59 @@ function pseudo() {
   return p;
 }
 
-// Partie rapide : un bouton par jeu
+// Onglets
+const tabList = $('step-play').querySelector('.tabs');
+bindTabs(tabList, (id) => {
+  for (const pg of document.querySelectorAll('.tab-page')) pg.classList.toggle('hidden', pg.dataset.page !== id);
+});
+openTab = (id) => tabList.querySelector(`[data-tab="${id}"]`).click();
+if (/^\d{5}$/.test(hashCode) && localStorage.getItem('pseudo')) openTab('amis');
+
+// Jouer : on choisit un jeu, puis le gros bouton lance une partie rapide
+let picked = GAMES[localStorage.getItem('site-game')] ? localStorage.getItem('site-game') : 'cartes';
+const picks = {};
+function pick(id) {
+  picked = id;
+  localStorage.setItem('site-game', id);
+  for (const [k, b] of Object.entries(picks)) { b.setAttribute('aria-checked', k === id); b.tabIndex = k === id ? 0 : -1; }
+  $('play-sub').textContent = id === 'fps' ? 'Arène · son propre menu' : 'Partie rapide · ' + GAMES[id].name;
+}
 for (const [id, g] of Object.entries(GAMES)) {
-  const b = el('button', 'quick-game');
-  b.append(icon(id), el('b', null, g.name), el('span', null, g.players));
-  b.onclick = () => {
-    const name = pseudo();
-    if (!name) return;
-    if (id === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
-    if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-    net.send({ t: 'quick', gameId: id, name, token });
-  };
+  const b = el('button', 'pick');
+  b.setAttribute('role', 'radio');
+  b.append(icon(id), el('b', null, g.name), el('span', null, g.players + ' joueurs'));
+  b.onclick = () => pick(id);
+  b.ondblclick = () => $('btn-play').click();
+  picks[id] = b;
   $('quick-list').append(b);
+}
+$('quick-list').addEventListener('keydown', (e) => {
+  const ids = Object.keys(GAMES);
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!d) return;
+  e.preventDefault();
+  const id = ids[(ids.indexOf(picked) + d + ids.length) % ids.length];
+  pick(id);
+  picks[id].focus();
+});
+pick(picked);
+$('btn-play').onclick = () => {
+  const name = pseudo();
+  if (!name) return;
+  if (picked === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
+  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
+  net.send({ t: 'quick', gameId: picked, name, token });
+};
+
+// Paramètres (mêmes réglages que l'Arène)
+const vol = $('o-ui');
+vol.value = Math.round(getVolume('ui') * 100);
+vol.style.setProperty('--v', vol.value + '%');
+vol.oninput = () => { vol.style.setProperty('--v', vol.value + '%'); setVolume('ui', vol.value / 100); };
+vol.onchange = () => sfx.play('click');
+for (const [id, k] of [['o-reduce', 'reduce'], ['o-eco', 'eco'], ['o-cb', 'cb']]) {
+  $(id).checked = getPref(k);
+  $(id).onchange = () => setPref(k, $(id).checked);
 }
 
 $('btn-create').onclick = () => {
@@ -183,8 +249,8 @@ $('btn-quit-game').onclick = () => {
   const groupOk = r && (host || !r.public);
   ask('Quitter la partie ?', 'Seul : tu reviens à l’accueil et les autres continuent. Avec le groupe : la partie s’arrête et tout le monde revient au salon.', [
     { label: 'Quitter seul', fn: () => net.send({ t: 'leave' }) },
-    { label: 'Avec le groupe', cls: 'primary', disabled: !groupOk, note: groupOk ? '' : 'Partie rapide : seul l’hôte peut ramener tout le monde.', fn: () => net.send({ t: 'stop' }) },
-    { label: 'Annuler', cls: 'ghost' },
+    { label: 'Avec le groupe', cls: 'btn--accent', disabled: !groupOk, note: groupOk ? '' : 'Partie rapide : seul l’hôte peut ramener tout le monde.', fn: () => net.send({ t: 'stop' }) },
+    { label: 'Annuler', cls: 'btn--ghost' },
   ]);
 };
 

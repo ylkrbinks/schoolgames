@@ -57,11 +57,12 @@ server/
   common.js       mots courants et syllabes faciles (Bombe à mots)
   games/          règles de chaque jeu (côté serveur)
 public/
-  index.html      accueil, salon, écran de jeu
+  index.html      accueil (onglets Jouer / Amis / Paramètres), salon, écran de jeu
   arene.html      accueil de l'Arène (personnage 3D, JOUER, profil, défi, actualités)
   ui/             design system « Arcade coloré » de l'Arène : ui-tokens.css, icons.js, ui-sfx.js, ui-kit.js,
                   home.* (accueil), demo-data.js (données fictives), styleguide.html (guide de style)
-  css/style.css   tout le style
+  css/site.css    style du site (accueil, salon, barre de jeu, fenêtres), DA de ui/
+  css/style.css   style des jeux
   js/app.js       navigation et salon
   js/net.js       connexion au serveur (reconnexion automatique)
   js/games/       affichage de chaque jeu (fps/ : Arène, course/ : circuit et voitures 3D de Turbo)
