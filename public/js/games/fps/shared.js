@@ -1,4 +1,5 @@
 // Arène : données partagées entre le navigateur et le serveur.
+import { STATION } from './maps/station.js';
 // La carte est une liste de blocs (boîtes alignées sur les axes) :
 // [minX, minY, minZ, maxX, maxY, maxZ, matériau]. Unité : le mètre.
 
@@ -700,6 +701,7 @@ function grow(map) {
 }
 
 export const MAPS = [
+  STATION,
   {
     id: 'skatepark', name: 'Skatepark', size: 'petite', theme: 'park', modes: ['duel', 'ffa'], scale: 1.6,
     bounds: [-22, -15, 22, 15],

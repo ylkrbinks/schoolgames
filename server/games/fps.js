@@ -17,6 +17,8 @@ const REGEN_DELAY = 3500; // la vie remonte après 3,5 s sans dégâts
 const REGEN_RATE = 15; // PV par seconde
 // Points : élimination, tête, en glissade, en l'air.
 const POINTS = { kill: 100, head: 50, drift: 25, air: 25 };
+// Bonus à ramasser (cartes qui en ont) : soin +50 PV, armure 50 (absorbe 60 % des dégâts), puissance x1,35 pendant 15 s.
+const PICK = { soin: 50, armure: 50, armorShare: 0.6, power: 1.35, powerMs: 15000 };
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
@@ -62,12 +64,17 @@ export class FpsGame {
         nextCls: 0,
         knife: 0,
         weapon: 0,
+        armor: 0,
+        powerUntil: 0,
       });
     });
     const [x0, z0, x1, z1] = this.map.bounds;
     this.limits = [x0 - 2, z0 - 2, x1 + 2, z1 + 2];
     this.timers = [];
     this.roundTimer = null;
+    this.pk = (this.map.pickups || []).map(() => true); // bonus présents
+    this.train = null; // train en cours de passage
+    this.darkUntil = 0;
   }
 
   get solo() { return this.playerIds.length < 2; }
@@ -83,6 +90,78 @@ export class FpsGame {
       for (const p of this.players.values()) if (this.connected(p)) this.room.gsend(p.id, { type: 'ping', t: Date.now(), rtt: Math.round(p.rtt) });
     }, 2000);
     this.nextRound(true);
+    this.startHazards();
+  }
+
+  // ---------- dangers de la carte (horloge du serveur, la même pour tous) ----------
+  startHazards() {
+    for (const h of this.map.hazards || []) {
+      const loop = (delay) => this.timers.push(setTimeout(() => {
+        if (this.phase === 'over') return;
+        if (h.type === 'train') this.runTrain(h);
+        if (h.type === 'blackout') {
+          this.darkUntil = Date.now() + h.dur;
+          this.room.gbroadcast({ type: 'env', ev: 'dark', dur: h.dur });
+        }
+        loop(h.every);
+      }, delay));
+      // Le train est annoncé h.warn ms avant son passage.
+      loop(h.type === 'train' ? h.first - h.warn : h.first);
+    }
+  }
+
+  runTrain(h) {
+    const dir = this.trainDir = -(this.trainDir || -1); // un coup vers l'est, un coup vers l'ouest
+    this.room.gbroadcast({ type: 'env', ev: 'warn', dir, in: h.warn });
+    this.timers.push(setTimeout(() => {
+      if (this.phase === 'over') return;
+      const x0 = Math.max(Math.abs(h.box[0]), Math.abs(h.box[3])) + 6; // la tête part 6 m dans le tunnel
+      this.train = { h, dir, t0: Date.now(), x0, dur: ((2 * x0 + h.length) / h.speed) * 1000 };
+      this.room.gbroadcast({ type: 'env', ev: 'train', dir, speed: h.speed, length: h.length, x0 });
+    }, h.warn));
+  }
+
+  // Les joueurs sur la voie, là où passe le train, sont éliminés.
+  trainHits(now) {
+    const tr = this.train;
+    if (!tr) return;
+    const t = (now - tr.t0) / 1000;
+    if (now - tr.t0 > tr.dur) { this.train = null; return; }
+    const head = tr.dir * (-tr.x0 + tr.h.speed * t), tail = head - tr.dir * tr.h.length;
+    const [bx0, by0, bz0, bx1, by1, bz1] = tr.h.box;
+    const xa = Math.max(bx0, Math.min(head, tail)), xb = Math.min(bx1, Math.max(head, tail));
+    if (xa >= xb || this.phase !== 'play') return;
+    for (const p of this.players.values()) {
+      if (!p.alive || !this.connected(p)) continue;
+      const [x, y, z] = p.pos, hgt = p.crouch ? PLAYER.crouchHeight : PLAYER.height;
+      if (x + PLAYER.half > xa && x - PLAYER.half < xb && z + PLAYER.half > bz0 && z - PLAYER.half < bz1 && y < by1 && y + hgt > by0) {
+        p.hp = 0;
+        this.room.gsend(p.id, { type: 'hurt', hp: 0, ar: 0, from: [head, (bz0 + bz1) / 2] });
+        this.kill(p, null, false, 0, {}, 'train');
+      }
+    }
+  }
+
+  // Ramassage des bonus (le serveur vérifie la position envoyée par le joueur).
+  touchPickups(p, now) {
+    const list = this.map.pickups;
+    if (!list || !p.alive || (this.phase !== 'play' && !this.solo)) return;
+    list.forEach((pk, i) => {
+      if (!this.pk[i]) return;
+      const [x, y, z] = pk.pos;
+      if (Math.abs(p.pos[0] - x) > 1.1 || Math.abs(p.pos[2] - z) > 1.1 || p.pos[1] < y - 0.6 || p.pos[1] > y + 1.2) return;
+      if (pk.kind === 'soin') { if (p.hp >= PLAYER.maxHp) return; p.hp = Math.min(PLAYER.maxHp, p.hp + PICK.soin); }
+      else if (pk.kind === 'armure') { if (p.armor >= PICK.armure) return; p.armor = PICK.armure; }
+      else if (pk.kind === 'puissance') p.powerUntil = now + PICK.powerMs;
+      else return;
+      this.pk[i] = false;
+      this.room.gbroadcast({ type: 'pk', i, on: false, id: p.id, kind: pk.kind, hp: Math.ceil(p.hp), ar: p.armor, pw: pk.kind === 'puissance' ? PICK.powerMs : 0 });
+      this.timers.push(setTimeout(() => {
+        if (this.phase === 'over') return;
+        this.pk[i] = true;
+        this.room.gbroadcast({ type: 'pk', i, on: true });
+      }, pk.respawn));
+    });
   }
 
   later(ms, fn) {
@@ -176,6 +255,8 @@ export class FpsGame {
     p.yaw = s[3];
     p.pitch = 0;
     p.hp = PLAYER.maxHp;
+    p.armor = 0;
+    p.powerUntil = 0;
     p.alive = true;
     p.seq += 1;
     p.crouch = false;
@@ -199,9 +280,12 @@ export class FpsGame {
       teamRounds: this.teamRounds,
       solo: this.solo,
       phaseIn: this.phaseEnd ? this.phaseEnd - now : 0,
+      pk: this.pk,
+      dark: Math.max(0, this.darkUntil - now),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: this.room.nameOf(p.id), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
         alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls, knife: p.knife,
+        ar: p.armor, pw: Math.max(0, p.powerUntil - now),
       })),
     });
   }
@@ -216,6 +300,7 @@ export class FpsGame {
 
   snapshot() {
     const now = Date.now();
+    this.trainHits(now);
     // Régénération : +15 PV/s après 3,5 s sans dégâts.
     if (this.phase === 'play' || this.phase === 'roundEnd') {
       for (const pl of this.players.values()) {
@@ -276,6 +361,7 @@ export class FpsGame {
       if (this.lo(p).includes(d.w)) p.weapon = d.w;
       p.history.push({ t: now, pos: [...np], crouch: p.crouch, yaw: p.yaw });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
+      if (this.pk.length) this.touchPickups(p, now);
       return;
     }
 
@@ -349,16 +435,25 @@ export class FpsGame {
     } else {
       dmg = hit.zone === 'head' ? W.headDamage : hit.zone === 'legs' ? W.legDamage ?? W.damage : W.damage;
     }
+    if (now < shooter.powerUntil) dmg = Math.round(dmg * PICK.power);
+    // L'armure encaisse 60 % des dégâts tant qu'il en reste (sauf le coup de couteau dans le dos).
+    if (target.armor > 0 && !back) {
+      const a = Math.min(target.armor, Math.round(dmg * PICK.armorShare));
+      target.armor -= a;
+      dmg -= a;
+    }
     target.hp = Math.max(0, target.hp - dmg);
     target.lastHurt = now;
     const kill = target.hp <= 0;
     this.room.gsend(shooter.id, { type: 'hit', head: hit.head, zone: hit.zone, kill, dmg, back });
-    this.room.gsend(target.id, { type: 'hurt', hp: Math.ceil(target.hp), from: [shooter.pos[0], shooter.pos[2]] });
+    this.room.gsend(target.id, { type: 'hurt', hp: Math.ceil(target.hp), ar: target.armor, from: [shooter.pos[0], shooter.pos[2]] });
     if (kill) this.kill(target, shooter, hit.head, wi, style);
   }
 
-  kill(victim, killer, head, weapon = 0, style = {}) {
+  kill(victim, killer, head, weapon = 0, style = {}, cause = null) {
     victim.alive = false;
+    victim.armor = 0;
+    victim.powerUntil = 0;
     victim.deaths += 1;
     // Points : +100 l'élimination, +50 à la tête, +25 en glissade, +25 en l'air.
     const bonus = [];
@@ -371,7 +466,7 @@ export class FpsGame {
       killer.score += bonus.reduce((s, b) => s + b[1], 0);
     }
     const respawn = this.rounds ? 0 : RULES.respawnMs;
-    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus });
+    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus, cause });
     if (!this.rounds) {
       if (!this.solo && killer && killer.kills >= this.M.killsToWin) return this.finish();
       this.timers.push(setTimeout(() => {

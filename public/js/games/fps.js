@@ -7,6 +7,7 @@ import { RoomEnvironment } from '../../vendor/three-addons.js';
 import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, KNIVES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer, rampTop } from './fps/shared.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
+import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
 
 // Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
@@ -187,6 +188,14 @@ export default {
     const hpCol = el('div', 'hpcol');
     hpCol.append(hpNum, hpBar);
     health.append(clsIco, hpCol);
+    // Bonus en cours : armure (absorbe des dégâts) et puissance (dégâts x1,35)
+    const buffs = el('div', 'f-buffs');
+    const armorTag = el('span', 'armor hidden');
+    const powerTag = el('span', 'power hidden');
+    buffs.append(armorTag, powerTag);
+    health.append(buffs);
+    // Bandeau d'alerte (train en approche, coupure de courant)
+    const alertBox = el('div', 'f-alert hidden');
     // Bas droite : munitions + emplacements
     const ammo = el('div', 'f-ammo');
     const wname = el('div', 'wname');
@@ -198,7 +207,7 @@ export default {
     const slots = el('div', 'slots');
     ammo.append(wname, ammoLine, ammoHint, slots);
     const board = el('div', 'f-board hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, tl, tr, center, pops, health, ammo, board);
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, tl, tr, center, pops, health, ammo, board, alertBox);
     let ping = null;
 
     const menu = el('div', 'f-menu');
@@ -239,6 +248,8 @@ export default {
     const glowTex = glowTexture();
     const bloodTex = glowTexture('rgba(255,90,90,1)', 'rgba(160,0,0,0)');
     let flashLight = null;
+    let pickups = null; // bonus à ramasser (cartes qui en ont)
+    const powerTex = glowTexture('rgba(225,140,255,1)', 'rgba(140,40,255,0)');
 
     // ---------- état ----------
     const me = {
@@ -249,6 +260,7 @@ export default {
       crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, prev: null, rpos: [0, 0, 0],
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
       knife: settings.knife, inspectT: 0, inspectDur: 0, drawT: 0, team: 0, color: 0,
+      armor: 0, powerEnd: 0,
     };
     const remotes = new Map(); // id -> { avatar, snaps, ... }
     const info = new Map(); // id -> { name, team, color, kills, deaths }
@@ -796,6 +808,44 @@ export default {
         o.stop(t + 0.06);
       } catch { /* pas de son */ }
     }
+    // Sons des dangers de la carte : sirène, train, coupure de courant, bonus ramassé.
+    function envSound(kind) {
+      try {
+        audio ??= new AudioContext();
+        const t = audio.currentTime, out = audio.destination;
+        const tone = (type, f0, f1, at, len, vol) => {
+          const o = audio.createOscillator(), g = audio.createGain();
+          o.type = type;
+          o.frequency.setValueAtTime(f0, t + at);
+          if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + at + len);
+          g.gain.setValueAtTime(0.0001, t + at);
+          g.gain.exponentialRampToValueAtTime(vol, t + at + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+          o.connect(g).connect(out);
+          o.start(t + at);
+          o.stop(t + at + len + 0.05);
+        };
+        const noise = (at, len, freq, vol, attack) => {
+          const n = Math.floor(audio.sampleRate * len), buf = audio.createBuffer(1, n, audio.sampleRate), ch = buf.getChannelData(0);
+          for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+          const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+          src.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq;
+          g.gain.setValueAtTime(0.0001, t + at);
+          g.gain.exponentialRampToValueAtTime(vol, t + at + attack);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+          src.connect(f).connect(g).connect(out);
+          src.start(t + at);
+        };
+        if (kind === 'warn') for (let i = 0; i < 6; i++) tone('square', i % 2 ? 660 : 880, i % 2 ? 660 : 880, i * 0.5, 0.42, 0.035);
+        if (kind === 'train') {
+          tone('sawtooth', 311, 300, 0, 0.9, 0.05); tone('sawtooth', 370, 356, 0, 0.9, 0.04); // klaxon
+          noise(0, 4.2, 160, 0.35, 1.4); // grondement
+          noise(0.6, 2.6, 900, 0.06, 0.8); // crissement des roues
+        }
+        if (kind === 'dark') { tone('sine', 90, 40, 0, 0.35, 0.12); noise(0, 0.25, 2000, 0.05, 0.01); }
+        if (kind === 'pick') { tone('sine', 660, 990, 0, 0.18, 0.06); tone('sine', 990, 1320, 0.09, 0.2, 0.05); }
+      } catch { /* pas de son */ }
+    }
     function showHit(head, kill) {
       hitm.className = 'f-hit on' + (head ? ' head' : '') + (kill ? ' kill' : '');
       clearTimeout(hitTimer);
@@ -837,14 +887,14 @@ export default {
       return im;
     }
     // Fil des éliminations : [tueur] [arme] [tête] [victime], les 4 derniers.
-    function addFeed(killer, victim, head, w) {
+    function addFeed(killer, victim, head, w, cause) {
       const row = el('div', 'row' + (killer === api.me || victim === api.me ? ' mine' : ''));
       const k = info.get(killer), v = info.get(victim);
       const kn = el('b', null, k ? k.name : '');
       const vn = el('b', null, v ? v.name : '?');
       if (k) kn.style.color = hex(playerColor(k.team, k.color));
       if (v) vn.style.color = hex(playerColor(v.team, v.color));
-      if (!killer) row.append(vn, el('span', 'gun', 's’est éliminé'));
+      if (!killer) row.append(vn, el('span', 'gun', cause === 'train' ? 'percuté par le train' : 's’est éliminé'));
       else {
         row.append(kn, weaponIcon(w));
         if (head) { const hs = el('span', 'hs'); hs.innerHTML = HEAD_SVG; row.append(hs); }
@@ -1170,6 +1220,7 @@ export default {
       world = buildWorld(map, settings.quality, renderer);
       flashLight = new THREE.PointLight(0xffc66b, 0, 9, 2);
       world.scene.add(flashLight);
+      if (map.pickups) pickups = createPickups(world.scene, map.pickups);
       applyQuality();
     }
 
@@ -1203,6 +1254,8 @@ export default {
       teamRounds = d.teamRounds || [0, 0];
       setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
+      if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
+      if (d.dark > 0) world.env?.({ ev: 'dark', dur: d.dark });
       for (const p of d.players) {
         info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0 });
         if (p.id === api.me) {
@@ -1214,6 +1267,8 @@ export default {
           me.seq = p.seq;
           me.alive = p.alive;
           me.hp = p.hp;
+          me.armor = p.ar || 0;
+          me.powerEnd = p.pw ? performance.now() + p.pw : 0;
           me.nextCls = p.nextCls;
           me.team = p.team;
           me.color = p.color;
@@ -1222,6 +1277,8 @@ export default {
           applyLoadout(p.cls);
         } else {
           ensureRemote(p);
+          const r = remotes.get(p.id);
+          if (r) r.powerEnd = p.pw ? performance.now() + p.pw : 0;
         }
       }
       renderScores();
@@ -1241,6 +1298,8 @@ export default {
         me.seq = d.seq;
         me.alive = true;
         me.hp = PLAYER.maxHp;
+        me.armor = 0;
+        me.powerEnd = 0;
         me.eyeOffset = 0;
         me.crouch = false; me.crouchK = 0; me.slideT = 0;
         me.protectUntil = performance.now() + d.protect;
@@ -1253,6 +1312,7 @@ export default {
       const r = remotes.get(d.id);
       if (!r) return;
       r.alive = true;
+      r.powerEnd = 0;
       r.setDead(false);
       r.snaps = [{ t: performance.now(), pos: [...d.pos], yaw: d.yaw, pitch: 0, crouch: false, w: loadout(d.cls ?? 0, d.knife ?? 0)[0] }];
       r.root.position.set(...d.pos);
@@ -1296,7 +1356,34 @@ export default {
         }
         case 'tp': if (d.seq === me.seq) { me.pos = [...d.pos]; me.prev = null; me.vel = [0, 0, 0]; } break;
         case 'hit': showHit(d.head, d.kill); break;
-        case 'hurt': me.hp = d.hp; showHurt(d.from); break;
+        case 'env': {
+          world?.env?.(d);
+          envSound(d.ev);
+          break;
+        }
+        case 'pk': {
+          pickups?.set(d.i, d.on);
+          if (d.on) break;
+          if (d.id === api.me) {
+            me.hp = d.hp;
+            me.armor = d.ar;
+            if (d.pw) me.powerEnd = performance.now() + d.pw;
+            const inf = PICKUP_INFO[d.kind];
+            if (inf) {
+              const row = el('div', 'pop pick');
+              row.style.setProperty('--c', `#${inf.color.toString(16).padStart(6, '0')}`);
+              row.append(el('b', null, inf.name.toUpperCase()), el('span', null, inf.text));
+              pops.append(row);
+              setTimeout(() => row.remove(), 1800);
+            }
+            envSound('pick');
+          } else if (d.pw) {
+            const r = remotes.get(d.id);
+            if (r) r.powerEnd = performance.now() + d.pw;
+          }
+          break;
+        }
+        case 'hurt': me.hp = d.hp; if (d.ar != null) me.armor = d.ar; showHurt(d.from); break;
         case 'shot': {
           if (!world) break;
           const r = remotes.get(d.id);
@@ -1313,11 +1400,13 @@ export default {
         }
         case 'kill': {
           setScores(d.scores);
-          addFeed(d.killer, d.victim, d.head, d.w);
+          addFeed(d.killer, d.victim, d.head, d.w, d.cause);
           if (d.killer === api.me && d.killer !== d.victim && d.bonus?.length) showPoints(d.bonus);
           if (d.victim === api.me) {
             me.alive = false;
             me.hp = 0;
+            me.armor = 0;
+            me.powerEnd = 0;
             me.deathAt = performance.now();
             me.respawnAt = d.respawn ? performance.now() + d.respawn : 0;
             stopInspect();
@@ -1325,7 +1414,7 @@ export default {
             firing = fireQueued = false;
           } else {
             const r = remotes.get(d.victim);
-            if (r) { r.alive = false; r.setDead(true); }
+            if (r) { r.alive = false; r.powerEnd = 0; r.setDead(true); }
             if (spect === d.victim) stopSpectate();
           }
           break;
@@ -1551,6 +1640,16 @@ export default {
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
       cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped || (!w.melee && me.adsK > 0.35)); // en visée, c'est l'organe de visée de l'arme qui sert
       hpNum.textContent = String(Math.max(0, Math.round(me.hp)));
+      armorTag.classList.toggle('hidden', !(me.alive && me.armor > 0));
+      armorTag.textContent = `ARMURE ${Math.round(me.armor)}`;
+      const pwLeft = me.alive ? Math.ceil((me.powerEnd - now) / 1000) : 0;
+      powerTag.classList.toggle('hidden', pwLeft <= 0);
+      powerTag.textContent = `PUISSANCE ${pwLeft} s`;
+      const ws = world?.state?.();
+      const alertText = ws?.warning || ws?.train ? 'TRAIN EN APPROCHE · QUITTE LA VOIE 1 OU ACCROUPIS-TOI DANS LA NICHE' : ws && ws.power < 0.5 ? 'COUPURE DE COURANT' : '';
+      alertBox.classList.toggle('hidden', !alertText);
+      alertBox.classList.toggle('train', !!(ws?.warning || ws?.train));
+      if (alertBox.textContent !== alertText) alertBox.textContent = alertText;
       hpFill.style.width = `${Math.max(0, me.hp)}%`;
       health.dataset.lvl = me.hp > 60 ? 'ok' : me.hp > 30 ? 'mid' : 'low';
       health.classList.toggle('low', me.hp <= 30);
@@ -1677,8 +1776,24 @@ export default {
         camera.position.set(me.rpos[0], me.rpos[1] + eye, me.rpos[2]);
         camera.rotation.set(me.pitch + me.recoil, me.yaw, roll + me.roll);
       }
+      // Le train fait trembler la caméra quand il passe tout près.
+      const shake = world.shakeAt?.(camera.position.x, camera.position.z) || 0;
+      if (shake > 0) { camera.position.x += (Math.random() - 0.5) * 0.07 * shake; camera.position.y += (Math.random() - 0.5) * 0.07 * shake; }
       camera.updateMatrixWorld();
       world.follow?.(camera.position.x, camera.position.z);
+      world.update?.(dt);
+      pickups?.update(dt);
+      // Aura violette autour des adversaires qui ont la puissance
+      for (const r of remotes.values()) {
+        const on = r.alive && (r.powerEnd || 0) > now;
+        if (on && !r.aura) {
+          r.aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: powerTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+          r.aura.scale.set(1.7, 2.6, 1);
+          r.aura.position.y = 1;
+          r.root.add(r.aura);
+        }
+        if (r.aura) r.aura.visible = on;
+      }
 
       updateFx(dt);
       updateGun(dt, now, mouseDX, mouseDY);
@@ -1789,7 +1904,7 @@ export default {
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
-        get phase() { return phase; }, get round() { return round; }, info,
+        get phase() { return phase; }, get round() { return round; }, info, renderer, get world() { return world; }, get pickups() { return pickups; },
       };
     }
 

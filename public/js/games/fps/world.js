@@ -3,6 +3,7 @@
 // et chaque carte a son décor lointain (ville, désert, océan) qu'on ne peut pas atteindre.
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry, mergeGeometries } from '../../../vendor/three-addons.js';
+import { buildStation } from './maps/station.view.js';
 
 // ---------- textures en pixels ----------
 let seed = 12345;
@@ -260,6 +261,8 @@ function wedgeGeo(L, H, W, dir) {
 }
 
 export function buildWorld(map, quality, renderer) {
+  // Cartes à rendu dédié (intérieur, éclairage et dangers propres)
+  if (map.view === 'station') return buildStation(map, quality, renderer);
   const scene = new THREE.Scene();
   const T = makeTextures();
   const lam = (o) => new THREE.MeshLambertMaterial(o);

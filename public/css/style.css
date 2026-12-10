@@ -980,3 +980,15 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 .f-mini .row { border-left: 3px solid #fff; color: #fff; background: rgba(8, 10, 18, 0.72); }
 .f-mini .row .n { color: #fff; }
 .f-mini .row.me { background: rgba(60, 44, 8, 0.85); }
+
+/* Arène : bonus en cours, bonus ramassé, bandeau d'alerte (train, coupure) */
+.f-buffs { display: flex; flex-direction: column; gap: 4px; margin-left: 4px; }
+.f-buffs span { font-family: var(--hud); font-weight: 700; font-size: 0.78rem; letter-spacing: 1px; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+.f-buffs .armor { background: rgba(74, 168, 255, 0.22); color: #9fd0ff; }
+.f-buffs .power { background: rgba(192, 77, 255, 0.25); color: #e2b3ff; animation: f-pulse 0.8s ease-in-out infinite alternate; }
+.f-buffs .hidden { display: none; }
+.f-pops .pop.pick b { color: var(--c); }
+.f-alert { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); padding: 8px 18px; border-radius: 12px; background: rgba(10, 11, 24, 0.75); color: #ffd36b; font-family: var(--hud); font-weight: 700; letter-spacing: 1px; text-align: center; pointer-events: none; max-width: 90vw; }
+.f-alert.train { background: rgba(160, 20, 10, 0.85); color: #fff; animation: f-pulse 0.35s ease-in-out infinite alternate; }
+.f-alert.hidden { display: none; }
+@keyframes f-pulse { from { opacity: 1; } to { opacity: 0.55; } }
