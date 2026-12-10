@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Mains sur les armes</title>
+<style>body{margin:0;background:#2a2340;color:#fff;font:14px system-ui}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// Contrôle des mains posées sur chaque arme : 6 armes × 3 vues (côté droit, dessus, vue joueur).
+import * as THREE from '../vendor/three.min.js';
+import { RoomEnvironment } from '../vendor/three-addons.js';
+import { BUILDERS, buildArms, VIEWMODEL } from '../js/games/fps/guns.js';
+const IDS = ['ar', 'sniper', 'smg', 'pistol', 'knife', 'shotgun'];
+const q = new URLSearchParams(location.search);
+const only = q.get('w');
+const list = only ? [IDS.indexOf(only)] : IDS.map((_, i) => i);
+const RH = 360, COLS = [[0, 420], [420, 420], [840, 640]];
+const W = 1480, H = RH * list.length;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.setSize(W, H); r.setScissorTest(true);
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404060, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1, 2, 1.5); scene.add(sun);
+const groups = list.map((wi) => {
+  const m = BUILDERS[wi](true);
+  const arms = buildArms(m, 0x3060c0);
+  if (m.pump) { const a = buildArms({ hand2: m.hand2 }, 0x3060c0); m.pump.add(a.group); m.group.add(buildArms({ hand: m.hand }, 0x3060c0).group); }
+  else m.group.add(arms.group);
+  return { wi, g: m.group };
+});
+const Z = +(q.get('d') || 1.5), T = (q.get('t') || '0,-0.03,-0.2').split(',').map(Number);
+const views = [
+  [new THREE.Vector3(Z, 0.05, -0.2), 'droite'],
+  [q.get('v2') ? new THREE.Vector3(...q.get('v2').split(',').map(Number)) : new THREE.Vector3(0.001, Z, -0.2), 'dessus'],
+  [null, 'joueur'],
+];
+function draw() {
+  groups.forEach(({ wi, g }, row) => {
+    for (const o of groups) { if (!o.g.parent) scene.add(o.g); o.g.visible = o === groups[row]; }
+    views.forEach(([pos, name], col) => {
+      const [x, w] = COLS[col], y = H - (row + 1) * RH;
+      r.setViewport(x, y, w, RH); r.setScissor(x, y, w, RH);
+      r.setClearColor(col === 2 ? 0x8fb4d8 : row % 2 ? 0x2a2340 : 0x30284a);
+      let cam;
+      if (pos) {
+        cam = new THREE.PerspectiveCamera(30, w / RH, 0.01, 10);
+        cam.position.copy(pos); if (pos.x === Z) cam.position.set(T[0] + Z, T[1] + 0.05, T[2]); 
+        cam.lookAt(...T);
+        g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.scale.setScalar(1);
+      } else {
+        // même caméra que l'arme en jeu (58° vertical, 16:9)
+        const cfg = VIEWMODEL[IDS[wi]];
+        cam = new THREE.PerspectiveCamera(58, w / RH, 0.01, 10);
+        g.position.set(...cfg.hip); g.rotation.set(cfg.rotX || 0, cfg.rotY || 0, cfg.rotZ || 0); g.scale.setScalar(cfg.scale);
+      }
+      r.render(scene, cam);
+    });
+  });
+  document.title = 'ok';
+}
+// ?w=ar&vars=x,y,z,ry,rz;... : compare plusieurs placements (vue joueur seulement), 2 par ligne
+const VARS = q.get('vars');
+if (VARS) {
+  const vs = VARS.split(';').map((v) => v.split(',').map(Number));
+  const VW = 640, VH = 360, rows = Math.ceil(vs.length / 2);
+  r.setSize(VW * 2, VH * rows);
+  const { wi, g } = groups[0];
+  scene.add(g);
+  const cfg = VIEWMODEL[IDS[wi]];
+  vs.forEach(([x, y, z, ry, rz, rx = cfg.rotX || 0], i) => {
+    const px = (i % 2) * VW, py = VH * rows - (Math.floor(i / 2) + 1) * VH;
+    r.setViewport(px, py, VW, VH); r.setScissor(px, py, VW, VH);
+    r.setClearColor(0x8fb4d8);
+    const cam = new THREE.PerspectiveCamera(58, VW / VH, 0.01, 10);
+    g.position.set(x, y, z); g.rotation.set(rx, ry, rz); g.scale.setScalar(cfg.scale);
+    r.render(scene, cam);
+  });
+  document.title = 'ok';
+} else draw();
+</script></body></html>
