@@ -98,7 +98,6 @@ export function createPerfDebug({ renderer, host }) {
       if (ms > 100) { stats.over100++; push({ t: Math.round(now), k: 'frame', ms: Math.round(ms), ev: eventsThisFrame, notes: frameEvents.join(',') }); }
       if (eventsThisFrame > stats.maxEventsPerFrame) stats.maxEventsPerFrame = eventsThisFrame;
       eventsThisFrame = 0;
-      frameEvents.length = 0;
       const progs = renderer.info.programs?.length ?? 0;
       if (lastPrograms >= 0 && progs > lastPrograms) {
         stats.programsAdded += progs - lastPrograms;
@@ -107,6 +106,7 @@ export function createPerfDebug({ renderer, host }) {
       }
       lastPrograms = progs;
       stats.programs = progs;
+      frameEvents.length = 0;
       const m = mem();
       if (m && lastMem) {
         const d = m - lastMem;

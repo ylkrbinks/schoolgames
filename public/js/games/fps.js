@@ -454,9 +454,10 @@ export default {
           warmPending = 0;
         }
         if (warmGun) {
-          for (const h of warmGun) gunScene.add(h);
+          // L'arme en main a pu changer depuis : on ne retire jamais celle qui est affichée.
+          for (const h of warmGun) if (h !== view?.holder) gunScene.add(h);
           renderer.render(gunScene, gunCam);
-          for (const h of warmGun) gunScene.remove(h);
+          for (const h of warmGun) if (h !== view?.holder) gunScene.remove(h);
           warmGun = null;
         }
       } catch { warmPending = 0; warmGun = null; }
@@ -471,6 +472,7 @@ export default {
       }
       views.clear();
       view = null;
+      warmGun = null; // ces armes viennent d'être libérées
     }
 
     function applyLoadout(cls) {
@@ -1889,6 +1891,7 @@ export default {
       resize();
     }
 
+    let rawUnsupported = false;
     function lock() {
       if (phase === 'over') return;
       if (TEST) { locked = true; menu.classList.add('hidden'); return; }
@@ -1898,9 +1901,12 @@ export default {
       }
       // Mouvement brut (sans l'accélération du système) quand le navigateur le permet, sinon capture normale.
       if (!canvas.requestPointerLock) return;
+      // Navigateur sans mouvement brut : on s'en souvient, pour ne pas rater le premier clic à chaque fois.
+      const plain = () => { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* refusé */ } };
+      if (settings.rawInput === false || rawUnsupported) return plain();
       let p = null;
-      try { p = settings.rawInput !== false ? canvas.requestPointerLock({ unadjustedMovement: true }) : canvas.requestPointerLock(); } catch { p = null; }
-      if (p && p.catch) p.catch(() => { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); });
+      try { p = canvas.requestPointerLock({ unadjustedMovement: true }); } catch { rawUnsupported = true; return plain(); }
+      if (p && p.catch) p.catch((e) => { if (e?.name === 'NotSupportedError') rawUnsupported = true; plain(); });
     }
     function openMenu(tab) {
       if (tab === 'classe') return openLoadout();
@@ -1919,6 +1925,7 @@ export default {
       world.scene.add(flashLight);
       if (map.pickups) pickups = createPickups(world.scene, map.pickups);
       applyQuality();
+      warmPending = 0; // le dessin de chauffe attend la compilation en tâche de fond (plus bas)
       // Quelques effets créés d'avance (cachés) et un personnage témoin : chauffés au premier dessin.
       for (let i = 0; i < 8; i++) { addTracer(camera.position, camera.position.clone().add(new THREE.Vector3(0, 0, -1))); addSparks(camera.position, null, i % 2 === 0); }
       for (let i = 0; i < 4; i++) addDecal(camera.position, [0, 1, 0]);
@@ -1943,7 +1950,7 @@ export default {
       const avatar = createAvatar(playerColor(p.team, p.color), p.name, p.look);
       world.scene.add(avatar.root);
       avatar.root.position.set(p.pos[0], p.pos[1], p.pos[2]);
-      warmPending = 1; // ses matériaux : dessinés une fois tout de suite, pas au moment où il entre dans le champ
+      // Ses shaders sont déjà prêts : le personnage témoin caché (setupWorld) utilise les mêmes.
       remotes.set(p.id, { ...avatar, id: p.id, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });
       avatar.setDead(!p.alive);
       avatar.setWeapon(loadout(p.cls ?? 0)[0]);
@@ -2693,7 +2700,7 @@ export default {
       const mag = Math.max(Math.abs(dx), Math.abs(dy));
       if (heldAt) {
         const hm = Math.max(Math.abs(heldDX), Math.abs(heldDY));
-        if (dx * heldDX + dy * heldDY > 0 && mag > hm * 0.3) { lookDX += heldDX; lookDY += heldDY; mouseRate = hm / 16; }
+        if (dx * heldDX + dy * heldDY > 0 && mag > hm * 0.1) { lookDX += heldDX; lookDY += heldDY; mouseRate = hm / 16; }
         else perf.stats.rejected++;
         heldAt = 0;
       }

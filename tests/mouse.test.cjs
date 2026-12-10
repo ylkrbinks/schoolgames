@@ -105,14 +105,19 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
     check(Math.abs(spike.flick - 2710) < 1e-6, `mouvement très rapide conservé (${spike.flick.toFixed(0)} comptes sur 2710)`);
 
     // 4 : vrai balayage avec la souris du navigateur
-    const real = await (async () => {
+    // Si la partie change de phase pendant le balayage (fin de l'échauffement), la réapparition remet la vue
+    // à zéro : ce n'est pas une erreur de la souris, on recommence (3 essais).
+    const sweep = async () => {
       await A.mouse.move(40, 120);
       await A.waitForTimeout(100);
       const y0 = await A.evaluate(() => { window.__fps.applyLook(); window.__fps.perf.reset(); return window.__fps.me.yaw; });
       for (let x = 40; x <= 360; x += 4) await A.mouse.move(x, 120);
       await A.waitForTimeout(150);
       return A.evaluate((y0) => { const f = window.__fps; f.applyLook(); return { turned: (y0 - f.me.yaw) / (0.0022 * f.settings.sens), stats: { ...f.perf.stats } }; }, y0);
-    })();
+    };
+    let real = await sweep();
+    for (let k = 0; k < 2 && real.stats.resets > 0; k++) real = await sweep();
+    check(real.stats.resets === 0, 'balayage réel sans réapparition au milieu');
     check(Math.abs(real.turned - 320) < 0.5, `balayage réel : ${real.turned.toFixed(1)} comptes appliqués sur 320`);
     check(real.stats.angleCorrections === 0, 'aucune correction d\'angle pendant le balayage réel');
     check(errs.length === 0, `aucune erreur dans la page${errs.length ? ' : ' + errs.slice(0, 3).join(' | ') : ''}`);
