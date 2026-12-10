@@ -9,9 +9,9 @@ import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offse
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
-import { BUILDERS, VIEWMODEL as VIEW, buildArms, weaponPreviews } from './fps/guns.js';
+import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
-import { icon } from '../../ui/icons.js';
+import { icon, weaponArt } from '../../ui/icons.js';
 
 // Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
 const MOVE = {
@@ -59,6 +59,8 @@ const DEFAULTS = {
   v: 2, sens: 1, adsSens: 0.7, fov: 90, quality: 'haute', fullscreen: true, bob: true, knife: 0, hitSound: true,
   // viseur
   crossStyle: 'croix', crossColor: '#ffffff', crossSize: 8, crossThick: 2, crossGap: 4, crossOutline: 1, crossDyn: true, crossAlpha: 1,
+  // interface en jeu
+  hudScale: 1, hudAlpha: 1, hudNet: true,
 };
 const TEAM_NAMES = ['Rouges', 'Bleus'];
 const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
@@ -124,7 +126,6 @@ const fmtClock = (ms) => {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 // Petite icône « tir à la tête » (tête + viseur), pour le fil des éliminations.
-const HEAD_SVG = '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 0v6M10 14v6M0 10h6M14 10h6" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg>';
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 // Champ de vision : on règle l'angle horizontal mesuré sur un écran 4:3 (comme la plupart des FPS),
@@ -143,6 +144,8 @@ function loadSettings() {
   s.crossGap = Math.max(0, Math.min(20, s.crossGap));
   delete s.showFps;
   if (!KNIFE_SKINS[s.knife]) s.knife = 0;
+  s.hudScale = Math.max(0.7, Math.min(1.3, Number(s.hudScale) || 1));
+  s.hudAlpha = Math.max(0.4, Math.min(1, Number(s.hudAlpha) || 1));
   return s;
 }
 
@@ -163,58 +166,58 @@ export default {
     scope.append(el('div', 'lens'));
     const vignette = el('div', 'f-vignette');
     const dmgRing = el('div', 'f-dmg');
-    // Haut, au centre : manches gagnées par équipe (modes en manches)
+    // Haut, au centre : plaques des équipes (ou classement compact en chacun pour soi) autour du chrono
     const top = el('div', 'f-top');
     const scoreL = el('div', 'f-score a');
     const scoreR = el('div', 'f-score b');
-    top.append(scoreL, scoreR);
-    // Haut gauche : chrono, images/s et ping
-    const tl = el('div', 'f-tl');
     const clockBox = el('div', 'f-clock');
     const clock = el('b', null, '04:00');
     const roundLbl = el('small', null, '');
     clockBox.append(clock, roundLbl);
+    top.append(scoreL, clockBox, scoreR);
+    // Haut gauche : images/s et ping (option)
     const netBox = el('div', 'f-net', '— FPS · — ms');
-    tl.append(clockBox, netBox);
-    // Haut droite : fil des éliminations + les 3 premiers
-    const tr = el('div', 'f-tr');
+    // Haut droite : fil des éliminations
     const feed = el('div', 'f-feed');
-    const mini = el('div', 'f-mini');
-    tr.append(feed, mini);
     const center = el('div', 'f-center');
-    const pops = el('div', 'f-pops'); // +100 ÉLIMINATION…
-    // Bas gauche : classe, vie
+    const pops = el('div', 'f-pops'); // +100 ÉLIMINATION, HEADSHOT, SÉRIE x3…
+    // Bas gauche : vie (cœur, chiffre, barre biseautée) + bonus en cours
     const health = el('div', 'f-health');
-    const clsIco = el('div', 'cls');
+    const heart = el('span', 'heart');
+    heart.innerHTML = icon('heart');
     const hpNum = el('b', null, '100');
     const hpBar = el('div', 'bar');
-    const hpFill = el('div');
+    const hpFill = el('i');
     hpBar.append(hpFill);
-    const hpCol = el('div', 'hpcol');
-    hpCol.append(hpNum, hpBar);
-    health.append(clsIco, hpCol);
     // Bonus en cours : armure (absorbe des dégâts) et puissance (dégâts x1,35)
     const buffs = el('div', 'f-buffs');
     const armorTag = el('span', 'armor hidden');
     const powerTag = el('span', 'power hidden');
     buffs.append(armorTag, powerTag);
-    health.append(buffs);
+    const hpCol = el('div', 'hpcol');
+    hpCol.append(buffs, hpBar);
+    health.append(heart, hpNum, hpCol);
     // Bandeau d'alerte (train en approche, coupure de courant)
     const alertBox = el('div', 'f-alert hidden');
-    // Bas droite : munitions + emplacements
+    // Bas droite : emplacements 1-2-3, puis l'arme en main (silhouette, chargeur / capacité)
     const ammo = el('div', 'f-ammo');
-    const wname = el('div', 'wname');
+    const slots = el('div', 'slots');
+    const ammoBox = el('div', 'box');
+    const wArt = el('div', 'art');
+    const wname = el('small', 'wname');
     const ammoLine = el('div', 'line');
     const ammoNum = el('b', null, '30');
     const ammoMax = el('span', null, '/ 30');
     ammoLine.append(ammoNum, ammoMax);
-    const ammoHint = el('div', 'hint');
-    const slots = el('div', 'slots');
-    ammo.append(wname, ammoLine, ammoHint, slots);
+    const ammoCol = el('div', 'col');
+    ammoCol.append(wname, ammoLine);
+    ammoBox.append(wArt, ammoCol);
+    const ammoHint = el('div', 'hint'); // contrôles contextuels (R : recharger…)
+    ammo.append(ammoHint, slots, ammoBox);
     const board = el('div', 'f-board hidden');
     // Échauffement : les règles du mode (et de la carte) + qui est prêt
     const warm = el('div', 'f-warm hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, tl, tr, center, pops, health, ammo, board, alertBox, warm);
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, board, alertBox, warm);
     let ping = null;
 
     const menu = el('div', 'f-menu');
@@ -1018,19 +1021,32 @@ export default {
       } catch { /* pas de son */ }
     }
     function showHit(head, kill) {
+      hitm.className = 'f-hit';
+      void hitm.offsetWidth;
       hitm.className = 'f-hit on' + (head ? ' head' : '') + (kill ? ' kill' : '');
       clearTimeout(hitTimer);
       hitTimer = setTimeout(() => { hitm.className = 'f-hit'; }, kill ? 220 : 120);
       hitSound(head);
     }
-    const BONUS = { kill: 'ÉLIMINATION', head: 'TÊTE', drift: 'EN GLISSADE', air: 'EN PLEIN VOL' };
+    // Messages au centre : la 1re ligne en grand, les bonus en dessous, avec un petit rebond.
+    let streak = 0; // éliminations d'affilée sans mourir
+    const BONUS = {
+      kill: ['ÉLIMINATION', 'skull'], head: ['HEADSHOT', 'headshot'], drift: ['EN GLISSADE', 'bolt'],
+      air: ['EN PLEIN VOL', 'star'], streak: ['SÉRIE', 'fire'],
+    };
     function showPoints(list) {
+      pops.replaceChildren();
       list.forEach(([k, pts], i) => {
-        const row = el('div', 'pop ' + k);
-        row.append(el('b', null, `+${pts}`), el('span', null, BONUS[k] ?? k));
-        row.style.animationDelay = `${i * 90}ms`;
+        const [label, ico] = BONUS[k] ?? [String(k).toUpperCase(), 'star'];
+        const row = el('div', `pop ${k}${i ? '' : ' main'}`);
+        const ic = el('span', 'ic');
+        ic.innerHTML = icon(ico);
+        row.append(ic);
+        if (k === 'streak') row.append(el('span', 'lb', `${label} x${pts}`));
+        else row.append(el('b', null, `+${pts}`), el('span', 'lb', label));
+        row.style.animationDelay = `${i * 110}ms`;
         pops.append(row);
-        setTimeout(() => row.remove(), 1700 + i * 90);
+        setTimeout(() => row.remove(), 1900 + i * 110);
       });
     }
     function showHurt(from) {
@@ -1047,28 +1063,21 @@ export default {
         dmgRing.classList.add('on');
       }
     }
-    let pics = null;
-    const getPics = () => (pics ??= weaponPreviews(RoomEnvironment));
-    function weaponIcon(wi) {
-      const src = getPics()[wi];
-      if (!src) return el('span', 'gun', WEAPONS[wi]?.short ?? WEAPONS[wi]?.name ?? '');
-      const im = el('img', 'gun');
-      im.src = src;
-      im.alt = WEAPONS[wi]?.name ?? '';
-      return im;
-    }
     // Fil des éliminations : [tueur] [arme] [tête] [victime], les 4 derniers.
     function addFeed(killer, victim, head, w, cause) {
-      const row = el('div', 'row' + (killer === api.me || victim === api.me ? ' mine' : ''));
+      const row = el('div', 'row' + (killer === api.me ? ' mine' : victim === api.me ? ' mine dead' : ''));
       const k = info.get(killer), v = info.get(victim);
       const kn = el('b', null, k ? k.name : '');
       const vn = el('b', null, v ? v.name : '?');
       if (k) kn.style.color = hex(playerColor(k.team, k.color));
       if (v) vn.style.color = hex(playerColor(v.team, v.color));
-      if (!killer) row.append(vn, el('span', 'gun', cause === 'train' ? 'percuté par le train' : 's’est éliminé'));
+      if (!killer) row.append(vn, el('span', 'txt', cause === 'train' ? 'percuté par le train' : 's’est éliminé'));
       else {
-        row.append(kn, weaponIcon(w));
-        if (head) { const hs = el('span', 'hs'); hs.innerHTML = HEAD_SVG; row.append(hs); }
+        const gun = el('span', 'gun');
+        gun.innerHTML = weaponArt(WEAPONS[w]?.id ?? 'ar');
+        gun.title = WEAPONS[w]?.name ?? '';
+        row.append(kn, gun);
+        if (head) { const hs = el('span', 'hs'); hs.innerHTML = icon('headshot', '', 'Headshot'); row.append(hs); }
         row.append(vn);
       }
       feed.prepend(row);
@@ -1086,9 +1095,10 @@ export default {
       const fill = (elx, title, value, pips, mine, color) => {
         elx.replaceChildren();
         elx.classList.remove('empty');
+        elx.classList.toggle('mine', !!mine);
         elx.style.setProperty('--tc', hex(color));
         const txt = el('div', 'txt');
-        txt.append(el('span', 'n', title + (mine ? ' (toi)' : '')));
+        txt.append(el('span', 'n', title));
         if (pips) {
           const row = el('div', 'pips');
           for (let i = 0; i < pips[1]; i++) row.append(el('i', i < pips[0] ? 'on' : ''));
@@ -1096,21 +1106,23 @@ export default {
         }
         elx.append(txt, el('b', null, String(value)));
       };
-      // Manches gagnées (en haut au centre) seulement dans les modes en manches.
-      top.classList.toggle('hidden', solo || !M.teams);
-      if (!solo && M.teams) {
-        for (const t of [0, 1]) fill(t ? scoreR : scoreL, teamLabel(t), teamRounds[t], [teamRounds[t], M.roundsToWin], me.team === t, playerColor(t, 0));
-      }
-      // Les 3 premiers (en haut à droite)
       const byScore = (a, b) => info.get(b).score - info.get(a).score || info.get(b).kills - info.get(a).kills || info.get(a).deaths - info.get(b).deaths;
-      mini.replaceChildren();
-      [...ids].sort(byScore).slice(0, 3).forEach((id, i) => {
-        const p = info.get(id);
-        const row = el('div', 'row' + (id === api.me ? ' me' : ''));
-        row.style.borderLeftColor = hex(playerColor(p.team, p.color));
-        row.append(el('i', null, String(i + 1)), el('span', 'n', p.name), el('b', null, String(p.score)));
-        mini.append(row);
-      });
+      top.classList.toggle('ffa', !M.teams);
+      top.classList.toggle('solo', solo);
+      if (!solo && M.teams) {
+        // Équipes / duel : manches gagnées de chaque côté
+        for (const t of [0, 1]) fill(t ? scoreR : scoreL, teamLabel(t), teamRounds[t], [teamRounds[t], M.roundsToWin], me.team === t, playerColor(t, 0));
+      } else if (!solo) {
+        // Chacun pour soi : ma place et mes éliminations, face au premier (ou au deuxième si je mène)
+        const order = [...ids].sort((a, b) => info.get(b).kills - info.get(a).kills || byScore(a, b));
+        const rank = order.indexOf(api.me);
+        const mine = info.get(api.me);
+        if (mine) fill(scoreL, `Toi · ${rank + 1}${rank ? 'e' : 'er'}`, mine.kills, null, true, 0xffb320);
+        const rival = order[rank === 0 ? 1 : 0];
+        const rp = rival != null ? info.get(rival) : null;
+        if (rp) fill(scoreR, `${rank === 0 ? '2e' : '1er'} · ${rp.name}`, rp.kills, null, false, playerColor(rp.team, rp.color));
+        else { scoreR.replaceChildren(el('span', 'n', 'Seul ici')); scoreR.classList.add('empty'); }
+      }
       // tableau détaillé (Tab)
       const title = solo ? 'Entraînement' : M.teams ? `${M.name} : ${mode === 'duel' ? 'premier' : 'première équipe'} à ${M.roundsToWin} manches` : `${M.name} : premier à ${M.killsToWin} éliminations`;
       board.replaceChildren(el('h3', null, `${title} · ${MAPS[mapIndex].name}`));
@@ -1133,13 +1145,12 @@ export default {
       slots.replaceChildren();
       loadout(me.cls).forEach((wi, i) => {
         const s = el('span', i === me.slot ? 'on' : '');
-        s.append(el('kbd', null, String(i + 1)), el('em', null, WEAPONS[wi].short ?? WEAPONS[wi].name));
+        s.title = WEAPONS[wi].name;
+        s.innerHTML = weaponArt(WEAPONS[wi].id);
+        s.append(el('kbd', null, String(i + 1)));
         slots.append(s);
       });
-      // icône de la classe (bas gauche)
-      const src = getPics()[CLASSES[me.cls].primary];
-      clsIco.style.backgroundImage = src ? `url(${src})` : '';
-      clsIco.title = CLASSES[me.cls].name;
+      wArt.innerHTML = weaponArt(WEAPONS[me.weapon]?.id ?? 'ar');
     }
 
     // ---------- menu (Jouer / Classe / Paramètres / Commandes) ----------
@@ -1215,6 +1226,9 @@ export default {
           select('Plein écran', 'fullscreen', [['true', 'Oui'], ['false', 'Non']]),
           select('Balancement', 'bob', [['true', 'Oui'], ['false', 'Non']]),
           select('Son des touches', 'hitSound', [['true', 'Oui'], ['false', 'Non']]),
+          range('Taille de l’interface', 'hudScale', 0.7, 1.3, 0.05, (v) => `${Math.round(v * 100)} %`),
+          range('Opacité de l’interface', 'hudAlpha', 0.4, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
+          select('Images/s et ping', 'hudNet', [['true', 'Afficher'], ['false', 'Masquer']]),
         );
         const reset = el('button', 'btn small', 'Valeurs par défaut');
         reset.onclick = () => { Object.assign(settings, DEFAULTS); saveSettings(); applySettings(true); renderMenu(); };
@@ -1321,6 +1335,9 @@ export default {
 
     function applySettings(quality = false) {
       crossKey = '';
+      hud.style.setProperty('--hud-k', String(settings.hudScale));
+      hud.style.setProperty('--hud-a', String(settings.hudAlpha));
+      netBox.classList.toggle('hidden', !settings.hudNet);
       if (quality) applyQuality();
     }
 
@@ -1601,7 +1618,11 @@ export default {
         case 'kill': {
           setScores(d.scores);
           addFeed(d.killer, d.victim, d.head, d.w, d.cause);
-          if (d.killer === api.me && d.killer !== d.victim && d.bonus?.length) showPoints(d.bonus);
+          if (d.killer === api.me && d.killer !== d.victim) {
+            streak += 1;
+            if (d.bonus?.length) showPoints(streak >= 2 ? [...d.bonus, ['streak', streak]] : d.bonus);
+          }
+          if (d.victim === api.me) streak = 0;
           if (d.victim === api.me) {
             me.alive = false;
             me.hp = 0;
@@ -1832,18 +1853,28 @@ export default {
       alertBox.classList.toggle('hidden', !alertText);
       alertBox.classList.toggle('train', !!(ws?.warning || ws?.train));
       if (alertBox.textContent !== alertText) alertBox.textContent = alertText;
-      hpFill.style.width = `${Math.max(0, me.hp)}%`;
-      health.dataset.lvl = me.hp > 60 ? 'ok' : me.hp > 30 ? 'mid' : 'low';
-      health.classList.toggle('low', me.hp <= 30);
-      vignette.classList.toggle('low', me.alive && me.hp <= 30);
-      wname.textContent = w.name;
+      // Vie : couleur continue vert → orange → rouge, clignote sous 25 %
+      const hp = Math.max(0, Math.min(100, me.hp));
+      hpFill.style.width = `${hp}%`;
+      health.style.setProperty('--hue', String(Math.round(130 * (hp / 100) ** 1.6)));
+      health.classList.toggle('crit', me.alive && hp < 25);
+      vignette.classList.toggle('low', me.alive && hp <= 30);
+      if (wname.textContent !== w.name) wname.textContent = w.name;
       ammo.classList.toggle('melee', !!w.melee);
-      ammoNum.textContent = w.melee ? '∞' : String(me.ammo[me.weapon] ?? 0);
-      ammoMax.textContent = w.melee ? '' : ` / ${w.mag}`;
-      ammo.classList.toggle('low', !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4));
-      ammoHint.textContent = me.reloadEnd ? 'Rechargement…' : !w.melee && me.ammo[me.weapon] <= Math.ceil(w.mag / 4) ? 'R pour recharger' : '';
+      const mag = me.ammo[me.weapon] ?? 0;
+      const lowAmmo = !w.melee && mag <= Math.ceil(w.mag / 4);
+      ammoNum.textContent = w.melee ? '∞' : String(mag);
+      ammoMax.textContent = w.melee ? '' : `/ ${w.mag}`;
+      ammo.classList.toggle('low', lowAmmo);
+      ammo.classList.toggle('empty', !w.melee && mag === 0);
+      // Contrôle contextuel au-dessus des munitions
+      const hint = me.reloadEnd ? 'reload' : lowAmmo ? 'low' : '';
+      if (ammoHint.dataset.k !== hint) {
+        ammoHint.dataset.k = hint;
+        ammoHint.innerHTML = hint === 'reload' ? `${icon('reload')}<span>Rechargement…</span>` : hint === 'low' ? '<kbd>R</kbd><span>Recharger</span>' : '';
+      }
       const left = phaseEnd ? phaseEnd - now : 0;
-      roundLbl.textContent = solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : M.rounds ? `Manche ${round}` : M.name;
+      roundLbl.textContent = solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : M.rounds ? `Manche ${round}` : `Premier à ${M.killsToWin}`;
       clock.textContent = phase === 'warmup' ? fmtClock(Math.max(0, left)) : phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00';
       clockBox.classList.toggle('low', phase === 'play' && phaseEnd > 0 && left < 20000);
 
@@ -2098,6 +2129,7 @@ export default {
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
         get phase() { return phase; }, get round() { return round; }, info, renderer, get world() { return world; }, get pickups() { return pickups; },
+        hud: { showPoints, addFeed, showHit, showHurt, applySettings },
       };
     }
 
