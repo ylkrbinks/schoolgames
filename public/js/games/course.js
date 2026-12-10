@@ -29,7 +29,7 @@ const GRASS_SPEED = 280; // l'herbe ralentit, sans bloquer
 const REVERSE_SPEED = 160;
 const TURN_SPEED = 2.5;
 const GRIP = 13;
-const DRIFT_GRIP = 2.4;
+const DRIFT_GRIP = 6; // en dérapage le kart glisse un peu, mais suit encore la direction choisie
 // Boost : 3 charges, une charge revient toutes les BOOST_RECHARGE secondes.
 const BOOST_MAX = 3;
 const BOOST_RECHARGE = 4;
@@ -249,7 +249,7 @@ export default {
     let startAt = 0;
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
       gauge: 1, boostT: 0, driftDir: 0, driftT: 0, onPad: false, rankPos: 1, boostWas: false,
-      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0 };
+      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, driftVis: 0 };
     const cubeT = []; // temps avant le retour de chaque cube
     const oils = new Map(); // id -> { x, y, mesh, t }
     let myCar = null;
@@ -390,7 +390,9 @@ export default {
       let turn;
       if (me.driftDir) {
         me.driftT += dt * (0.75 + 0.5 * Math.max(0, me.steer * me.driftDir)); // tourner fort charge plus vite
-        turn = me.driftDir * (0.55 + 0.55 * me.steer * me.driftDir) * 1.15;
+        // On garde le contrôle : contre-braquer = presque tout droit, rien = virage normal, braquer plus = virage serré.
+        const s = me.steer * me.driftDir; // -1 (contre-braquage) .. 1 (dans le virage)
+        turn = me.driftDir * (0.7 + 0.55 * s);
       } else {
         turn = me.steer;
       }
@@ -407,7 +409,7 @@ export default {
 
       const grip = me.driftDir ? DRIFT_GRIP : GRIP;
       vl *= Math.exp(-grip * dt);
-      if (me.driftDir) vl -= me.driftDir * 55 * dt; // le kart glisse un peu vers l'extérieur
+      if (me.driftDir) vl -= me.driftDir * 18 * dt; // légère glisse vers l'extérieur
 
       const nfx = Math.cos(me.a), nfy = Math.sin(me.a);
       me.vx = nfx * vf - nfy * vl;
@@ -415,6 +417,8 @@ export default {
       me.x += me.vx * dt;
       me.y += me.vy * dt;
       me.slip = vl * S + me.driftDir * 2.5;
+      // en dérapage, le nez du kart pointe un peu plus vers l'intérieur (seulement à l'affichage)
+      me.driftVis += ((me.driftDir ? me.driftDir * (0.3 + 0.12 * me.steer * me.driftDir) : 0) - me.driftVis) * Math.min(1, dt * 8);
       me.accel = (vf - vf0) / dt * S;
 
       // Mur au bord du bas-côté : on glisse le long, sans gros rebond.
@@ -721,7 +725,7 @@ export default {
 
       // ma voiture
       myCar.root.position.set(me.x * S, 0, me.y * S);
-      myCar.root.rotation.y = yawOf(me.a) + me.spinA;
+      myCar.root.rotation.y = yawOf(me.a + me.driftVis) + me.spinA;
       const vf = me.vx * Math.cos(me.a) + me.vy * Math.sin(me.a);
       myCar.animate(vf * S, me.steer, me.slip, me.accel, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0 });
 
