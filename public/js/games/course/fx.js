@@ -119,7 +119,20 @@ function makeMarks() {
 
 // ---------- son : crissement (bruit filtré) + petit « whoosh » des mini-turbos ----------
 function makeSound() {
-  let ctx = null, src = null, band = null, gain = null, master = null, vol = 1, onReady = null;
+  let ctx = null, src = null, band = null, gain = null, master = null, vol = 1, onReady = null, noiseBuf = null;
+  // bruit filtré joué une fois (grésillement, explosion, fuite d'air)
+  const noise = (t, len, type, freq, q, peak, attack = 0.005) => {
+    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    n.buffer = noiseBuf; n.playbackRate.value = 1 + Math.random() * 0.2;
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    n.connect(f).connect(g).connect(master);
+    n.start(t, Math.random() * 0.5); n.stop(t + len + 0.05);
+    return f;
+  };
+  const ok = () => ctx && ctx.state === 'running' && noiseBuf;
   const start = () => {
     // déjà créé : on le relance (sur téléphone, seul un geste « relâché » autorise le son)
     if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
@@ -139,6 +152,7 @@ function makeSound() {
       master = ctx.createGain(); master.gain.value = 0.5 * vol;
       src.connect(band).connect(gain).connect(master).connect(ctx.destination);
       src.start();
+      noiseBuf = buf;
       onReady?.(ctx);
     } catch { ctx = null; }
   };
@@ -177,6 +191,61 @@ function makeSound() {
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
       o.connect(g).connect(master);
       o.start(t); o.stop(t + 0.3);
+    },
+    // podium : petite fanfare montante (do-mi-sol-do, puis accord tenu)
+    fanfare() {
+      if (!ctx || ctx.state !== 'running') return;
+      const t0 = ctx.currentTime;
+      const notes = [[523, 0, 0.14], [659, 0.14, 0.14], [784, 0.28, 0.14], [1047, 0.42, 0.7], [784, 0.42, 0.7], [659, 0.42, 0.7]];
+      for (const [f, at, len] of notes) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = f;
+        const t = t0 + at;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.09, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        o.connect(g).connect(master);
+        o.start(t); o.stop(t + len + 0.05);
+      }
+    },
+    // éclair reçu : grésillement électrique (salves de bruit aigu + bourdonnement)
+    zap() {
+      if (!ok()) return;
+      const t0 = ctx.currentTime;
+      for (let i = 0; i < 7; i++) noise(t0 + i * 0.09 + Math.random() * 0.04, 0.08, 'bandpass', 2500 + Math.random() * 3000, 1.5, 0.35);
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 95;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.8);
+      o.connect(g).connect(master); o.start(t0); o.stop(t0 + 0.85);
+    },
+    // explosion : grondement grave + souffle
+    boom() {
+      if (!ok()) return;
+      const t0 = ctx.currentTime;
+      noise(t0, 1.2, 'lowpass', 700, 0.7, 0.9, 0.01);
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(120, t0); o.frequency.exponentialRampToValueAtTime(32, t0 + 0.7);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9);
+      o.connect(g).connect(master); o.start(t0); o.stop(t0 + 1);
+    },
+    // tic-tac de la bombe
+    tick(hi) {
+      if (!ok()) return;
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = hi ? 1500 : 1100;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      o.connect(g).connect(master); o.start(t); o.stop(t + 0.06);
+    },
+    // confettis / huile : petit « pouf »
+    puff() { if (ok()) noise(ctx.currentTime, 0.25, 'bandpass', 900, 0.8, 0.3); },
+    // bouclier qui casse : verre
+    shatter() {
+      if (!ok()) return;
+      const t0 = ctx.currentTime;
+      for (let i = 0; i < 5; i++) noise(t0 + i * 0.03, 0.12, 'bandpass', 4000 + i * 700, 6, 0.25);
     },
     // atterrissage après un saut : bruit sourd (force 0..1)
     thud(force) {

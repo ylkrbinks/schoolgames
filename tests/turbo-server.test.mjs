@@ -1,7 +1,7 @@
 // Turbo : tests du serveur (server/games/course.js) avec une horloge simulée : node tests/turbo-server.test.mjs
 // Vote du circuit, pilotes de l'ordinateur qui bouclent la course, anti-triche (positions impossibles,
-// tours vraiment faits, flaque d'huile touchée de loin), fusée, pause en solo.
-import { CourseGame, LAPS } from '../server/games/course.js';
+// tours vraiment faits, flaque d'huile touchée de loin), fusée, pause en solo, podium de fin.
+import { CourseGame, LAPS, PODIUM_MS } from '../server/games/course.js';
 import { TRACKS, buildTrack, S } from '../public/js/games/course/tracks.js';
 import { createBot, botStep } from '../public/js/games/course/bot.js';
 
@@ -197,6 +197,30 @@ console.log('5. Pause en solo : le chronomètre et l\'ordinateur s\'arrêtent');
   ok(of(priv, 'resume').length === 1, 'le joueur est prévenu de la reprise');
   run(g, 1000);
   ok(b.x !== before[0] || b.y !== before[1], "l'ordinateur repart");
+  g.destroy();
+}
+
+console.log('6. Fin de course : podium (3 premiers) avant le tableau des scores');
+{
+  const { room, sent, priv } = fakeRoom(['a', 'b']);
+  const g = new CourseGame(room, ['a', 'b']);
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 0 });
+  g.onMessage('b', { a: 'vote', k: 0 });
+  g.closeVote();
+  clearInterval(g.tick);
+  // deux karts de l'ordinateur arrivés, les joueurs pas encore : fin de course forcée
+  const bots = [...g.bots.keys()];
+  g.finished.push({ id: bots[1], time: 125000, best: 40000 }, { id: bots[0], time: 127000, best: 41000 });
+  g.end();
+  const pod = of(sent, 'podium');
+  ok(pod.length === 1, 'le podium est annoncé à tous');
+  ok(pod[0] && pod[0].top.length === 3 && pod[0].top[0].id === bots[1] && pod[0].top[1].id === bots[0], 'les arrivés d\'abord, dans l\'ordre');
+  ok(pod[0] && pod[0].top[2].time === null && pod[0].places.a >= 3 && pod[0].places.b >= 3, 'puis les plus avancés (pas finis), chaque joueur connaît sa place');
+  ok(!room.results, 'le tableau des scores attend la fin du podium');
+  g.onRejoin('b');
+  ok(of(priv, 'podium').length === 1, 'un joueur qui revient voit aussi le podium');
+  ok(pod[0] && pod[0].ms === PODIUM_MS && PODIUM_MS >= 6000 && PODIUM_MS <= 12000, `le podium dure ${PODIUM_MS / 1000} s`);
   g.destroy();
 }
 

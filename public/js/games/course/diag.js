@@ -76,7 +76,6 @@ export function createDiag(ctx) {
     }
     let steer = ap.keys.steer;
     if (drv.drifting && drv.driftT < 0.12) steer = drv.dir; // on lance le dérapage du côté du virage
-    if (me.invertT > 0) steer = -steer; // commandes inversées : un joueur compense
     // volant au clavier : on appuie plus ou moins souvent selon l'angle voulu
     drv.pwm += Math.min(1, Math.abs(steer) * 1.3);
     if (drv.pwm >= 1) { drv.pwm -= 1; keys[steer > 0 ? 'right' : 'left'] = true; }
