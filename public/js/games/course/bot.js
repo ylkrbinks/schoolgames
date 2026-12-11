@@ -58,7 +58,7 @@ export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {})
     skill, rnd, seed: rnd() * 10,
     lane: g.lat * 0.6, laneGoal: g.lat * 0.4, laneT: 1 + rnd() * 2,
     lap: -1, cp1: false, cp2: false,
-    boostT: 0, spinT: 0, spinA: 0, slowT: 0, shieldT: 0, flatT: 0, wobT: 0, megaT: 0,
+    boostT: 0, spinT: 0, spinA: 0, slowT: 0, shieldT: 0, wobT: 0, megaT: 0,
     gauge: 1, boostOK: true, straight: false,
     stuck: 0, wrongT: 0, topMul: skill, useSc: false, scRoute: false, finished: false,
     critCd: [],
@@ -130,7 +130,6 @@ export function botStep(b, track, dt, env) {
   b.megaT = Math.max(0, b.megaT - dt);
   b.slowT = Math.max(0, b.slowT - dt);
   b.shieldT = Math.max(0, b.shieldT - dt);
-  b.flatT = Math.max(0, b.flatT - dt);
   b.wobT = Math.max(0, b.wobT - dt);
   const spinning = b.spinT > 0;
   if (spinning) {
@@ -142,7 +141,7 @@ export function botStep(b, track, dt, env) {
   // sur le raccourci, pleine vitesse (sinon le saut ne passe pas)
   const mul = b.scRoute ? Math.max(1, b.topMul) : b.topMul;
   const bk = kartBoost(b.boostS || (b.boostS = {}), boosting, dt); // turbo progressif, comme le joueur
-  const top = MAX_SPEED * mul * (1 + ((b.megaT > 0 ? 1.35 : 1.25) - 1) * bk) * (b.slowT > 0 ? 0.65 : 1) * (b.flatT > 0 ? 0.72 : 1);
+  const top = MAX_SPEED * mul * (1 + ((b.megaT > 0 ? 1.35 : 1.25) - 1) * bk) * (b.slowT > 0 ? 0.65 : 1);
   const max = (b.onRoad || boosting ? top : Math.min(GRASS_SPEED, top)) * (dirt ? 0.92 : 1);
   const k = b.keys;
   const steer = env.racing && !spinning ? k.steer : 0;

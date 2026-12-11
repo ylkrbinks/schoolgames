@@ -25,6 +25,8 @@ import { createMusic } from './course/music.js';
 import { nearest } from './course/tracks.js';
 import { INTERP_MS, createClock, pushSample, sampleOther } from './course/net.js';
 import { createDiag } from './course/diag.js';
+import { createPodium } from './course/podium.js';
+import { createScreenFx } from './course/screenfx.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -62,13 +64,9 @@ const ITEMS = {
   eclair: { name: 'Éclair', uses: 1, color: '#ffd23f' },
   fusee: { name: 'Fusée à confettis', uses: 1, color: '#ff6bd6' },
   bouclier: { name: 'Bouclier', uses: 1, color: '#4ade80' },
-  inverse: { name: 'Commandes inversées', uses: 0, color: '#ff5fa2', bad: true },
-  crevaison: { name: 'Pneu crevé', uses: 0, color: '#ff7a45', bad: true },
   encre: { name: "Pot d'encre", uses: 0, color: '#ff5f5f', bad: true },
   bombe: { name: 'Bombe', uses: 1, color: '#ff3b3b', bad: true },
 };
-const INVERT_TIME = 4;
-const FLAT_TIME = 3.5;
 const INK_TIME = 4.5;
 const BOMB_TIME = 6; // la bombe explose au bout de 6 s si on ne l'a pas refilée
 const BOMB_R = 40; // distance pour la refiler (on touche l'autre kart)
@@ -81,8 +79,6 @@ const ICON = {
   eclair: '<path d="M28 3L10 27h11l-4 18 20-26H26z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/>',
   fusee: '<g transform="rotate(45 24 24)"><path d="M24 3c6 6 8 14 8 22v9H16v-9c0-8 2-16 8-22z" fill="#ff6bd6"/><circle cx="24" cy="18" r="4" fill="#bdf4ff" stroke="#fff" stroke-width="1.5"/><path d="M16 25l-6 10h6zM32 25l6 10h-6z" fill="#ffd23f"/><path d="M19 34h10l-2 7h-6z" fill="#ff8a1f"/></g><circle cx="7" cy="11" r="2.4" fill="#4ade80"/><rect x="37" y="36" width="5" height="4" fill="#6fd4ff" transform="rotate(20 39 38)"/><circle cx="41" cy="8" r="2" fill="#ffd23f"/><rect x="5" y="37" width="5" height="3" fill="#ff5fa2" transform="rotate(-25 7 38)"/>',
   bouclier: '<path d="M24 4l16 6v11c0 11-7 19-16 23C15 40 8 32 8 21V10z" fill="#2bb673"/><path d="M24 9l11 4v8c0 8-5 14-11 17z" fill="#7ff0b0"/>',
-  inverse: '<path d="M8 16h24l-6-7M40 32H16l6 7" fill="none" stroke="#ff5fa2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="21" fill="none" stroke="#ff5fa2" stroke-width="2" opacity=".5"/>',
-  crevaison: '<circle cx="24" cy="25" r="17" fill="#2a2a33"/><circle cx="24" cy="25" r="7" fill="#9aa0ad"/><path d="M8 37q16 8 32 0v5H8z" fill="#2a2a33"/><path d="M33 6l3 7-6 1 4 8" fill="none" stroke="#ff7a45" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
   encre: '<path d="M24 6c4 6 3 9 8 9s4 6 9 7-2 6 0 10-6 3-7 8-6 1-10 2-6-3-10-3-5-5-7-9 3-5 1-10 5-4 6-8 6-2 10-6z" fill="#18181f"/><circle cx="18" cy="21" r="3" fill="#4a4a58"/><circle cx="41" cy="9" r="3" fill="#18181f"/><circle cx="7" cy="42" r="2.5" fill="#18181f"/>',
   bombe: '<circle cx="22" cy="28" r="15" fill="#22222b"/><circle cx="17" cy="23" r="4" fill="#5a5a6a"/><rect x="26" y="9" width="8" height="7" rx="2" transform="rotate(35 30 12)" fill="#55556a"/><path d="M33 9q4-6 9-3" fill="none" stroke="#c9a46a" stroke-width="2.5"/><path d="M42 2l1.5 3.5L47 6l-3.5 1.5L42 11l-1.5-3.5L37 6l3.5-1.5z" fill="#ffd23f"/>',
 };
@@ -199,9 +195,8 @@ export default {
     for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
     const flash = el('div', 't-flash');
-    // malus : taches d'encre sur l'écran, et rappel de l'effet en cours
+    // malus : taches d'encre sur l'écran
     const ink = el('div', 't-ink');
-    const malus = el('div', 't-malus');
     function splashInk() {
       ink.innerHTML = '';
       for (let i = 0; i < 7; i++) {
@@ -226,8 +221,13 @@ export default {
     voteBox.hidden = true;
     const pauseBox = el('div', 't-pause');
     pauseBox.hidden = true;
-    hud.append(tl, tr, speedo, ink, slipBox, big, lapMsg, specBox, help, itemBox, malus, flash, touch, debugBox, tuneBox, voteBox, pauseBox);
+    // fin de course : podium (scène 3D course/podium.js) + ma place et le compte à rebours
+    const podBox = el('div', 't-podium');
+    hud.append(tl, tr, speedo, ink, slipBox, big, lapMsg, specBox, help, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
     root.append(canvas, hud);
+    // effets plein écran (éclair, bombe, confettis, turbo…), sous le reste de l'interface
+    const scrFx = createScreenFx(hud, canvas);
+    let bombTick = -1;
 
     // ---------- 3D ----------
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -262,7 +262,7 @@ export default {
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
       gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
       item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false,
-      recent: [], invertT: 0, flatT: 0, inkT: 0, bombT: 0, bombGrace: 0, badK: null, badT: 0,
+      recent: [], inkT: 0, bombT: 0, bombGrace: 0, badK: null, badT: 0,
       lapStart: 0, best: 0, started: false, startHold: 0, stallT: 0, slipT: 0, trick: false, trickT: 0, trickWin: 0, airTime: 0, driftWas: false, raceRecord: false };
     initRide(me); // altitude, saut, raccourci, point de contrôle (course/ride.js)
     let prevX = 0, prevY = 0, prevA = 0, prevZ = 0; // état au pas précédent (affichage interpolé)
@@ -285,6 +285,7 @@ export default {
     let quality = 1, perfT = 0, perfN = 0, perfGood = 0; // qualité adaptative (résolution)
     let voteState = null, voteTimer = 0, testVoted = false;
     let raf = 0, last = 0, sendTimer = 0, bigTimer = 0, bigText = '';
+    let podium = null, podiumEnd = 0, podiumSec = -1;
     // Touches horodatées, pas de physique sur une grille fixe de 1/60 s : même suite d'appuis = même trajectoire,
     // à 30, 60 ou 144 images/s (voir course/kart.js)
     const input = createInputLoop(STEP_DT);
@@ -366,6 +367,8 @@ export default {
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       driftFx?.smoke.setScale(h * pr);
+      podium?.resize(w, h);
+      scrFx.resize();
       camera.updateProjectionMatrix();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const ms = mini.clientWidth || 150;
@@ -374,6 +377,34 @@ export default {
     }
     const ro = new ResizeObserver(resize);
     ro.observe(root);
+
+    // ---------- podium de fin ----------
+    const podTitle = el('div', 'ttl'), podCount = el('div', 'cnt');
+    podBox.append(podTitle, podCount);
+    function startPodium(d) {
+      if (podium) return;
+      podiumEnd = performance.now() + (d.ms || 0);
+      const entries = (d.top || []).map((e) => ({
+        place: e.place,
+        name: names[e.id] || e.name || '?',
+        color: colorOf(e.id),
+        look: looks[e.id],
+        time: e.time != null ? fmtTime(e.time) : 'pas fini',
+        me: e.id === api.me,
+      }));
+      scrFx.clear();
+      podium = createPodium(entries, { sound: driftFx?.sound });
+      podium.resize(root.clientWidth, root.clientHeight);
+      const mine = d.places?.[api.me];
+      podTitle.textContent = mine === 1 ? 'Victoire ! Tu gagnes la course 🏆'
+        : mine && mine <= 3 ? `Bravo ! Tu montes sur le podium (${place(mine)})`
+          : mine ? `Tu finis ${place(mine)}${me.finished && me.finishTime ? ` en ${fmtTime(me.finishTime)}` : ''}` : 'Fin de la course';
+      podBox.className = 't-podium on' + (mine === 1 ? ' win' : '');
+      hud.classList.add('podium');
+      driftFx?.sound.skid(0, 0);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      podiumSec = -1;
+    }
 
     // ---------- départ ----------
     function placeOnGrid() {
@@ -385,7 +416,7 @@ export default {
       driftFx?.marks.clear();
       me.gauge = 1; me.boostT = 0; me.driftDir = 0;
       me.item = null; me.uses = 0; me.rollT = 0; me.spinT = 0; me.slowT = 0; me.shieldT = 0; me.megaT = 0;
-      me.invertT = 0; me.flatT = 0; me.inkT = 0; me.bombT = 0; me.badK = null; me.badT = 0;
+      me.inkT = 0; me.bombT = 0; me.badK = null; me.badT = 0;
       me.lap = -1;
       me.cp1 = me.cp2 = false;
       me.started = false; me.startHold = 0; me.stallT = 0; me.slipT = 0; me.trick = false; me.trickT = 0;
@@ -464,14 +495,12 @@ export default {
       me.megaT = Math.max(0, me.megaT - dt);
       me.slowT = Math.max(0, me.slowT - dt);
       me.shieldT = Math.max(0, me.shieldT - dt);
-      me.invertT = Math.max(0, me.invertT - dt);
-      me.flatT = Math.max(0, me.flatT - dt);
       me.inkT = Math.max(0, me.inkT - dt);
 
       // Petit coup de pouce pour ceux qui sont derrière (+3 % de vitesse max par place, 12 % au plus).
       // turbo progressif : la poussée monte en 0,09 s et retombe en douceur (pas d'à-coup ni de coup de frein)
       const bk = kartBoost(me.boostS || (me.boostS = {}), boosting, dt);
-      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (1 + ((me.megaT > 0 ? 1.35 : BOOST_SPEED) - 1) * bk) * (me.slowT > 0 ? 0.65 : 1) * (me.flatT > 0 ? 0.72 : 1);
+      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (1 + ((me.megaT > 0 ? 1.35 : BOOST_SPEED) - 1) * bk) * (me.slowT > 0 ? 0.65 : 1);
       const max = kartMax(me, top, boosting);
 
       // tête-à-queue (flaque d'huile, éclair) : on ne contrôle plus le kart un instant
@@ -482,9 +511,7 @@ export default {
         me.boostT = 0;
         P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
       } else me.spinA = 0;
-      // commandes inversées (malus) : gauche et droite échangées ; pneu crevé : le kart tire d'un côté
-      const flatPull = me.flatT > 0 && P.u > 3 ? 0.22 * Math.sin((me.flatT * 1000) / 260) : 0; // au rythme de la course (pas de l'horloge)
-      const steer = racing && !spinning ? Math.max(-1, Math.min(1, ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * (me.invertT > 0 ? -1 : 1) + flatPull)) : 0;
+      const steer = racing && !spinning ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
 
       const u0 = P.u;
       const wasAir = me.air;
@@ -624,21 +651,28 @@ export default {
     // Malus tiré au cube : il s'applique tout de suite (le bouclier le bloque).
     function applyBad(k) {
       me.badK = k; me.badT = 1.6;
-      if (k !== 'bombe' && me.shieldT > 0) { me.shieldT = 0; showBig('Bouclier !', 900); return; }
-      if (k === 'inverse') { me.invertT = INVERT_TIME; showBig('Commandes inversées !', 1400); }
-      else if (k === 'crevaison') { me.flatT = FLAT_TIME; showBig('Pneu crevé !', 1400); shake = Math.max(shake, 0.4); }
-      else if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200); }
+      if (k !== 'bombe' && me.shieldT > 0) { shieldBlock(); return; }
+      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200); driftFx?.sound.puff(); }
       else if (k === 'bombe') { me.bombT = BOMB_TIME; me.bombGrace = 0.6; showBig('Bombe ! Touche un kart pour la refiler', 1800); }
       vib([60, 40, 60]);
     }
     function explodeBomb() {
       me.item = null; me.uses = 0; me.bombT = 0;
-      shake = Math.max(shake, 1);
+      shake = Math.max(shake, 1.6);
+      scrFx.boom();
+      driftFx?.sound.boom();
       vib([120, 60, 160]);
       if (spinOut(1.4)) { me.slowT = 2; showBig('BOUM !', 1300); }
     }
+    // le bouclier bloque un malus : il éclate (éclats verts à l'écran, bruit de verre)
+    function shieldBlock() {
+      me.shieldT = 0;
+      showBig('Bouclier !', 900);
+      scrFx.shieldBreak();
+      driftFx?.sound.shatter();
+    }
     function spinOut(t = 1.1) {
-      if (me.shieldT > 0) { me.shieldT = 0; showBig('Bouclier !', 900); return false; }
+      if (me.shieldT > 0) { shieldBlock(); return false; }
       me.spinT = t;
       return true;
     }
@@ -699,7 +733,7 @@ export default {
         o.t += dt;
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
         if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
-          spinOut(1.1);
+          if (spinOut(1.1)) { scrFx.spin('#9b7bff'); driftFx?.sound.puff(); }
           diag?.on('hit', 'flaque');
           api.send({ a: 'oilHit', id });
           removeOil(id);
@@ -720,7 +754,7 @@ export default {
         burst(p.x * S, p.h, p.y * S);
         removeRocket(id);
         diag?.on('hit', 'fusée');
-        if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig('Confettis !', 1000); vib([60, 40, 60]); shake = Math.max(shake, 0.6); }
+        if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig('Confettis !', 1000); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.confetti(); driftFx?.sound.puff(); }
       }
     }
     function removeOil(id) {
@@ -787,7 +821,7 @@ export default {
         critT[k] = 4; // écrasé : il se relève au bout de 4 s
         if (me.megaT > 0) { shake = Math.max(shake, 0.3); continue; }
         diag?.on('critter');
-        if (spinOut(1.0)) { showBig('Bougon !', 1000); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; }
+        if (spinOut(1.0)) { showBig('Bougon !', 1000); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
       }
     }
     function drawHazards() {
@@ -1039,6 +1073,18 @@ export default {
       if (target?.car) target.car.root.visible = camMode !== 2;
     }
 
+    // Effets plein écran qui durent (turbo, méga turbo, bombe) + tic-tac de la bombe
+    const speed3d = () => Math.hypot(me.vx, me.vy) * S;
+    function screenStep(dt, speed) {
+      const bomb = me.item === 'bombe' && me.bombT > 0 ? me.bombT : 0;
+      if (bomb && !paused) {
+        const per = bomb < 2 ? 0.25 : bomb < 4 ? 0.5 : 1;
+        const tk = Math.floor(bomb / per);
+        if (tk !== bombTick) { bombTick = tk; driftFx?.sound.tick(bomb < 2); }
+      } else bombTick = -1;
+      scrFx.frame(dt, { boost: me.boostS?.b || 0, mega: me.megaT > 0, bomb, speed });
+    }
+
     // Jauge de dérapage (à chaque image : elle doit être fluide)
     function updateDriftGauge() {
       const P = me.phys, T = TUNING.tiers;
@@ -1220,10 +1266,9 @@ export default {
       } else { itemBox.className = 't-item'; itemName.textContent = ''; if (shownItem) { strip.innerHTML = ''; shownItem = null; } }
       ink.classList.toggle('on', me.inkT > 0);
       ink.style.opacity = me.inkT > 0 ? String(Math.min(1, me.inkT / 1.2)) : '';
-      malus.textContent = me.badT > 0 ? '' : me.invertT > 0 ? `⇄ Commandes inversées ${Math.ceil(me.invertT)}` : me.flatT > 0 ? `Pneu crevé ${Math.ceil(me.flatT)}` : '';
       if (helpAuto && startAt && now > startAt + 8000) { helpOn = false; helpAuto = false; }
       help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
-      flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '') + (me.invertT > 0 ? ' invert' : '') + (me.item === 'bombe' ? ' bomb' : '');
+      flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
 
       rank.replaceChildren();
       all.forEach((x, i) => {
@@ -1272,6 +1317,13 @@ export default {
       if (!track || !circuit) return;
       const dt = Math.min(0.1, (ts - (last || ts)) / 1000);
       last = ts;
+      if (podium) {
+        podium.update(dt);
+        podium.render(renderer);
+        const sec = Math.max(0, Math.ceil((podiumEnd - performance.now()) / 1000));
+        if (sec !== podiumSec) { podiumSec = sec; podCount.textContent = sec > 0 ? `Résultats dans ${sec} s` : 'Résultats…'; }
+        return;
+      }
       // Physique à pas fixe (1/60 s) ; au plus 6 pas par image (si l'onglet a gelé, on ne rattrape pas tout).
       // Chaque pas lit les touches telles qu'elles étaient à son heure.
       let n = 0;
@@ -1349,6 +1401,7 @@ export default {
       circuit.followSun(view.x * S, view.y * S, dt, view.z || 0);
       drawHazards();
       renderer.render(circuit.scene, camera);
+      screenStep(dt, speed3d());
       updateDriftGauge();
       if (debugOn) updateDebug(dt);
       updateTune(dt);
@@ -1522,7 +1575,7 @@ export default {
       voteTimer = setInterval(tick, 250);
     }
 
-    if (TEST) window.__turbo = { me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    if (TEST) window.__turbo = { scrFx, startPodium, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
 
     return {
       onMessage(d) {
@@ -1635,7 +1688,7 @@ export default {
           removeOil(d.id);
         } else if (d.type === 'bomb') {
           if (d.to === api.me && !me.finished) {
-            if (me.shieldT > 0) { me.shieldT = 0; showBig('Bouclier !', 900); }
+            if (me.shieldT > 0) shieldBlock();
             else {
               // la bombe remplace l'objet qu'on avait ; pas de renvoi immédiat
               me.item = 'bombe'; me.uses = 1; me.rollT = 0; me.bombT = Math.max(2.5, d.t || 4); me.bombGrace = 1;
@@ -1644,14 +1697,16 @@ export default {
             }
           } else if (d.from !== api.me) api.toast(`${d.name} a refilé la bombe à ${d.toName} !`);
         } else if (d.type === 'zap') {
-          if (d.from === api.me) api.toast('Éclair lancé sur les karts devant toi !');
+          if (d.from === api.me) { api.toast('Éclair lancé sur les karts devant toi !'); scrFx.zapOut(); driftFx?.sound.whoosh(3); }
           else {
             const o = others.get(d.from);
             if (!me.finished && o && progress() > (o.p || 0)) {
               diag?.on('hit', 'éclair');
-              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200); }
+              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200); scrFx.zap(); driftFx?.sound.zap(); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
             }
           }
+        } else if (d.type === 'podium') {
+          startPodium(d);
         } else if (d.type === 'finish') {
           finishedIds.set(d.id, d.place);
           if (d.id === api.me) {
@@ -1689,6 +1744,7 @@ export default {
         document.removeEventListener('visibilitychange', onVis);
         for (const o of others.values()) o.car?.dispose();
         myCar?.dispose();
+        podium?.dispose();
         driftFx?.dispose();
         hzMesh?.dispose();
         circuit?.dispose();

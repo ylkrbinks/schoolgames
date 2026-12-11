@@ -486,6 +486,12 @@ Tests après corrections :
   décollait à 18 m/s au lieu de ~28 ; l'ancien modèle passait de justesse). Le cas « au ralenti » tombe toujours.
 - Tableau AVANT/APRÈS : dans le message de livraison.
 
-## Turbo — réglage par défaut « Dynamique » (en attente du OK)
+## Turbo — réglage par défaut « Dynamique » : fait (fusionné)
 - Nouveau préréglage par défaut, à mi-chemin entre « Équilibré » et « Arcade nerveux » ; « Équilibré » reste disponible dans F4.
 - Toutes les cibles du banc restent tenues (direction 133/133/100 ms, contre-braquage 217/267/300 ms, 0 oscillation) ; tous les tests passent.
+
+## Turbo — podium, chocs entre karts, effets à l'écran (en attente du OK)
+- Fin de course : le serveur annonce le podium (3 premiers : arrivés puis plus avancés) et affiche le tableau des scores 9 s après. Scène 3D à part (`course/podium.js`) : boîtes 1-2-3, personnages qui célèbrent, coupe, confettis, canons, fanfare, ta place.
+- Chocs entre karts (`kartPush`) : vitesse relative seulement, petit écartement plafonné, le cap suit la nouvelle direction. Choc par l'arrière 27 → 21 m/s : 21,3 m/s perdus avant, 4,0 après. Frottement sur le côté : plus de rebond ni de toupie (vérifié dans `npm run feel` et `tests/pilotage.test.mjs`).
+- Effets plein écran (`course/screenfx.js`) pour l'éclair (reçu / lancé), la bombe (compte à rebours, explosion), la fusée, l'huile, les Bougons, le bouclier, le turbo et le méga turbo ; sons associés dans `course/fx.js`.
+- Malus « Commandes inversées » et « Pneu crevé » retirés (jeu, ordis du serveur, diagnostic, tests) : il reste le Pot d'encre et la Bombe (malus ≈ 19 % des tirages en tête, 8 % derniers).

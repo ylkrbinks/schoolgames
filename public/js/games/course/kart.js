@@ -203,6 +203,12 @@ export function kartDrive(me, track, ctl, dt, o) {
 // Contacts avec les autres karts : on ne pousse que soi-même. Renvoie true s'il y a eu contact.
 // La séparation est étalée sur quelques pas (≈ 35 % par pas, mais jamais plus d'un demi-rayon de chevauchement)
 // et le rebond est amorti : pas de téléportation.
+// Choc entre deux karts : on se décale juste un peu, sans rebond ni toupie.
+// - séparation douce : une part du recouvrement à chaque pas (pas de bond d'un coup) ;
+// - vitesse : seule la vitesse RELATIVE compte (deux karts côte à côte à la même vitesse ne perdent rien) ;
+//   chacun prend la moitié de l'écart, plus un petit écartement (nudge), plafonné à maxDv par pas ;
+// - cap : le kart tourne avec sa nouvelle direction (turn), sinon la glisse ferait pivoter le kart.
+export const BUMP = { sep: 0.3, nudge: 12, maxDv: 15, turn: 1 }; // nudge, maxDv : unités/s (15 ≈ 1 m/s)
 export function kartPush(me, others, dt) {
   let hit = false;
   for (const o of others) {
@@ -211,11 +217,17 @@ export function kartPush(me, others, dt) {
     if (d > 0 && d < CAR_R * 2) {
       hit = true;
       const nx = dx / d, ny = dy / d, over = CAR_R * 2 - d;
-      const push = Math.max(over * 0.35, over - CAR_R * 0.5);
+      const push = over * BUMP.sep;
       me.x += nx * push;
       me.y += ny * push;
-      const into = me.vx * nx + me.vy * ny;
-      if (into < 0) { me.vx -= into * nx * 1.25; me.vy -= into * ny * 1.25; }
+      const rel = (me.vx - (o.vx || 0)) * nx + (me.vy - (o.vy || 0)) * ny; // > 0 : on s'éloigne déjà
+      const dv = Math.min(BUMP.maxDv, Math.max(0, (BUMP.nudge - rel) / 2));
+      if (dv <= 0) continue;
+      const a0 = Math.atan2(me.vy, me.vx), sp = Math.hypot(me.vx, me.vy);
+      me.vx += nx * dv;
+      me.vy += ny * dv;
+      // le kart suit sa nouvelle direction : il se décale sans glisser (sinon les pneus le font tourner)
+      if (BUMP.turn && sp > 60) { const d1 = Math.atan2(me.vy, me.vx) - a0; me.a += BUMP.turn * Math.atan2(Math.sin(d1), Math.cos(d1)); }
     }
   }
   return hit;

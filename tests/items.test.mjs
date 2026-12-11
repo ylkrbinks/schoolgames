@@ -4,7 +4,7 @@ import { CourseGame } from '../server/games/course.js';
 
 let fails = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ok   ' : '  ÉCHEC ') + msg); if (!cond) fails++; };
-const BAD = ['inverse', 'crevaison', 'encre', 'bombe'];
+const BAD = ['encre', 'bombe'];
 const KEYS = Object.keys(ITEM_ODDS);
 
 // petit générateur pseudo-aléatoire reproductible

@@ -18,6 +18,7 @@ const STEP = 1 / 60; // pas de la physique des pilotes de l'ordinateur
 const VOTE_MS = 15000;
 const COUNTDOWN_MS = 4000;
 const FINISH_WAIT_MS = 30000; // après le 1er joueur arrivé, les autres ont 30 s pour finir
+export const PODIUM_MS = 9000; // podium (top 3 qui célèbre) avant le tableau des scores
 const MAX_RACE_MS = 7 * 60000;
 const MAX_PAUSE_MS = 10 * 60000;
 const MAX_KARTS = 8;
@@ -288,7 +289,18 @@ export class CourseGame {
       ...this.finished.map((f) => ({ name: label(f.id), info: fmt(f.time) + (f.best ? ` · meilleur tour ${fmt(f.best)}` : '') })),
       ...rest.map((id) => ({ name: label(id), info: 'pas fini' })),
     ];
-    this.room.endGame(results);
+    // Podium : les 3 premiers (arrivés, puis les plus avancés) montent sur la boîte et célèbrent,
+    // puis le salon affiche le tableau des scores.
+    const order = [...this.finished.map((f) => ({ id: f.id, time: f.time })), ...rest.map((id) => ({ id, time: null }))];
+    this.podium = {
+      type: 'podium',
+      ms: PODIUM_MS,
+      top: order.slice(0, 3).map((o, k) => ({ id: o.id, place: k + 1, name: this.nameOf(o.id), time: o.time, bot: this.bots.has(o.id) })),
+      places: Object.fromEntries(order.map((o, k) => [o.id, k + 1])),
+      end: Date.now() + PODIUM_MS,
+    };
+    this.room.gbroadcast(this.podium);
+    this.podiumTimer = setTimeout(() => this.room.endGame(results), PODIUM_MS);
   }
 
   // ---------- messages des joueurs ----------
@@ -518,10 +530,8 @@ export class CourseGame {
       if (b.rollT <= 0) {
         const k = b.pending;
         b.itemT = 0.8 + Math.random() * 3;
-        if (k === 'inverse' || k === 'crevaison' || k === 'encre') {
+        if (k === 'encre') {
           if (b.shieldT > 0) b.shieldT = 0;
-          else if (k === 'inverse') b.wobT = 4;
-          else if (k === 'crevaison') b.flatT = 3.5;
           else b.wobT = 1.5; // encre : il voit mal, il zigzague un peu
         } else if (k === 'bombe') { b.item = 'bombe'; b.uses = 1; b.bombT = 6; b.bombGrace = 0.6; }
         else { b.item = k; b.uses = k === 'triple' ? 3 : 1; }
@@ -575,6 +585,7 @@ export class CourseGame {
   onRejoin(id) {
     if (this.phase === 'vote') this.sendVote(id);
     else this.sendInit(id);
+    if (this.podium) this.room.gsend(id, { ...this.podium, ms: Math.max(0, this.podium.end - Date.now()) });
   }
 
   onLeave(id) {
@@ -588,6 +599,7 @@ export class CourseGame {
     clearTimeout(this.voteTimer);
     clearTimeout(this.finishTimer);
     clearTimeout(this.endTimer);
+    clearTimeout(this.podiumTimer);
   }
 }
 

@@ -432,6 +432,53 @@ function wallScrape() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 10. Choc entre karts : par l'arrière (on rattrape plus lent) et sur le côté (on se frotte)
+//     L'autre kart roule tout droit à vitesse constante. On mesure la vitesse perdue, le cap, le lacet.
+// ---------------------------------------------------------------------------------------------
+function bump(kind, steerSign = 1) {
+  // même course avec et sans l'autre kart : on compare (vitesse, cap) pour isoler l'effet du choc
+  const run = (withOther) => {
+    const track = buildTrack(TRACKS[5]);
+    const me = initRide({ x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0 });
+    placeAt(me, track, 8, 0);
+    me.cp = 0;
+    me.phys.a = me.a;
+    const v0 = kind === 'rear' ? 400 : 350;
+    me.vx = Math.cos(me.a) * v0; me.vy = Math.sin(me.a) * v0;
+    Object.assign(me, { lastU: v0 * S, lap: -1 });
+    const fx = Math.cos(me.a), fy = Math.sin(me.a), lx = -fy, ly = fx;
+    const ov = kind === 'rear' ? 320 : 350;
+    const o = kind === 'rear'
+      ? { x: me.x + fx * 60, y: me.y + fy * 60, z: me.z, vx: fx * ov, vy: fy * ov }
+      : { x: me.x + lx * 40 * steerSign + fx * 4, y: me.y + ly * 40 * steerSign + fy * 4, z: me.z, vx: fx * ov, vy: fy * ov };
+    if (!withOther) o.z = 99;
+    const rec = recorder();
+    let contactAt = -1, bumps = 0;
+    for (let i = 0; i < 120; i++) {
+      const steer = kind === 'side' && i < 12 ? steerSign : 0;
+      KART.kartPre(me, { reverse: false });
+      const loc = KART.kartProbe(me, track);
+      KART.kartDrive(me, track, { throttle: 1, brake: 0, steer, drift: false, racing: true }, DT, { max: 430, boosting: false, boost: 0, spinning: false, finished: false, loc });
+      // l'autre kart se pousse lui aussi (comme dans le jeu), puis reprend sa ligne et sa vitesse
+      const k = Math.min(1, 3 * DT);
+      o.vx += (fx * ov - o.vx) * k; o.vy += (fy * ov - o.vy) * k;
+      o.x += o.vx * DT; o.y += o.vy * DT;
+      const mine = { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy };
+      if (KART.kartPush(me, [o], DT)) { bumps++; if (contactAt < 0) contactAt = i; }
+      if (withOther) KART.kartPush(o, [mine], DT);
+      rec.push({ a: me.a, vx: me.vx * S, vy: me.vy * S, c: me.phys });
+    }
+    return { log: rec.log, contactAt, bumps };
+  };
+  const A = run(true), B = run(false);
+  if (A.contactAt < 0) return null;
+  const c = A.contactAt, w = Math.min(A.log.length - 1, c + 18); // 0,3 s après le contact
+  let head = 0, rDiff = 0;
+  for (let i = c; i < A.log.length; i++) { head = Math.max(head, Math.abs(deg(wrap(A.log[i].a - B.log[i].a)))); rDiff = Math.max(rDiff, Math.abs(A.log[i].r - B.log[i].r)); }
+  return { contact: true, bumps: A.bumps, speedLost: B.log[w].sp - A.log[w].sp, headMax: head, yawRateMax: rDiff, ...jerkStats(A.log, c * DT, c * DT + 1) };
+}
+
+// ---------------------------------------------------------------------------------------------
 const R = {};
 const t0 = Date.now();
 R.accel = accel();
@@ -445,6 +492,8 @@ R.grass = grass();
 R.turbo = miniTurbo();
 R.det = determinism();
 R.wall = wallScrape();
+R.bumpRear = bump('rear');
+R.bumpSide = bump('side', 1) || bump('side', -1);
 R.tracks = args.quick ? [] : TRACKS.map((_, i) => ({ ...humanLaps(i), bot: botLaps(i) }));
 
 const f = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : '—');
@@ -462,6 +511,9 @@ console.log(`Herbe (entrée/sortie en virage) : à-coup lacet ${f(R.grass.yawAcc
 console.log(`Mini-turbo : à-coup au début ${f(R.turbo.jerkStart)} m/s³, à la fin ${f(R.turbo.jerkEnd)} m/s³, freinage à la fin ${f(R.turbo.brakeEnd, 1)} m/s²`);
 console.log(`Déterminisme : 10 fois identique ${R.det.same10 ? 'oui' : 'NON'} ; écart 30/60/144 images/s ${f(R.det.fpsSpread, 2)} m (${f(R.det.headSpread, 1)}°) ; images irrégulières ${f(R.det.jitterSpread, 2)} m`);
 console.log(`Mur frotté : ${R.wall.walls} pas au contact, inversions du lacet ${R.wall.yawFlips}, à-coup lacet ${f(R.wall.yawAccMax)} rad/s², ${f(R.wall.headStepMax, 2)}°/pas, vitesse gardée ${f(R.wall.speedKept * 100)} %`);
+const bl = (b) => (b ? `vitesse perdue ${f(b.speedLost, 1)} m/s, cap dévié ${f(b.headMax, 1)}°, lacet en plus ${f(b.yawRateMax, 2)} rad/s, à-coup lacet ${f(b.yawAccMax)} rad/s², ${b.bumps} pas au contact` : 'pas de contact');
+console.log(`Choc par l'arrière (27 → 21 m/s, effet du choc 0,3 s après) : ${bl(R.bumpRear)}`);
+console.log(`Choc sur le côté (23 m/s, coup de volant vers l'autre) : ${bl(R.bumpSide)}`);
 console.log('\nCircuits (pilote clavier, 3 tours ; temps moyen des 2 derniers) :');
 for (const t of R.tracks) console.log(`  ${t.track.padEnd(28)} tour ${f(t.lap, 2)} s (ordi ${f(t.bot, 2)} s) | lacet p99 ${f(t.yawAccP99)} max ${f(t.yawAccMax)} rad/s² | latéral p99 ${f(t.latJerkP99)} max ${f(t.latJerkMax)} m/s³ | ${f(t.headStepMax, 2)}°/pas | mur ${t.wallSteps} pas (${t.wallFlips} bascules) | aide ${t.aidSteps} (${t.aidFlips} bascules) | caisse : vitesse ${f(t.visRateMax)}°/s, à-coup p99 ${f(t.visJerkP99)} max ${f(t.visJerkMax)}°/s² | chutes ${t.falls}`);
 if (args.json) writeFileSync(args.json, JSON.stringify(R, null, 1));

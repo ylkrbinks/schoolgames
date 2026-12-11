@@ -264,9 +264,7 @@ class Tester extends Client {
       if (this.rollT <= 0) {
         const k = this.pending;
         this.st.items[k] = (this.st.items[k] || 0) + 1;
-        if (k === 'inverse') b.wobT = 4;
-        else if (k === 'crevaison') b.flatT = 3.5;
-        else if (k === 'encre') b.wobT = 1.5;
+        if (k === 'encre') b.wobT = 1.5;
         else if (k === 'bombe') { this.item = 'bombe'; this.uses = 1; this.bombT = 6; this.bombGrace = 0.6; }
         else { this.item = k; this.uses = k === 'triple' ? 3 : 1; this.itemAt = t + 600 + Math.random() * 1500; }
       }

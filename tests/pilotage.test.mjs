@@ -53,6 +53,10 @@ function flat(R, name, strict) {
   const t = R.turbo;
   check(t.jerkStart < 400 && t.jerkEnd < 100 && t.brakeEnd < 10, `mini-turbo : à-coup ${f(t.jerkStart)} / ${f(t.jerkEnd)} m/s³, ralentissement à la fin ${f(t.brakeEnd, 1)} m/s²`);
   check(R.grass.latJerkMax < 200, `entrée / sortie d'herbe : à-coup latéral ${f(R.grass.latJerkMax)} m/s³`);
+  // chocs entre karts : on se décale un peu, sans toupie ni grosse perte de vitesse (avant : 21 m/s perdus)
+  const br = R.bumpRear, bs = R.bumpSide;
+  check(br && br.speedLost < 6, `choc par l'arrière (27 → 21 m/s) : ${f(br?.speedLost, 1)} m/s perdus en 0,3 s (< 6)`);
+  check(bs && bs.speedLost < 4 && bs.headStepMax < 3 && bs.yawRateMax < 3, `choc sur le côté : ${f(bs?.speedLost, 1)} m/s perdus, ${f(bs?.headStepMax, 2)}°/pas, lacet en plus ${f(bs?.yawRateMax, 2)} rad/s`);
   const k = R.det;
   check(k.same10 && k.fpsSpread < 0.01 && k.jitterSpread < 0.01, `déterminisme : 10 fois identique, écart 30/60/144 images/s ${f(k.fpsSpread, 3)} m, images irrégulières ${f(k.jitterSpread, 3)} m`);
 }
