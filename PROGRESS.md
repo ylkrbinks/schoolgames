@@ -468,3 +468,20 @@ Tests après corrections :
   (TCP garde l'ordre), trou de la déconnexion volontaire compté comme une panne réseau.
 - Limite : dans le conteneur, Chrome sans carte graphique tourne à ~10 images/s ; la fluidité de l'image ne se
   mesure vraiment qu'avec `?diag` sur une vraie machine.
+
+## Turbo — refonte du pilotage : fait (en attente du OK)
+
+- Défauts signalés : mou, aléatoire, trop brusque, contre-braquage mauvais. Diagnostic d'abord avec un banc
+  (`tools/feel-turbo.mjs`, `npm run feel`), puis corrections, puis tests (`tests/pilotage.test.mjs`).
+- Physique (`course/drift.js`) : volant filtré (montée selon la vitesse, retour plus vif), courbe expo, braquage
+  selon la vitesse et limiteur de dérive avant ; pédales filtrées ; pneus avec relaxation ; contre-braquage assisté,
+  couple de rappel PD, amortissements du lacet et de la trajectoire ; bornes d'accélération angulaire ; dérapage
+  arcade du 2e ordre (entrée ~0,25 s, sortie ~0,28 s, angle stable 39°) ; frein/turbo continus.
+- Glue joueur (`course/kart.js`) : turbo lissé (montée 0,09 s, descente 0,6 s), adhérence/vitesse max du sol
+  lissées, caisse sur ressorts amortis, touches horodatées sur une grille fixe (même trajectoire à 30/60/144 img/s),
+  aide de route continue, poussées entre karts réparties. Murs (`ride.js`) : réalignement progressif.
+- `course.js` : boucle de touches horodatées, correction serveur estompée en 0,12 s, caméra continue (poids du
+  dérapage, décalage dans le virage, champ de vision selon le turbo lissé), panneau F4 et préréglages, à-coup en F3.
+- Test des raccourcis (`tests/tracks.test.mjs`) : le pilote du test ne freine plus juste avant le tremplin (il
+  décollait à 18 m/s au lieu de ~28 ; l'ancien modèle passait de justesse). Le cas « au ralenti » tombe toujours.
+- Tableau AVANT/APRÈS : dans le message de livraison.

@@ -26,6 +26,9 @@ export function placeAt(me, track, i, lat = 0) {
   me.phys = createCar(me.a);
 }
 
+const WALL_FADE = 0.25; // s : l'alignement sur le mur s'estompe sur cette durée
+const WALL_TURN = 2; // rad/s : vitesse maxi de cet alignement
+
 // Où est la voiture avant le pas (sol, type de sol, sur la route ?) : sert aux réglages du modèle de pneus.
 export function probe(me, track) {
   const loc = locate(track, me.x, me.y, me.z, { idx: me.idx, sc: me.sc, scIdx: me.scIdx }, CAR_R);
@@ -36,7 +39,10 @@ export function probe(me, track) {
   // Le côté « lat > 0 » de la piste est à droite du pilote dans la scène 3D (y du plan -> z de la scène).
   const [tx, ty] = p.tangents[nr.j];
   const along = Math.cos(me.a) * tx + Math.sin(me.a) * ty; // 1 : dans le sens de la piste, -1 : à l'envers
-  me.bank = (p.bank[nr.j] || 0) * along;
+  // dévers interpolé le long du segment (pas de marche d'un point de la piste au suivant)
+  const k = p.closed ? (nr.j + 1) % p.N : Math.min(p.N - 1, nr.j + 1);
+  const t = nr.t || 0;
+  me.bank = ((p.bank[nr.j] || 0) * (1 - t) + (p.bank[k] || 0) * t) * along;
   return loc;
 }
 
@@ -59,18 +65,24 @@ export function rideStep(me, track, dt) {
       me.x = nr.px + nx * loc.limit;
       me.y = nr.py + ny * loc.limit;
       const out = me.vx * nx + me.vy * ny;
-      if (out > 0) { me.vx -= out * nx * 1.2; me.vy -= out * ny * 1.2; }
+      if (out > 0) { me.vx -= out * nx * 1.15; me.vy -= out * ny * 1.15; } // rebond amorti
       const rub = Math.exp(-1.2 * dt);
       me.vx *= rub; me.vy *= rub;
       ev.push(['wall', Math.max(0, out)]);
-      // le kart se remet dans l'axe de la route
+      // le kart se remet dans l'axe de la route : en douceur, et cela continue un instant après le contact
+      // (pas de claquement quand le contact s'allume et s'éteint d'un pas à l'autre)
       const [tx, ty] = p.tangents[nr.j];
       const fwd = Math.cos(me.a) * tx + Math.sin(me.a) * ty >= 0 ? 1 : -1;
-      let da = Math.atan2(ty * fwd, tx * fwd) - me.a;
-      da = Math.atan2(Math.sin(da), Math.cos(da));
-      me.a += da * Math.min(1, dt * 4);
+      me.wallTan = [tx * fwd, ty * fwd];
+      me.wallT = WALL_FADE;
       loc = locate(track, me.x, me.y, me.z, { idx: me.idx, sc: me.sc, scIdx: me.scIdx }, CAR_R);
     }
+  }
+  if (me.wallT > 0 && me.wallTan) {
+    const w = me.wallT / WALL_FADE;
+    const da = Math.atan2(Math.sin(Math.atan2(me.wallTan[1], me.wallTan[0]) - me.a), Math.cos(Math.atan2(me.wallTan[1], me.wallTan[0]) - me.a));
+    me.a += Math.max(-WALL_TURN, Math.min(WALL_TURN, da * 4 * w)) * dt;
+    me.wallT = Math.max(0, me.wallT - dt);
   }
 
   // Altitude : on suit le sol, on décolle s'il se dérobe plus vite que la chute, on retombe sous la gravité
