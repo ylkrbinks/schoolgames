@@ -7,11 +7,13 @@
 //   11° à l'arrière), puis retombe : au-delà, le pneu glisse et tient moins (formule « magique » simplifiée).
 // - Adhérence longitudinale (accélérer, freiner) et latérale (tourner) sont séparées, mais partagent la même
 //   limite (cercle d'adhérence) : accélérer fort en virage fait décrocher l'arrière.
-// - Dérapage « arcade » : appuyer sur Dérapage fait sauter le kart ; si l'on tourne pendant ce petit saut,
-//   le kart part en dérapage de ce côté, et ce côté est verrouillé tant qu'on garde le bouton.
-//   Pendant le dérapage, gauche/droite règlent la courbe : braquer vers l'intérieur la resserre (et charge
-//   plus vite), braquer vers l'extérieur l'élargit, sans jamais en sortir. L'élan est conservé.
-//   Relâcher le bouton termine le dérapage : le kart se redresse et lâche son mini-turbo.
+// - Dérapage « arcade », sur le principe des jeux de kart classiques, sans saut : bouton Dérapage tenu + une
+//   direction = dérapage de ce côté (peu importe l'ordre), et ce côté reste verrouillé tant qu'on garde le bouton.
+//   Pendant le dérapage, gauche/droite règlent la courbe : vers l'intérieur elle se resserre et le kart s'incline
+//   davantage (la jauge monte plus vite) ; vers l'extérieur elle s'élargit jusqu'à presque une ligne droite et
+//   le kart se remet presque droit, sans sortir du dérapage. L'élan est conservé.
+//   Relâcher le bouton termine le dérapage : le kart se redresse et lâche son mini-turbo. Hors de la route, la
+//   jauge ne monte pas. Pour enchaîner un nouveau dérapage, on relâche puis on réappuie.
 // - Un couple stabilisateur tient l'angle de dérive sous ~60° : pas de tête-à-queue en conduite normale.
 // - Jauge de dérapage : 3 paliers (bleu, orange, violet) qui donnent un mini-turbo à la sortie.
 
@@ -38,24 +40,22 @@ export const TUNING = {
   // Dérapage (arcade)
   gripReturn: 2.6, // vitesse de retour d'adhérence arrière (1/s)
   driftMinSpeed: 9, // m/s
-  hopWindow: 0.4, // s : après l'appui sur Dérapage, temps pour choisir le côté (pendant le petit saut)
-  hopTime: 0.24, // s : durée du petit saut (affichage)
   // Courbe du dérapage, en accélération latérale (m/s²) : vers l'extérieur / sans braquer / vers l'intérieur
-  driftLat: [3, 25, 41],
+  driftLat: [5, 24, 42],
   driftTurnMax: 2.3, // rad/s : rotation maxi de la trajectoire (basse vitesse)
-  targetMin: 0.02, // angle du kart par rapport à sa trajectoire en contre-braquant (le kart se remet droit)…
-  targetMax: 0.66, // … et en braquant vers l'intérieur (≈ 38°)
-  angleRate: 1.7, // rad/s : vitesse de changement de cet angle
-  counterRate: 7, // rad/s : en contre-braquant, le kart se remet droit plus vite
-  counterExit: 0.35, // s : contre-braquage franc tenu aussi longtemps = fin du dérapage (kart remis droit)
-  driftSteerLag: 8, // 1/s : douceur du volant pendant le dérapage
+  targetMin: 0.1, // angle du kart par rapport à sa trajectoire vers l'extérieur (≈ 6° : presque droit)…
+  targetMid: 0.42, // … sans braquer (≈ 24°)…
+  targetMax: 0.68, // … et vers l'intérieur (≈ 39°)
+  angleRate: 3.2, // rad/s : vitesse de changement de cet angle
+  driftSteerLag: 12, // 1/s : douceur du volant pendant le dérapage
+  charge: [0.55, 1, 1.35], // vitesse de la jauge : vers l'extérieur / sans braquer / vers l'intérieur
   driftDecay: 0.04, // en dérapage avec les gaz, la vitesse baisse d'au plus 4 %/s (élan conservé)
-  straighten: 0.25, // s : redressement à la sortie du dérapage
+  straighten: 0.18, // s : redressement à la sortie du dérapage
   maxAngle: 1.06, // ≈ 61° : au-delà de 90 % de cet angle (≈ 55°), le couple stabilisateur devient très fort
   spinAngle: 1.45, // ≈ 83° : tête-à-queue (ne doit pas arriver en conduite normale)
   // Jauge (secondes de dérapage « pondérées ») et mini-turbos
-  tiers: [1.0, 2.1, 3.4],
-  tierBoost: [0.45, 0.85, 1.3], // secondes de turbo à la sortie
+  tiers: [0.75, 1.6, 2.7], // ≈ 0,6 / 1,2 / 2 s en braquant vers l'intérieur
+  tierBoost: [0.5, 0.95, 1.45], // secondes de turbo à la sortie
   lowSpeed: 3, // m/s : en dessous, modèle cinématique (pas de dérive) pour éviter les instabilités
   subStep: 1 / 240, // pas interne maximal (s) : même résultat à 30, 60 ou 144 images/s
 };
@@ -83,7 +83,7 @@ export function createCar(a = 0) {
     beta: 0, // angle de dérapage (rad)
     slipF: 0, slipR: 0, // angles de dérive (rad)
     vRot: 0, vh: undefined, // rotation de la direction du mouvement
-    hbT: 0, hbWas: false, hopT: 9, // temps depuis l'appui sur Dérapage, depuis le dernier saut
+    hbT: 0, hbWas: false, armed: false, // bouton Dérapage tenu depuis ; appui pas encore utilisé
     dsteer: 0, // volant lissé pendant le dérapage
     shockT: 0, // temps restant après un choc pendant le dérapage (angle qui change plus doucement)
     boostOut: 0, // mini-turbo gagné à cette image (secondes), lu puis remis à 0 par le jeu
@@ -115,9 +115,9 @@ function subStep(c, input, dt, env, T) {
   const thr = clamp(input.throttle || 0, 0, 1), brk = clamp(input.brake || 0, 0, 1);
   const hb = !!input.handbrake;
   c.hbT = hb ? (c.hbT || 0) + dt : 0;
-  c.hopT = (c.hopT ?? 9) + dt;
-  // appui sur Dérapage : petit saut (comme en arcade), sauf en tête-à-queue ou presque à l'arrêt
-  if (hb && !c.hbWas && c.u > 3 && c.state !== 'spin' && !env.noDrift) { c.hopT = 0; c.events.push('hop'); }
+  // chaque appui sur Dérapage peut lancer un dérapage (un seul) ; relâcher le désarme
+  if (hb && !c.hbWas) c.armed = true;
+  if (!hb) c.armed = false;
   c.hbWas = hb;
 
   // Volant : angle maxi qui diminue avec la vitesse
@@ -193,27 +193,28 @@ function subStep(c, input, dt, env, T) {
   const ang = Math.abs(c.beta);
   c.stateT += dt;
   if (c.state === 'grip' || c.state === 'recover') {
-    // entrée : bouton Dérapage tenu, côté choisi pendant le petit saut, assez de vitesse
+    // entrée : bouton Dérapage tenu (appui pas encore utilisé) + une direction, assez de vitesse
     const ready = c.state === 'grip' || c.stateT > T.straighten;
-    if (ready && hb && c.hbT <= T.hopWindow && !env.noDrift && c.u > T.driftMinSpeed && Math.abs(steerIn) > 0.3) {
+    if (ready && hb && c.armed && !env.noDrift && c.u > T.driftMinSpeed && Math.abs(steerIn) > 0.3) {
       c.state = 'drift';
+      c.armed = false;
       c.dir = Math.sign(steerIn);
-      c.dsteer = steerIn; c.shockT = 0; c.counterT = 0;
+      c.dsteer = steerIn; c.shockT = 0;
       c.stateT = 0; c.gauge = 0; c.tier = 0; c.peak = 0;
       c.events.push('enter');
     } else if (c.state === 'recover' && c.stateT > T.straighten + 0.05) { c.state = 'grip'; c.stateT = 0; c.dir = 0; }
   } else if (drifting) {
     c.peak = Math.max(c.peak, ang);
     // la jauge monte avec le temps passé en dérapage, plus vite en braquant vers l'intérieur
-    // (contre un mur ou presque à l'arrêt, elle ne monte pas)
+    // (hors de la route, contre un mur ou presque à l'arrêt, elle ne monte pas)
     const into = clamp(c.dsteer * c.dir, -1, 1);
-    if (-c.beta * c.dir > 0.12) c.gauge += dt * (0.75 + 0.5 * Math.max(0, into)) * clamp((c.u - 6) / 10, 0, 1);
+    const [cOut, cMid, cIn] = T.charge;
+    const rate = into < 0 ? cMid + (cMid - cOut) * into : cMid + (cIn - cMid) * into;
+    if (-c.beta * c.dir > 0.04 && surf >= 0.85) c.gauge += dt * rate * clamp((c.u - 6) / 10, 0, 1);
     const tier = c.gauge >= T.tiers[2] ? 3 : c.gauge >= T.tiers[1] ? 2 : c.gauge >= T.tiers[0] ? 1 : 0;
     if (tier > c.tier) { c.tier = tier; c.events.push('tier'); }
     const slow = Math.hypot(c.u, c.v) < T.driftMinSpeed * 0.6;
-    // contre-braquage franc (← pendant un dérapage à droite, et inversement) : le kart se remet droit
-    c.counterT = steerIn * c.dir < -0.5 ? (c.counterT || 0) + dt : 0;
-    if (!hb || slow || brk > 0.5 || c.counterT > T.counterExit) {
+    if (!hb || slow || brk > 0.5) {
       // bouton relâché : mini-turbo selon le palier atteint (rien si l'on freine ou si l'on a calé)
       if (c.tier && !slow && brk <= 0.5) c.boostOut = Math.max(c.boostOut, T.tierBoost[c.tier - 1]);
       c.state = 'recover'; c.stateT = 0; c.gauge = 0; c.tier = 0;
@@ -253,8 +254,7 @@ function arcade(c, dt, env, T, o) {
   if (drifting) {
     if (shocked) c.shockT = 0.3;
     c.shockT = Math.max(0, (c.shockT || 0) - dt);
-    // volant lissé ; le contre-braquage, lui, répond tout de suite
-    c.dsteer += (o.steerIn - c.dsteer) * Math.min(1, dt * (o.steerIn * c.dir < -0.3 ? 30 : T.driftSteerLag));
+    c.dsteer += (o.steerIn - c.dsteer) * Math.min(1, dt * T.driftSteerLag); // volant lissé
     const into = clamp(c.dsteer * c.dir, -1, 1); // −1 vers l'extérieur … +1 vers l'intérieur
     const [lo, mid, hi] = T.driftLat;
     const lat = (into < 0 ? mid + (mid - lo) * into : mid + (hi - mid) * into) * Math.max(0.6, surf);
@@ -262,9 +262,9 @@ function arcade(c, dt, env, T, o) {
     // angle actuel du kart par rapport à sa trajectoire (positif = nez tourné vers l'intérieur)
     let cur = c.dir * Math.atan2(Math.sin(c.a - h), Math.cos(c.a - h));
     cur = clamp(cur, -0.3, T.maxAngle * 0.95);
-    const tgt = T.targetMin + (T.targetMax - T.targetMin) * (into + 1) / 2;
-    const rate = (into < -0.2 && tgt < cur ? T.counterRate : T.angleRate) * (c.shockT > 0 ? 0.45 : 1);
-    cur += clamp((tgt - cur) * (into < -0.2 ? 16 : 6) * dt, -rate * dt, rate * dt);
+    const tgt = into < 0 ? T.targetMid + (T.targetMid - T.targetMin) * into : T.targetMid + (T.targetMax - T.targetMid) * into;
+    const rate = T.angleRate * (c.shockT > 0 ? 0.45 : 1);
+    cur += clamp((tgt - cur) * 8 * dt, -rate * dt, rate * dt);
     h += c.dir * turn * dt;
     c.a = h + c.dir * cur;
     c.rearGrip = 0.55;
