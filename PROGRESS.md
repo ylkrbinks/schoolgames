@@ -17,7 +17,8 @@ dans cette même session). À annuler quand tout est terminé.
 | B — Lagon : tour et toits redevenus accessibles | fait |
 | B — test « passages et points d'apparition dégagés » | fait (7/7 cartes) |
 | B — Station : nouveau style | non fait (garde son rendu actuel, voir problèmes ouverts) |
-| C1 — drift | à faire |
+| B — revue indépendante (sous-agent) | faite, 6 points sur 7 corrigés |
+| C1 — drift | fait |
 | C2 — circuit 1 | à faire |
 | C2 — circuit 2 | à faire |
 | C2 — circuit 3 | à faire |
@@ -140,6 +141,70 @@ Densité d'objets : 1 petit objet pour 52 à 80 m² selon la carte (règle deman
 - Qualité basse : plus de contours, doit rester lisible.
 - Les nouveaux abris des grandes cartes (Lagon, Temple, Médina, Sommet, Skatepark) : rien ne doit gêner un passage.
 
+## B — revue indépendante (sous-agent) : corrigée
+
+1. Contours noirs dans les feuillages (sapins, arbres ronds) : enlevés, gardés sur troncs et bâtiments. **Corrigé.**
+2. Tour du Lagon : poteaux et toit trop bas (on se cognait la tête). Remontés de 3,2 à 3,9 m. **Corrigé.**
+3. Contour décalé sur les objets tournés et mis à l'échelle (normale mal transformée). Rotation seule. **Corrigé.**
+4. Ombres au pied des murs dessinées à l'envers (invisibles d'en haut) et posées aussi sur des objets en hauteur.
+   Sens inversé, ombres seulement au sol. **Corrigé** ; petites coutures entre murs alignés : restent (mineur).
+5. Plage du Lagon recouvrait l'eau du lagon. Remplacée par un cadre de 4 bandes : l'eau se voit. **Corrigé.**
+6. Abris placés en face d'un point d'apparition (on apparaissait le nez dans une caisse) : un cône de 8 m devant chaque
+   apparition (et son symétrique) reste vide ; les abris ne se posent que sur un sol d'au moins 5 m. **Corrigé.**
+7. Petits écarts de teinte entre deux matériaux voisins : laissé (très faible impact).
+
+Tests après correctifs : collisions (toutes cartes) OK, passages 7/7 OK, `node --check` OK, captures vérifiées.
+
+## C1 — drift de la voiture : fait
+
+### Pourquoi l'ancien drift ne marchait pas
+- Le virage en drift était **scripté** : vitesse de rotation imposée (`0,7 + 0,55 × braquage`), sans lien avec les pneus.
+- Une **poussée latérale artificielle** (18) faisait glisser la voiture : elle partait de côté sans raison physique.
+- L'angle de la carrosserie était **seulement visuel** (`driftVis`) : ce qu'on voyait ne correspondait pas à la trajectoire.
+- Pas d'angle de dérive par essieu, pas de saturation des pneus : impossible de contre-braquer vraiment, et la sortie
+  du drift était un simple interrupteur (on « collait » d'un coup).
+
+### Ce qui a changé
+- `public/js/games/course/drift.js` (nouveau, sans DOM) : modèle « vélo » à deux essieux.
+  - Adhérence longitudinale et latérale séparées ; angle de dérive avant et arrière ; courbe de force qui monte puis
+    retombe (formule de type « magic formula ») ; tous les réglages dans un objet `TUNING`.
+  - Frein à main ou virage serré à haute vitesse : l'adhérence arrière baisse, l'élan est conservé.
+  - Contre-braquage efficace ; couple stabilisateur ; angle limité à ~55–60° ; sortie progressive (état « reprise »).
+  - Chaque pas est découpé en sous-pas de 1/240 s (pneus raides, calcul stable) ; garde-fous NaN, arrêt, pas de marche arrière non voulue.
+- `course.js` : la voiture locale utilise ce modèle. Pas fixe de 60 Hz avec interpolation de l'affichage.
+  Le réseau ne change pas (position envoyée à 15 Hz comme avant).
+- Jauge de drift à 3 niveaux (bleu → orange → violet) ; turbo en sortie selon le niveau atteint.
+- Caméra : lissage, décalage vers l'intérieur du virage, champ de vision qui s'ouvre avec la vitesse, léger tremblement.
+- `public/js/games/course/fx.js` (nouveau) : fumée (pool de 96 particules), traces de pneus (700 segments en boucle),
+  bruit de crissement WebAudio dont la hauteur suit le glissement, petits sons de niveau et de turbo, vibration
+  sur téléphone. Étincelles bleues / orange / violettes.
+- **F3** : panneau de debug (vitesse, angle de dérive, vitesse de lacet, dérive avant/arrière, adhérence arrière,
+  braquage, état, jauge, niveau, turbo).
+
+### Tests (`tests/drift.test.mjs`, dans `node tests/run.mjs`)
+| Test | Résultat |
+|---|---|
+| Courbe de pneu : pic entre 4° et 20°, puis baisse | OK |
+| Drift droite et gauche : entrée, 3 s tenu, contre-braquage, sortie | OK : entrée 3,0 s, sortie 6,9 s, angle 47–51°, 23,9 → 19,4 m/s |
+| Niveaux 1 → 2 → 3 dans l'ordre, turbo en sortie | OK (1,3 s de turbo) |
+| Indépendance à la cadence 30 / 60 / 120 / 144 Hz | OK (écart 0,30 / 0,10 / 0 / 0,15 m) |
+| 40 conduites aléatoires : jamais NaN, jamais vitesse < 0, jamais bloqué, aucun tête-à-queue | OK |
+| Pas de 5 s, vitesse NaN, arrêt complet | OK |
+
+Pilote automatique dans le vrai jeu (navigateur), un tour complet :
+| Circuit | Mode | Murs touchés | Drifts | Moyenne |
+|---|---|---|---|---|
+| 1 | avec drift | 2 | 17 | 79 km/h |
+| 1 | sans drift | 0 | 4 | 74 km/h |
+| 2 | avec drift | 0 | 15 | 79 km/h |
+| 3 | avec drift | 0 | 19 | 79 km/h |
+| 3 | sans drift | 0 | 7 | 77 km/h |
+
+### À valider à la main
+- Le ressenti : est-ce trop facile / trop glissant ? (réglages dans `TUNING`, en haut de `drift.js`).
+- Le son du crissement (volume, hauteur) et la vibration sur un vrai téléphone.
+- La caméra en drift (décalage, tremblement) : pas trop gênante ?
+
 ## Décisions prises à ta place
 
 - Mode autonome : pas d'attente de « suivante », ni de capture validée avant commit (consigne prioritaire de la nuit).
@@ -153,9 +218,10 @@ Densité d'objets : 1 petit objet pour 52 à 80 m² selon la carte (règle deman
 
 - Départ : `83076f0` (main).
 - A + revue : `e06b6aa`.
-- B : voir le dernier commit « Arène : abris fixes… ».
+- B : voir le dernier commit « Arène : abris fixes… », puis « Arène : corrections de la relecture ».
+- C1 : `1c52782` (+ revue, voir plus bas).
 
 ## Problèmes ouverts / prochaines actions
 
 - Station Fantôme : à passer au même style (palette + contours) plus tard.
-- Reprise à partir de : C1 (drift).
+- Reprise à partir de : revue C1 (sous-agent), puis C2 (plan des sections, puis les 3 circuits).

@@ -652,7 +652,15 @@ function coverProps(map) {
   if (!units || !map.scale) return map;
   const B = map.boxes, SP = map.spawns.ffa;
   const [bx0, bz0, bx1, bz1] = map.bounds;
-  const groundAt = (x, z) => { let top = -Infinity; for (const b of B) if (!b[7] && x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && b[4] <= 0.15) top = Math.max(top, b[4]); return top; };
+  // sol = grande dalle (pas une planche de ponton posée sur l'eau)
+  const groundAt = (x, z) => { let top = -Infinity; for (const b of B) if (!b[7] && x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && b[4] <= 0.15 && Math.min(b[3] - b[0], b[5] - b[2]) >= 5) top = Math.max(top, b[4]); return top; };
+  // rien juste devant un point d'apparition (cône de 8 m, ±40°) : on doit voir où l'on va
+  const ALL = [...SP, ...map.spawns.a, ...map.spawns.b];
+  const inView = (x, z) => ALL.some((p) => {
+    const dx = x - p[0], dz = z - p[2], d = Math.hypot(dx, dz);
+    if (d > 8 || d < 0.01) return false;
+    return (dx * -Math.sin(p[3] || 0) + dz * -Math.cos(p[3] || 0)) / d > Math.cos(0.7);
+  });
   const nearCover = (x, z, r) => B.some((b) => !b[7] && b[4] > 0.8 && b[1] < 2 && b[4] - b[1] >= 0.9 && Math.hypot(Math.max(b[0] - x, 0, x - b[3]), Math.max(b[2] - z, 0, z - b[5])) < r);
   const STEP = 8.5;
   let row = 0;
@@ -671,6 +679,8 @@ function coverProps(map) {
       if (ux1 > -1 || uz0 < bz0 + 1 || uz1 > bz1 - 1 || ux0 < bx0 + 1) continue;
       if (parts.some((p) => Math.abs(groundAt((p[0] + p[3]) / 2, (p[2] + p[5]) / 2) - g) > 0.01)) continue;
       if (!isFree(B, SP, ux0, uz0, ux1, uz1, 2.2, g, 2.4)) continue;
+      const ucx = (ux0 + ux1) / 2, ucz = (uz0 + uz1) / 2;
+      if (inView(ucx, ucz) || inView(-ucx, -ucz)) continue;
       for (const [x0, y0, z0, x1, y1, z1, m] of parts) B.push([x0, y0, z0, x1, y1, z1, m], [-x1, y0, -z1, -x0, y1, -z0, m]);
     }
   }

@@ -175,7 +175,7 @@ function wedgeGeo(L, H, W, dir) {
 const CHUNK = 40;
 function painter() {
   const buckets = new Map();
-  const v = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color(), nm = new THREE.Matrix3();
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color(), nm = new THREE.Matrix3(), rm = new THREE.Matrix4();
   const get = (key, x, z) => {
     const k = key + '#' + Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
     let b = buckets.get(k);
@@ -188,6 +188,9 @@ function painter() {
     const g = geo.index ? geo.toNonIndexed() : geo;
     const pos = g.attributes.position, nor = g.attributes.normal;
     if (mtx) nm.getNormalMatrix(mtx);
+    // contour : la coque est gonflée le long de sa normale ; on ne garde que la rotation, sinon une dalle
+    // fine et large (échelle très inégale) n'est presque pas gonflée sur les côtés
+    if (mtx && key === 'ink') rm.extractRotation(mtx);
     v.fromBufferAttribute(pos, 0);
     if (mtx) v.applyMatrix4(mtx);
     const B = get(key, v.x, v.z);
@@ -195,7 +198,7 @@ function painter() {
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       n.fromBufferAttribute(nor, i);
-      if (mtx) { v.applyMatrix4(mtx); n.applyMatrix3(nm).normalize(); }
+      if (mtx) { v.applyMatrix4(mtx); if (ink) n.transformDirection(rm); else n.applyMatrix3(nm).normalize(); }
       B.P.push(v.x, v.y, v.z);
       B.N.push(n.x, n.y, n.z);
       if (ink) continue;
@@ -241,7 +244,7 @@ const propShade = (y0, h) => (p, n, c) => {
 
 // ---------- formes de base (facettes nettes) ----------
 function shapes() {
-  const facets = (g) => { const f = g.toNonIndexed(); f.computeVertexNormals(); g.dispose(); return f; };
+  const facets = (g) => { const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); if (f !== g) g.dispose(); return f; };
   const S = {
     box: new THREE.BoxGeometry(1, 1, 1),
     cyl6: facets(new THREE.CylinderGeometry(0.5, 0.5, 1, 6)),
@@ -310,11 +313,12 @@ export function buildWorld(map, quality, renderer) {
   };
   const aoWall = (x0, z0, x1, z1, y, side, w = 0.9) => {
     const Y = y + 0.012;
-    const U = [[0.75, 0], [0.75, 0], [0.75, 1], [0.75, 1]];
-    if (side === 's') quad('ao', [x1, Y, z0], [x0, Y, z0], [x0, Y, z0 - w], [x1, Y, z0 - w], [0, 1, 0], WHITE, U);
-    if (side === 'n') quad('ao', [x0, Y, z1], [x1, Y, z1], [x1, Y, z1 + w], [x0, Y, z1 + w], [0, 1, 0], WHITE, U);
-    if (side === 'w') quad('ao', [x0, Y, z0], [x0, Y, z1], [x0 - w, Y, z1], [x0 - w, Y, z0], [0, 1, 0], WHITE, U);
-    if (side === 'e') quad('ao', [x1, Y, z1], [x1, Y, z0], [x1 + w, Y, z0], [x1 + w, Y, z1], [0, 1, 0], WHITE, U);
+    // (sens trigonométrique vu d'en haut ; la texture est retournée à l'envoi : v = 1 contre le mur)
+    const U = [[0.75, 1], [0.75, 1], [0.75, 0], [0.75, 0]];
+    if (side === 's') quad('ao', [x0, Y, z0], [x1, Y, z0], [x1, Y, z0 - w], [x0, Y, z0 - w], [0, 1, 0], WHITE, U);
+    if (side === 'n') quad('ao', [x1, Y, z1], [x0, Y, z1], [x0, Y, z1 + w], [x1, Y, z1 + w], [0, 1, 0], WHITE, U);
+    if (side === 'w') quad('ao', [x0, Y, z1], [x0, Y, z0], [x0 - w, Y, z0], [x0 - w, Y, z1], [0, 1, 0], WHITE, U);
+    if (side === 'e') quad('ao', [x1, Y, z0], [x1, Y, z1], [x1 + w, Y, z1], [x1 + w, Y, z0], [0, 1, 0], WHITE, U);
   };
   // Liseré clair (ou lumineux) sur le pourtour du dessus d'une plateforme
   const rim = (x0, z0, x1, z1, y, col, key = 'plain|flat', W = 0.07) => {
@@ -358,7 +362,8 @@ export function buildWorld(map, quality, renderer) {
     part(S.cyl6, x, y + h * 0.15, z, bark2, { sx: 0.34, sy: h * 0.3, sz: 0.34, ink: false });
     for (let i = 0; i < 3; i++) {
       const r = 3.2 - i * 0.85, ch = h * 0.36, yb = y + h * 0.22 + i * h * 0.2;
-      part(S.cone8, x, yb + ch / 2, z, leafA, { sx: r, sy: ch, sz: r, ry: i * 0.4 });
+      // pas de contour : la caméra peut entrer dans le feuillage (contour vu de l'intérieur = écran plein)
+      part(S.cone8, x, yb + ch / 2, z, leafA, { sx: r, sy: ch, sz: r, ry: i * 0.4, ink: false });
       if (snowy) part(S.cone8, x, yb + ch * 0.78, z, color(0xf6f9ff), { sx: r * 0.5, sy: ch * 0.45, sz: r * 0.5, ry: i * 0.4, ink: false });
     }
   };
@@ -390,8 +395,8 @@ export function buildWorld(map, quality, renderer) {
     aoBlob(x0, z0, x1, z1, y0, 0.3);
   };
   const CAR_PAINT = [0xe5484d, 0x3b82f6, 0xf2b705, 0x22a06b, 0xf4f4f5, 0x2b2f3a];
-  const roofPyr = (x0, z0, x1, z1, y, over, rise, col) => {
-    part(S.pyr4, (x0 + x1) / 2, y + rise / 2, (z0 + z1) / 2, col, { sx: x1 - x0 + over * 2, sy: rise, sz: z1 - z0 + over * 2, pat: 'plank', y0: y, h: rise });
+  const roofPyr = (x0, z0, x1, z1, y, over, rise, col, ink = true) => {
+    part(S.pyr4, (x0 + x1) / 2, y + rise / 2, (z0 + z1) / 2, col, { sx: x1 - x0 + over * 2, sy: rise, sz: z1 - z0 + over * 2, pat: 'plank', y0: y, h: rise, ink });
   };
 
   P.crate = (b, col) => {
@@ -497,13 +502,14 @@ export function buildWorld(map, quality, renderer) {
     const [x0, y0, z0, x1, y1, z1] = b;
     boxPart(x0, y0, z0, x1, y1, z1, color(matLook(look, 'tower')[0]), { pat: 'tile' });
     rim(x0, z0, x1, z1, y1, pal.acc, 'glow');
-    for (const px of [x0 + 0.12, x1 - 0.12]) for (const pz of [z0 + 0.12, z1 - 0.12]) boxPart(px - 0.1, y1, pz - 0.1, px + 0.1, y1 + 3.2, pz + 0.1, color(0x7a5233));
-    roofPyr(x0, z0, x1, z1, y1 + 3.2, 0.6, 1.8, color(matLook(look, 'thatch')[0]));
+    // toit au-dessus du plus haut saut (œil à ~3,4 m au-dessus du plancher), poteaux sans contour
+    for (const px of [x0 + 0.12, x1 - 0.12]) for (const pz of [z0 + 0.12, z1 - 0.12]) boxPart(px - 0.1, y1, pz - 0.1, px + 0.1, y1 + 3.9, pz + 0.1, color(0x7a5233), { ink: false });
+    roofPyr(x0, z0, x1, z1, y1 + 3.9, 0.6, 1.8, color(matLook(look, 'thatch')[0]), false);
   };
   P.thatch = (b) => {
     const [x0, y0, z0, x1, y1, z1] = b;
     boxPart(x0, y0, z0, x1, y1, z1, color(matLook(look, 'plank')[0]), { pat: 'plank' });
-    roofPyr(x0, z0, x1, z1, y1, 0.5, 1.6, color(matLook(look, 'thatch')[0]));
+    roofPyr(x0, z0, x1, z1, y1, 0.5, 1.6, color(matLook(look, 'thatch')[0]), false);
   };
   P.planter = (b, col) => {
     const [x0, y0, z0, x1, y1, z1] = b;
@@ -549,13 +555,13 @@ export function buildWorld(map, quality, renderer) {
     for (let s = -L / 2 + 2; s < L / 2 - 1; s += 3.2 + hash2(s, x0) * 2.5) {
       const r = 1.8 + hash2(s, z0) * 2.2;
       const x = along ? (x0 + x1) / 2 + s : (x0 + x1) / 2 + (hash2(s, 1) - 0.5), z = along ? (z0 + z1) / 2 + (hash2(s, 2) - 0.5) : (z0 + z1) / 2 + s;
-      part(S.dode, x, y1 + r * 0.15, z, col.clone().multiplyScalar(0.85 + hash2(s, 3) * 0.25), { sx: r * 2, sy: r * 1.3, sz: r * 2, ry: hash2(s, 4) * 6, rx: hash2(s, 5) });
+      part(S.dode, x, y1 + r * 0.15, z, col.clone().multiplyScalar(0.85 + hash2(s, 3) * 0.25), { sx: r * 2, sy: r * 1.3, sz: r * 2, ry: hash2(s, 4) * 6, rx: hash2(s, 5), ink: false });
     }
   };
   P.ctree = (b) => {
     const [x0, y0, z0, , y1] = b, x = (x0 + b[3]) / 2, z = (z0 + b[5]) / 2, h = y1 - y0;
     part(S.cyl6, x, y0 + h * 0.3, z, bark, { sx: 0.3, sy: h * 0.6, sz: 0.3, ink: false });
-    part(S.ico1, x, y0 + h * 0.72, z, hash2(x, z) > 0.5 ? leafA : leafB, { sx: 3.2, sy: 3.4, sz: 3.2, ry: x });
+    part(S.ico1, x, y0 + h * 0.72, z, hash2(x, z) > 0.5 ? leafA : leafB, { sx: 3.2, sy: 3.4, sz: 3.2, ry: x, ink: false });
     boxPart(x - 0.6, y0, z - 0.6, x + 0.6, y0 + 0.04, z + 0.6, color(0x4a4f58), { ink: false, shade: null });
   };
   P.lamp = (b) => {
@@ -713,7 +719,8 @@ export function buildWorld(map, quality, renderer) {
       if (w > 6 && d > 6) boxPart(cx - 1.2, y1, cz - 1, cx + 1.2, y1 + 1.6, cz + 1, color(0xb9c1cb));
     }
     // Ombres de contact au pied
-    if (m !== 'step' && h >= 0.4 && y0 > -0.6) {
+    // (seulement pour un bloc posé au sol : sous un linteau ou une passerelle, ce serait une bande flottante)
+    if (m !== 'step' && h >= 0.4 && y0 > -0.6 && y0 < 0.05) {
       if (w < 3.5 && d < 3.5) aoBlob(x0, z0, x1, z1, y0, 0.3);
       else for (const s of ['s', 'n', 'w', 'e']) aoWall(x0, z0, x1, z1, y0, s);
     }
@@ -764,7 +771,11 @@ export function buildWorld(map, quality, renderer) {
       new THREE.MeshLambertMaterial({ color: look.water[1] }));
     sea.position.set(mcx, -0.6, mcz);
     scene.add(sea);
-    add('rough|far', new THREE.BoxGeometry(bx1 - bx0 + 46, 1, bz1 - bz0 + 46), place(mcx, -0.52, mcz).clone(), groundCol, null, 3);
+    // plage autour de la carte seulement (un cadre) : à l'intérieur, l'eau du lagon reste visible
+    const bw = bx1 - bx0, bd = bz1 - bz0, E = 23;
+    for (const [cx, cz, sx, sz] of [[mcx, bz0 - E / 2, bw + E * 2, E], [mcx, bz1 + E / 2, bw + E * 2, E], [bx0 - E / 2, mcz, E, bd], [bx1 + E / 2, mcz, E, bd]]) {
+      add('rough|far', new THREE.BoxGeometry(sx, 1, sz), place(cx, -0.52, cz).clone(), groundCol, null, 3);
+    }
     for (let x = bx0 - 6; x <= bx1 + 6; x += 9) for (const z of [bz0 - 7, bz1 + 7]) palmFar(x + R() * 2, z + R() * 2, 6 + R() * 3);
     for (let z = bz0; z <= bz1; z += 9) for (const x of [bx0 - 7, bx1 + 7]) palmFar(x + R() * 2, z, 6 + R() * 3);
     for (let i = 0; i < 10; i++) {
