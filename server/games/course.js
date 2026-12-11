@@ -100,6 +100,21 @@ export class CourseGame {
       this.room.gbroadcast({ type: 'zap', from: id, name: this.room.nameOf(id) });
       return;
     }
+    // Bombe à retardement : on la refile à un kart qu'on touche. Le serveur vérifie que les deux
+    // karts sont bien proches, que la cible est en course, et limite la cadence.
+    if (d.a === 'bomb') {
+      const to = d.to;
+      if (to === id || !this.playerIds.includes(to) || !this.room.players.has(to)) return;
+      if (this.finished.some((f) => f.id === to)) return;
+      const now = Date.now();
+      if (now - (this.lastBomb?.get(id) || 0) < 1000) return;
+      const a = this.cars.get(id), b = this.cars.get(to);
+      if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) > 160) return;
+      (this.lastBomb ||= new Map()).set(id, now);
+      const t = Math.round((num(d.t, 2.5, 6) ?? 4) * 10) / 10;
+      this.room.gbroadcast({ type: 'bomb', from: id, to, t, name: this.room.nameOf(id), toName: this.room.nameOf(to) });
+      return;
+    }
     if (d.a === 'finish') {
       if (this.finished.some((f) => f.id === id)) return;
       const time = Date.now() - this.startAt;

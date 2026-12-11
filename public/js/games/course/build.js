@@ -537,14 +537,18 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     const sh = new THREE.Shape();
     sh.moveTo(cx - size / 2, -(cz - size / 2)); sh.lineTo(cx + size / 2, -(cz - size / 2)); sh.lineTo(cx + size / 2, -(cz + size / 2)); sh.lineTo(cx - size / 2, -(cz + size / 2)); sh.closePath();
     T.grass.repeat.set(1 / 30, 1 / 30);
-    const ground = new THREE.Mesh(keep(flatShape(sh, 0, [polyShape(track.canal)])), groundMat);
+    const ground = new THREE.Mesh(keep(flatShape(sh, -0.06, [polyShape(track.canal)])), groundMat);
     ground.receiveShadow = true;
     scene.add(ground);
   } else {
     T.grass.repeat.set(size / 30, size / 30);
-    const ground = new THREE.Mesh(keep(new THREE.PlaneGeometry(size, size)), groundMat);
+    // Sol découpé en carreaux (et non 2 immenses triangles) et un peu plus bas que la route :
+    // sinon, près de la caméra, la profondeur de l'herbe est mal calculée et un aplat vert
+    // passe par-dessus la route en bas de l'écran (surtout en accélérant, vue capot).
+    const seg = Math.min(96, Math.max(8, Math.round(size / 25)));
+    const ground = new THREE.Mesh(keep(new THREE.PlaneGeometry(size, size, seg, seg)), groundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(cx, 0, cz);
+    ground.position.set(cx, -0.06, cz);
     ground.receiveShadow = true;
     scene.add(ground);
   }
@@ -1837,4 +1841,93 @@ export function nameTag(name, color) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
   s.scale.set(3.2, 0.8, 1);
   return s;
+}
+
+// ---------- obstacles : caisses en bois et Bougons (voir course/hazards.js) ----------
+let CRATE_TEX = null;
+function crateTexture() {
+  if (CRATE_TEX) return CRATE_TEX;
+  const [c, g] = canvas(128);
+  g.fillStyle = '#b8783a'; g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 21) { g.fillStyle = y % 42 ? '#a86a30' : '#c4843f'; g.fillRect(0, y, 128, 19); g.fillStyle = '#6e4218'; g.fillRect(0, y + 19, 128, 2); }
+  g.strokeStyle = '#7a4a1c'; g.lineWidth = 14; g.strokeRect(7, 7, 114, 114);
+  g.beginPath(); g.moveTo(12, 12); g.lineTo(116, 116); g.stroke();
+  g.fillStyle = '#3a2a1a';
+  for (const [x, y] of [[12, 12], [116, 12], [12, 116], [116, 116]]) { g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); }
+  CRATE_TEX = tex(c);
+  return CRATE_TEX;
+}
+
+// Bougon : boule ronchonne à piquants, grands yeux, sourcils froncés, petits pieds (création du jeu).
+function buildCritter(mats) {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const add = (geo, mat, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  add(mats.ball, mats.fur, 0, 0.62, 0).scale.set(1, 0.9, 1);
+  add(mats.belly, mats.skin, 0, 0.52, 0.3).scale.set(1, 0.9, 0.55);
+  // piquants sur le dos et le dessus
+  for (let k = 0; k < 11; k++) {
+    const a = -1.2 + (k % 6) * 0.48, el = k < 6 ? 0.55 : 1.05;
+    const dir = new THREE.Vector3(Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el)).normalize();
+    const sp = add(mats.spike, mats.spikeM, dir.x * 0.5, 0.62 + dir.y * 0.45, dir.z * 0.5);
+    sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  }
+  for (const s of [-1, 1]) {
+    add(mats.eye, mats.white, s * 0.17, 0.78, 0.44);
+    add(mats.pupil, mats.black, s * 0.15, 0.78, 0.57);
+    const brow = add(mats.brow, mats.black, s * 0.17, 0.98, 0.45);
+    brow.rotation.z = s * 0.45; // sourcils froncés
+  }
+  add(mats.mouth, mats.black, 0, 0.5, 0.6);
+  const feet = [-1, 1].map((s) => add(mats.foot, mats.feet, s * 0.22, 0.1, 0.12, root));
+  return { root, body, feet };
+}
+
+export function buildHazards(scene, hz) {
+  const owned = [];
+  const keep = (x) => { owned.push(x); return x; };
+  const crateMat = keep(new THREE.MeshStandardMaterial({ map: crateTexture(), roughness: 0.85 }));
+  const crateGeo = keep(new RoundedBoxGeometry(1.4, 1.4, 1.4, 2, 0.06));
+  const crates = hz.crates.map((c) => {
+    const m = new THREE.Mesh(crateGeo, crateMat);
+    m.position.set(c.x * S, c.h + 0.7, c.y * S);
+    m.rotation.y = c.rot * Math.PI;
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+    return m;
+  });
+  const mats = {
+    ball: keep(new THREE.IcosahedronGeometry(0.55, 2)), belly: keep(new THREE.SphereGeometry(0.36, 16, 12)),
+    spike: keep(new THREE.ConeGeometry(0.1, 0.32, 6).translate(0, 0.16, 0)), eye: keep(new THREE.SphereGeometry(0.15, 14, 10)),
+    pupil: keep(new THREE.SphereGeometry(0.065, 10, 8)), brow: keep(new RoundedBoxGeometry(0.24, 0.06, 0.06, 1, 0.02)),
+    mouth: keep(new RoundedBoxGeometry(0.2, 0.04, 0.04, 1, 0.015)), foot: keep(new RoundedBoxGeometry(0.24, 0.16, 0.34, 2, 0.06)),
+    fur: keep(new THREE.MeshStandardMaterial({ color: 0x5b3fa8, roughness: 0.7 })),
+    skin: keep(new THREE.MeshStandardMaterial({ color: 0xf0c9ff, roughness: 0.8 })),
+    spikeM: keep(new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 })),
+    white: keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })),
+    black: keep(new THREE.MeshStandardMaterial({ color: 0x14141c, roughness: 0.4 })),
+    feet: keep(new THREE.MeshStandardMaterial({ color: 0xff8a1f, roughness: 0.6 })),
+  };
+  const critters = hz.critters.map((_, k) => { const c = buildCritter(mats); c.root.userData.critter = k; scene.add(c.root); return c; });
+  return {
+    showCrate(k, v) { if (crates[k]) crates[k].visible = v; },
+    // squash : 0 = normal, 1 = aplati (écrasé par un kart en méga turbo)
+    setCritter(k, x, y, z, a, walk, squash = 0) {
+      const c = critters[k];
+      if (!c) return;
+      c.root.position.set(x, y, z);
+      c.root.rotation.y = Math.PI / 2 - a;
+      const step = Math.sin(walk * 9);
+      c.body.position.y = Math.abs(step) * 0.08;
+      c.body.rotation.z = step * 0.08;
+      c.feet[0].position.z = 0.12 + step * 0.16; c.feet[1].position.z = 0.12 - step * 0.16;
+      c.root.scale.set(1 + squash * 0.4, 1 - squash * 0.8, 1 + squash * 0.4);
+    },
+    dispose() {
+      for (const m of crates) scene.remove(m);
+      for (const c of critters) scene.remove(c.root);
+      for (const d of owned) d.dispose();
+    },
+  };
 }

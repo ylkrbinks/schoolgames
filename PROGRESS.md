@@ -7,6 +7,23 @@ si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main
 Reprise automatique : tâche planifiée « Reprise nuit Arène + voiture » (tous les jours vers 3h30 heure de Paris,
 dans cette même session). Supprimée en fin de nuit : tout est terminé.
 
+## Après-midi (11/12) — Turbo : objets, malus, obstacles, plein écran
+
+- **Rotation des objets** (`course/items.js`) : en solo on tombait toujours sur les turbos (le solo comptait comme
+  dernier). Maintenant colonne « milieu » en solo, aucun objet à 0, et l'objet tiré juste avant a 5× moins de chances.
+- **4 malus** : Commandes inversées, Pneu crevé, Pot d'encre, Bombe (6 s, se refile au contact ; relais serveur
+  vérifié : cible proche, pas soi-même, 1 par seconde max, durée bornée).
+- **Caméra souris** dans le bon sens et environ 2× moins sensible.
+- **Contre-braquage** : pendant un dérapage, tourner de l'autre côté redresse le kart (27° → 3° en 0,2 s) et sort
+  du dérapage après 0,35 s. Test 11 réécrit.
+- **Carré vert** en bas de l'écran en accélérant : le grand sol en 2 triangles, 2 cm sous la route, passait devant
+  la route près de la caméra. Sol subdivisé et abaissé à 6 cm.
+- **Plein écran au lancement** (comme l'Arène), barre du haut cachée en plein écran.
+- **Commandes plus petites**, qui se cachent seules après 8 s.
+- **Obstacles** : 8 caisses et 3 Bougons (créature maison, boule violette à piquants) par circuit, positions
+  déterministes (pas de réseau). Nouveau `tests/items.test.mjs`.
+- Tests : `node tests/run.mjs` tout passe.
+
 ## Matin (11/12) — Turbo : kart, souris, drift arcade, même personnage
 
 - **Kart et pilote redessinés** dans le style de l'Arène (formes à facettes, contour sombre).

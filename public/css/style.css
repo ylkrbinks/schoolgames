@@ -442,11 +442,11 @@ input:focus { border-color: var(--accent); }
 .t-drift.lv1 { color: #47b6ff; } .t-drift.lv2 { color: #ff8a1f; } .t-drift.lv3 { color: #c79bff; }
 .t-drift.lv3 i b { box-shadow: 0 0 8px #b26bff; }
 .t-debug { position: absolute; left: 14px; top: 96px; margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(10, 11, 24, 0.78); color: #d8ffe0; font: 500 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
-.t-keys { position: absolute; left: 14px; bottom: 16px; background: rgba(10, 11, 24, 0.72); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; font-size: 0.82rem; font-weight: 500; transition: transform 0.25s, opacity 0.25s; transform-origin: left bottom; }
-.t-keys .ttl { font: 700 0.8rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #c8ff3d; margin-bottom: 2px; }
-.t-keys .row { display: flex; align-items: center; gap: 8px; }
-.t-keys kbd { min-width: 62px; text-align: center; padding: 2px 6px; border-radius: 5px; background: #f4f4f5; color: #111; font: 700 0.78rem var(--head, sans-serif); box-shadow: 0 2px 0 #9aa0aa; }
-.t-keys.intro { transform: scale(1.35); }
+.t-keys { position: absolute; left: 10px; bottom: 10px; background: rgba(10, 11, 24, 0.6); border-radius: 9px; padding: 6px 8px; display: grid; gap: 2px; font-size: 0.68rem; font-weight: 500; transition: transform 0.25s, opacity 0.25s; transform-origin: left bottom; }
+.t-keys .ttl { font: 700 0.64rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #c8ff3d; margin-bottom: 1px; }
+.t-keys .row { display: flex; align-items: center; gap: 6px; }
+.t-keys kbd { min-width: 40px; text-align: center; padding: 0 4px; border-radius: 4px; background: #f4f4f5; color: #111; font: 700 0.62rem var(--head, sans-serif); box-shadow: 0 1px 0 #9aa0aa; }
+.t-keys.intro { transform: scale(1.1); }
 .t-keys.hidden { opacity: 0; transform: translateX(-20px); }
 .t-item { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; }
 .t-item .reel { width: 64px; height: 62px; border-radius: 14px; overflow: hidden; background: rgba(10, 11, 24, 0.75); border: 3px solid rgba(255, 255, 255, 0.35); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
@@ -462,6 +462,19 @@ input:focus { border-color: var(--accent); }
 .t-flash { position: absolute; inset: 0; pointer-events: none; transition: box-shadow 0.3s; }
 .t-flash.on { box-shadow: inset 0 0 120px rgba(255, 210, 63, 0.55); }
 .t-flash.shield { box-shadow: inset 0 0 90px rgba(74, 222, 128, 0.45); }
+.t-flash.invert { box-shadow: inset 0 0 110px rgba(255, 95, 162, 0.5); }
+.t-flash.bomb { animation: t-bomb 0.5s ease-in-out infinite alternate; }
+@keyframes t-bomb { from { box-shadow: inset 0 0 40px rgba(255, 59, 59, 0.2); } to { box-shadow: inset 0 0 120px rgba(255, 59, 59, 0.55); } }
+.t-item.bad .reel { background: rgba(70, 8, 16, 0.85); box-shadow: 0 0 18px rgba(255, 70, 70, 0.6); }
+.t-item.bad small { display: none; }
+.t-item.hot .reel { animation: t-hot 0.25s steps(2) infinite; }
+@keyframes t-hot { 50% { border-color: #fff; transform: scale(1.08); } }
+.t-malus { position: absolute; bottom: 22px; left: 50%; padding: 4px 12px; border-radius: 10px; background: rgba(60, 6, 30, 0.7); transform: translateX(-50%); font: 700 0.95rem var(--head, sans-serif); color: #ffd1e4; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.7); pointer-events: none; }
+.t-ink { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+.t-ink.on { opacity: 1; }
+.t-malus:empty { display: none; }
+.t-ink i { position: absolute; display: block; }
+.t-ink svg { width: 100%; height: 100%; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5)); }
 .t-touch button.item { background: rgba(255, 210, 63, 0.45); border-color: #ffd23f; }
 .t-touch button.boost { background: rgba(111, 212, 255, 0.45); border-color: #6fd4ff; }
 .t-big { position: absolute; left: 0; right: 0; top: 16vh; text-align: center; }
@@ -684,4 +697,7 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 .f-foot .f-quit { margin-left: auto; }
 /* Pendant l'Arène, pas de barre du haut : seulement le HUD (Quitter est dans les paramètres) */
 html.fps-on .game-bar { display: none; }
+/* Turbo en plein écran : pas de barre du haut (Échap quitte le plein écran et la fait revenir) */
+html.turbo-on:fullscreen .game-bar { display: none; }
+html.turbo-on:fullscreen .game-course { height: 100vh; height: 100dvh; }
 html.fps-on .game-fps { height: 100vh; height: 100dvh; }
