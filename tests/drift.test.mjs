@@ -178,23 +178,40 @@ for (const side of [1, -1]) {
   check(!entered, 'pendant un tête-à-queue forcé, le dérapage ne démarre pas');
 }
 
-// 11. Contrôle pendant le dérapage (arcade) : côté verrouillé ; vers l'intérieur = courbe serrée,
-//     vers l'extérieur = courbe large, mais on tourne toujours du côté du dérapage
+// 11. Contrôle pendant le dérapage (arcade) : côté verrouillé ; vers l'intérieur = courbe serrée ;
+//     contre-braquer (← pendant un dérapage à droite) remet le kart droit, puis termine le dérapage
 {
-  const turnWith = (steerDuring) => {
+  const start = () => {
     const car = createCar(0);
     drive([[3, { throttle: 1 }], [0.3, { throttle: 1, steer: 1, handbrake: true }]], 60, car);
-    const h0 = car.a + Math.atan2(car.v, car.u);
-    const { log } = drive([[1.5, { throttle: 1, steer: steerDuring, handbrake: true }]], 60, car);
-    const h1 = car.a + Math.atan2(car.v, car.u);
-    return { turn: h1 - h0, drift: log.every((p) => p.state === 'drift'), dir: car.dir, speed: Math.hypot(car.u, car.v) };
+    return car;
   };
-  const tight = turnWith(1), mid = turnWith(0), wide = turnWith(-1);
-  console.log(`Courbe en 1,5 s : vers l'intérieur ${deg(tight.turn).toFixed(0)}°, sans braquer ${deg(mid.turn).toFixed(0)}°, vers l'extérieur ${deg(wide.turn).toFixed(0)}°`);
-  check(tight.turn > mid.turn * 1.3 && mid.turn > wide.turn * 1.5, 'braquer vers l\'intérieur resserre, vers l\'extérieur élargit');
-  check(wide.turn > 0.2, 'en braquant vers l\'extérieur, on tourne encore du côté du dérapage');
-  check(tight.drift && mid.drift && wide.drift && wide.dir === 1, 'le côté reste verrouillé, on ne sort pas du dérapage en contre-braquant');
-  check(Math.min(tight.speed, mid.speed, wide.speed) > TOP * 0.9, 'la vitesse est conservée pendant le dérapage');
+  const head = (car) => car.a + Math.atan2(car.v, car.u);
+  const turnWith = (steerDuring, time = 1.5) => {
+    const car = start();
+    const h0 = head(car);
+    const { log } = drive([[time, { throttle: 1, steer: steerDuring, handbrake: true }]], 60, car);
+    return { turn: head(car) - h0, drift: log.every((p) => p.state === 'drift'), log, car, speed: Math.hypot(car.u, car.v) };
+  };
+  const tight = turnWith(1), mid = turnWith(0);
+  console.log(`Courbe en 1,5 s : vers l'intérieur ${deg(tight.turn).toFixed(0)}°, sans braquer ${deg(mid.turn).toFixed(0)}°`);
+  check(tight.turn > mid.turn * 1.3, 'braquer vers l\'intérieur resserre la courbe');
+  check(tight.drift && mid.drift && tight.car.dir === 1, 'le côté reste verrouillé tant qu\'on ne contre-braque pas');
+  check(Math.min(tight.speed, mid.speed) > TOP * 0.9, 'la vitesse est conservée pendant le dérapage');
+  // contre-braquage bref : le kart se redresse (angle nez / trajectoire divisé par 2 au moins), toujours en dérapage
+  const brief = start();
+  const ang0 = Math.abs(brief.beta);
+  drive([[0.2, { throttle: 1, steer: -1, handbrake: true }]], 60, brief);
+  console.log(`Contre-braquage 0,2 s : angle ${deg(ang0).toFixed(0)}° → ${deg(Math.abs(brief.beta)).toFixed(0)}°`);
+  check(Math.abs(brief.beta) < ang0 * 0.5 && brief.state === 'drift', 'un petit coup de contre-braquage remet le kart droit');
+  // contre-braquage tenu : fin du dérapage, kart droit
+  const held = turnWith(-1, 0.45);
+  const exitAt = held.log.findIndex((p) => p.events.includes('exit'));
+  drive([[0.3, { throttle: 1, handbrake: true }]], 60, held.car); // on lâche le volant
+  console.log(`Contre-braquage tenu : sortie après ${exitAt >= 0 ? (exitAt / 60).toFixed(2) : '—'} s, angle final ${deg(Math.abs(held.car.beta)).toFixed(1)}°`);
+  check(exitAt > 0 && exitAt / 60 < 0.5, 'contre-braquer franchement termine le dérapage');
+  check(Math.abs(held.car.beta) < 0.05, 'le kart est remis droit');
+  check(Math.hypot(held.car.u, held.car.v) > TOP * 0.85, 'sans perdre sa vitesse');
 }
 
 // 12. Saut et choix du côté : il faut tourner pendant le petit saut ; relâcher = sortie immédiate
