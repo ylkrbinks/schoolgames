@@ -20,9 +20,11 @@ dans cette même session). À annuler quand tout est terminé.
 | B — revue indépendante (sous-agent) | faite, 6 points sur 7 corrigés |
 | C1 — drift | fait |
 | C2 — plan des sections | fait (voir plus bas) |
-| C2 — Côte ensoleillée | en cours |
-| C2 — Canyon du coucher de soleil | à faire |
-| C2 — Ville de nuit néon | à faire |
+| C2 — physique du relief (pentes, dévers, sauts, chutes, retour au point de contrôle) | fait |
+| C2 — Côte ensoleillée | fait |
+| C2 — Canyon du coucher de soleil | fait |
+| C2 — Ville de nuit néon | fait |
+| C2 — revue indépendante (sous-agent) | en cours |
 | Revue finale | à faire |
 
 ## A — souris de l'Arène : fait
@@ -269,6 +271,52 @@ Principe technique (même architecture réseau : chaque navigateur calcule sa vo
 
 Les 3 circuits actuels restent (6 au total, le serveur tire au sort parmi les 6).
 
+## C2 — 3 nouveaux circuits : fait
+
+### Ce qui a changé
+- `course/tracks.js` (nouveau) : description des 6 circuits. Chaque point a une altitude, un dévers, un type de sol
+  (asphalte, terre, planches), et des bords (mur, mur invisible, vide). Tremplins, plaques de boost, raccourci,
+  10 points de contrôle par circuit. Fonctions partagées : hauteur au sol, point le plus proche (sans confondre
+  le dessus et le dessous d'un pont), progression.
+- `course/ride.js` (nouveau) : altitude et vitesse verticale de la voiture, gravité en pente, décollage aux
+  tremplins, atterrissage, chute dans le vide ou l'eau → retour au dernier point de contrôle (touche R aussi).
+- `course/relief.js` (nouveau) + `course/build.js` : rendu 3D posé sur le relief. Ponts avec piliers, tunnels
+  éclairés, rampes à chevrons, zones d'atterrissage jaune et noir, panneaux (saut, danger, raccourci), portiques
+  de points de contrôle qui passent au vert, mer avec sable et écume, canal avec quais, ponton en planches.
+  Trois ambiances : Côte (palmiers, villas, parasols, phare, mer), Canyon au coucher du soleil (ciel violet-orange,
+  mesas striées, aiguilles rocheuses, grand soleil bas), Ville de nuit (ciel étoilé, lune, immeubles aux fenêtres
+  allumées, néons sur les murs, vibreurs lumineux, lampadaires).
+- Les 3 anciens circuits gardent exactement leur rendu (vérifié en capture).
+- Serveur : relaie aussi l'altitude ; les contrôles existants (cadence, touches, valeurs invalides) restent en place.
+- `course.js` : le portique validé passe au vert. Une caméra forcée existe seulement en mode test (`?fpstest`).
+
+### Tests
+- `node tests/run.mjs` : tout passe (collisions de toutes les cartes, passages, dérapage, souris, circuits).
+- `tests/tracks.test.mjs`, pour chaque nouveau circuit : pas de chevauchement, chaque point de contrôle sur un sol,
+  un tour complet par un pilote automatique sans chute ni blocage, tremplins qui font décoller, raccourci franchi
+  à pleine vitesse, chute au ralenti puis retour au point de contrôle, raccourci plus court que la piste.
+
+| Circuit | Longueur | Tour du pilote auto (test) | Raccourci (pleine vitesse / même portion par la piste) |
+|---|---|---|---|
+| Côte ensoleillée | 1772 m | 63.8 s | 10.6 s / 12.0 s |
+| Canyon du coucher de soleil | 1575 m | 55.3 s | 11.1 s / 12.3 s |
+| Ville de nuit néon | 1426 m | 53.5 s | 10.8 s / 12.2 s |
+
+- Dans le vrai jeu (navigateur, bot qui conduit avec dérapage) : un tour bouclé sur chaque circuit
+  (Côte 1:10.1 avec 2 touches de mur, Canyon 1:04.0, Ville 0:57.5), 0 erreur de page.
+- Captures (vue joueur et vues aériennes) : départ, ponts du 8, tunnels, ponton, canal, raccourcis, ancien circuit.
+
+### Décisions
+- Mer de la Côte redessinée pour que seule la partie « pont » passe au-dessus de l'eau ; pont de la Ville
+  aligné sur le canal (l'eau était visible sous la route avant le pont).
+- Côte : le raccourci au ralenti ne fait pas tomber à coup sûr (ponton sans saut) ; c'est voulu, le risque est le bord sans barrière.
+
+### À valider à la main
+- Sensation des sauts et des atterrissages, dévers dans les grands virages.
+- Lisibilité des raccourcis (on doit les voir venir) et difficulté croissante Côte → Canyon → Ville.
+- Ville : les lampadaires éclairent peu la route ; les tunnels pourraient être plus sombres.
+- Fluidité sur un vrai téléphone (les nouveaux circuits ont plus d'objets que les anciens).
+
 ## Décisions prises à ta place
 
 - Mode autonome : pas d'attente de « suivante », ni de capture validée avant commit (consigne prioritaire de la nuit).
@@ -284,8 +332,9 @@ Les 3 circuits actuels restent (6 au total, le serveur tire au sort parmi les 6)
 - A + revue : `e06b6aa`.
 - B : voir le dernier commit « Arène : abris fixes… », puis « Arène : corrections de la relecture ».
 - C1 : `1c52782` (+ revue, voir plus bas).
+- C2 : `7acb959` (circuits), `224ea49` (physique), `d126b71` (rendu 3D).
 
 ## Problèmes ouverts / prochaines actions
 
 - Station Fantôme : à passer au même style (palette + contours) plus tard.
-- Reprise à partir de : revue C1 (sous-agent), puis C2 (plan des sections, puis les 3 circuits).
+- Reprise à partir de : corrections de la revue C2 (sous-agent), puis revue finale (tous les tests, captures de toutes les cartes et circuits, bilan, push de la branche, suppression de la tâche planifiée).
