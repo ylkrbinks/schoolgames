@@ -217,8 +217,9 @@ function subStep(c, input, dt, env, T) {
   } else if (drifting) {
     c.peak = Math.max(c.peak, ang);
     // la jauge monte plus vite avec un angle franc et de la vitesse
+    // (il faut vraiment glisser : frein à main tenu contre un mur, sans angle, ne charge rien)
     const sideways = -c.beta * c.dir > 0 ? ang : 0;
-    c.gauge += dt * (0.55 + 0.9 * Math.min(1, sideways / 0.7)) * clamp(c.u / 16, 0, 1);
+    if (sideways > 0.17) c.gauge += dt * (0.5 + 0.95 * Math.min(1, sideways / 0.7)) * clamp(c.u / 16, 0, 1);
     const tier = c.gauge >= T.tiers[2] ? 3 : c.gauge >= T.tiers[1] ? 2 : c.gauge >= T.tiers[0] ? 1 : 0;
     if (tier > c.tier) { c.tier = tier; c.events.push('tier'); }
     const small = ang < T.driftExit && c.stateT > 0.4 && !(hb && c.rearGrip < 0.9);

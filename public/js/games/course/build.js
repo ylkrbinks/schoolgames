@@ -757,7 +757,7 @@ function carMats() {
   });
   return CAR_MATS;
 }
-const SPARK_COLORS = [0, 0xfff1b0, 0x47b6ff, 0xff8a1f]; // dérapage simple, niveau 1, niveau 2
+const SPARK_COLORS = [0, 0xfff1b0, 0x47b6ff, 0xff8a1f, 0xb26bff]; // dérapage, puis paliers bleu, orange, violet
 
 export function buildCar(color, number = '') {
   const M = carMats();
@@ -890,7 +890,7 @@ export function buildCar(color, number = '') {
   let roll = 0, pitch = 0, t = 0;
   return {
     root,
-    // vitesse (m/s), braquage (-1..1), glisse latérale, accélération, effets { drift: 0..3, boost }
+    // vitesse (m/s), braquage (-1..1), glisse latérale, accélération, effets { drift: 0..4 (palier + 1), boost }
     animate(speed, steer, slip, accel, dt, fx = null) {
       t += dt;
       for (const w of wheels) {
@@ -915,7 +915,7 @@ export function buildCar(color, number = '') {
       sparks.forEach((sp, i) => {
         sp.visible = lvl > 0 && Math.random() < 0.8;
         if (!sp.visible) return;
-        const s = 0.14 + Math.random() * (lvl > 1 ? 0.3 : 0.15);
+        const s = 0.12 + Math.random() * (0.12 + 0.08 * lvl);
         sp.scale.set(s, s, 1);
         sp.position.y = 0.08 + Math.random() * 0.15;
         sp.position.z = 0.95 + (i % 3) * 0.12 + Math.random() * 0.1;
