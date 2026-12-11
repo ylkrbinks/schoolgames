@@ -433,10 +433,15 @@ input:focus { border-color: var(--accent); }
 .t-boost i b { display: block; height: 100%; background: #6fd4ff; transform-origin: left; transform: scaleX(0); font-size: 0; min-width: 0; }
 .t-boost i.full b { background: #c8ff3d; }
 .t-boost.on i b { background: #ffffff; }
-.t-drift { flex-basis: 100%; text-align: right; font: 700 0.95rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; min-height: 0; }
-.t-drift.on { color: #fff1b0; }
-.t-drift.lv1 { color: #47b6ff; }
-.t-drift.lv2 { color: #ff8a1f; }
+.t-drift { flex-basis: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 4px; font: 700 0.95rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0; transform: translateY(4px); transition: opacity 0.15s, transform 0.15s; }
+.t-drift.on { opacity: 1; transform: none; color: #fff1b0; }
+.t-drift span { margin-right: 6px; }
+.t-drift i { width: 30px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.t-drift i b { display: block; height: 100%; transform-origin: left; transform: scaleX(0); }
+.t-drift .c1 b { background: #47b6ff; } .t-drift .c2 b { background: #ff8a1f; } .t-drift .c3 b { background: #b26bff; }
+.t-drift.lv1 { color: #47b6ff; } .t-drift.lv2 { color: #ff8a1f; } .t-drift.lv3 { color: #c79bff; }
+.t-drift.lv3 i b { box-shadow: 0 0 8px #b26bff; }
+.t-debug { position: absolute; left: 14px; top: 96px; margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(10, 11, 24, 0.78); color: #d8ffe0; font: 500 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
 .t-keys { position: absolute; left: 14px; bottom: 16px; background: rgba(10, 11, 24, 0.72); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; font-size: 0.82rem; font-weight: 500; transition: transform 0.25s, opacity 0.25s; transform-origin: left bottom; }
 .t-keys .ttl { font: 700 0.8rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #c8ff3d; margin-bottom: 2px; }
 .t-keys .row { display: flex; align-items: center; gap: 8px; }

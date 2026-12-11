@@ -9,6 +9,7 @@ import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offse
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
+import { createPerfDebug } from './fps/perfdebug.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
@@ -90,7 +91,7 @@ const keyName = (c) => {
 const CROSS_COLORS = { blanc: '#ffffff', 'vert fluo': '#39ff14', cyan: '#00e5ff', rouge: '#ff2b3b', jaune: '#ffe600' };
 const CROSS_STYLES = [['croix', 'Croix'], ['point', 'Point seul'], ['croixpoint', 'Croix + point'], ['t', 'En T'], ['cercle', 'Cercle']];
 const DEFAULTS = {
-  v: 2, sens: 1, adsSens: 0.7, invertY: false, fov: 90, quality: 'haute', fullscreen: true, bob: true, knife: 0, hitSound: true, vol: 0.8,
+  v: 2, sens: 1, adsSens: 0.7, invertY: false, rawInput: true, fov: 90, quality: 'haute', fullscreen: true, bob: true, knife: 0, hitSound: true, vol: 0.8,
   binds: DEFAULT_BINDS,
   // viseur
   crossStyle: 'croix', crossColor: '#ffffff', crossSize: 8, crossThick: 2, crossGap: 4, crossOutline: 1, crossDyn: true, crossAlpha: 1,
@@ -367,6 +368,7 @@ export default {
     const isTouch = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
     // Mode test (adresse avec ?fpstest) : pas besoin de capturer la souris, état visible dans la console.
     const TEST = new URLSearchParams(location.search).has('fpstest');
+    const perf = createPerfDebug({ renderer, host: root });
 
     const W = () => WEAPONS[me.weapon];
 
@@ -411,6 +413,7 @@ export default {
     function showView(wi) {
       if (view) gunScene.remove(view.holder);
       view = getView(wi);
+      view.holder.visible = true;
       gunScene.add(view.holder);
     }
     // Prépare les armes en arrière-plan (les mains sont calculées une seule fois) pour éviter un à-coup au premier changement.
@@ -419,16 +422,48 @@ export default {
       if (!warmAlive) return;
       if (i >= WEAPONS.length) {
         // Shaders des armes compilés d'avance (sinon petit gel à la première sortie de chaque arme).
+        // Compilation en tâche de fond (compileAsync), sans bloquer l'image, puis un vrai dessin (warmDraw).
         const extra = [...views.values()].filter((v) => v !== view);
-        for (const v of extra) gunScene.add(v.holder);
-        try { renderer.compile(gunScene, gunCam); } catch { /* rien */ }
-        for (const v of extra) gunScene.remove(v.holder);
+        for (const v of extra) { v.holder.visible = false; gunScene.add(v.holder); }
+        const done = () => {
+          for (const v of extra) { v.holder.visible = true; if (v !== view) gunScene.remove(v.holder); }
+          if (warmAlive) warmGun = extra.filter((v) => v !== view).map((v) => v.holder);
+        };
+        try { (renderer.compileAsync ? renderer.compileAsync(gunScene, gunCam) : Promise.resolve(renderer.compile(gunScene, gunCam))).then(done, done); } catch { done(); }
         return;
       }
       getView(i);
       setTimeout(() => warmViews(i + 1), 80);
     };
     setTimeout(() => warmViews(), 1200);
+    // Chauffe des shaders par un VRAI dessin de tout ce qui peut apparaître (objets cachés et hors champ compris),
+    // dans un carré de 1 pixel juste avant l'image normale, qui l'efface aussitôt. compile() ne suffit pas :
+    // certains pilotes (ANGLE / Direct3D sous Windows) finissent de préparer un shader au premier dessin réel,
+    // ce qui gelait l'image (jusqu'à ~1 s) la première fois qu'un objet entrait dans le champ en tournant la vue.
+    let warmPending = 0, warmGun = null;
+    const warmVp = new THREE.Vector4(), warmObjs = [], warmVis = [], warmCull = [];
+    function warmDraw() {
+      renderer.getViewport(warmVp);
+      renderer.setViewport(0, 0, 1, 1);
+      try {
+        if (warmPending && world) {
+          world.scene.traverse((o) => { warmObjs.push(o); warmVis.push(o.visible); warmCull.push(o.frustumCulled); o.visible = true; o.frustumCulled = false; });
+          renderer.render(world.scene, camera);
+          for (let i = 0; i < warmObjs.length; i++) { warmObjs[i].visible = warmVis[i]; warmObjs[i].frustumCulled = warmCull[i]; }
+          warmObjs.length = warmVis.length = warmCull.length = 0;
+          warmPending = 0;
+        }
+        if (warmGun) {
+          // L'arme en main a pu changer depuis : on ne retire jamais celle qui est affichée.
+          for (const h of warmGun) if (h !== view?.holder) gunScene.add(h);
+          renderer.render(gunScene, gunCam);
+          for (const h of warmGun) if (h !== view?.holder) gunScene.remove(h);
+          warmGun = null;
+        }
+      } catch { warmPending = 0; warmGun = null; }
+      renderer.setViewport(warmVp);
+      renderer.clear();
+    }
     function resetViews() {
       for (const v of views.values()) {
         gunScene.remove(v.holder);
@@ -437,6 +472,7 @@ export default {
       }
       views.clear();
       view = null;
+      warmGun = null; // ces armes viennent d'être libérées
     }
 
     function applyLoadout(cls) {
@@ -528,7 +564,7 @@ export default {
         }
       }
       // Passage juste de la largeur du joueur : la correction l'a poussé dans un autre bloc. On annule ce pas.
-      if (blockedAt(p[0], p[1], p[2]) && !blockedAt(...(axis === 1 ? [p[0], fromY, p[2]] : axis === 0 ? [from, fromY, p[2]] : [p[0], fromY, from]))) {
+      if (blockedAt(p[0], p[1], p[2]) && !blockedAt(axis === 0 ? from : p[0], fromY, axis === 2 ? from : p[2])) {
         p[axis] = from;
         p[1] = fromY;
         if (axis !== 1) me.vel[axis] = 0;
@@ -895,37 +931,63 @@ export default {
     const tracerGeo = new THREE.CylinderGeometry(0.01, 0.01, 1, 6, 1, true);
     tracerGeo.rotateX(Math.PI / 2);
     tracerGeo.translate(0, 0, 0.5);
+    // Traçantes, étincelles, impacts et douilles : objets créés une seule fois puis réutilisés (aucune
+    // création de matériau ni de géométrie pendant le jeu, donc ni à-coup ni travail pour le ramasse-miettes).
+    const pool = { tracers: [], sparks: [], decals: [], shells: [] };
+    const tmpV = new THREE.Vector3(), tmpR = new THREE.Vector3(), tmpU = new THREE.Vector3(), tmpB = new THREE.Vector3();
+    function fxEntry(list, make) {
+      const e = list.pop() || make();
+      if (!e.m.parent) world.scene.add(e.m);
+      e.m.visible = true;
+      return e;
+    }
+    function freeFx(list, i, back) {
+      const e = list[i];
+      e.m.visible = false;
+      list[i] = list[list.length - 1];
+      list.pop();
+      back.push(e);
+    }
     function addTracer(from, to, color = 0xffd27a, alpha = 1) {
-      const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ color: color || 0xffd27a, transparent: true, opacity: 0.9 * alpha, blending: THREE.AdditiveBlending, depthWrite: false }));
-      m.position.copy(from);
-      m.lookAt(to);
-      m.scale.set(1, 1, from.distanceTo(to));
-      world.scene.add(m);
-      fx.tracers.push({ m, life: 0.07, max: 0.07 });
+      const e = fxEntry(pool.tracers, () => ({ m: new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })), life: 0, max: 0.07, a: 1 }));
+      e.m.material.color.setHex(color || 0xffd27a);
+      e.a = 0.9 * alpha;
+      e.m.material.opacity = e.a;
+      e.m.position.copy(from);
+      e.m.lookAt(to);
+      e.m.scale.set(1, 1, from.distanceTo(to));
+      e.life = e.max;
+      perf.note('tir');
+      fx.tracers.push(e);
     }
     function addSparks(at, n, blood) {
       for (let i = 0; i < (blood ? 6 : 5); i++) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: blood ? bloodTex : glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-        sp.position.copy(at);
-        const s = blood ? 0.22 : 0.12;
-        sp.scale.set(s, s, 1);
-        const v = new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3);
-        if (n) v.add(new THREE.Vector3(n[0], n[1], n[2]).multiplyScalar(2.5));
-        world.scene.add(sp);
-        fx.sparks.push({ m: sp, v, life: 0.28, max: 0.28 });
+        const e = fxEntry(pool.sparks, () => ({ m: new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })), v: new THREE.Vector3(), life: 0, max: 0.28, a: 1 }));
+        e.m.material.map = blood ? bloodTex : glowTex;
+        e.m.position.copy(at);
+        const sc = blood ? 0.22 : 0.12;
+        e.m.scale.set(sc, sc, 1);
+        e.v.set((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3);
+        if (n) { e.v.x += n[0] * 2.5; e.v.y += n[1] * 2.5; e.v.z += n[2] * 2.5; }
+        e.life = e.max;
+        e.a = 1;
+        e.m.material.opacity = 1;
+        fx.sparks.push(e);
       }
     }
     const decalGeo = new THREE.CircleGeometry(0.05, 10);
     const decalMat = new THREE.MeshBasicMaterial({ color: 0x15161c, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     function addDecal(at, n) {
       if (!n) return;
-      const m = new THREE.Mesh(decalGeo, decalMat);
-      const normal = new THREE.Vector3(n[0], n[1], n[2]);
-      m.position.copy(at).addScaledVector(normal, 0.01);
-      m.lookAt(m.position.clone().add(normal));
-      world.scene.add(m);
+      // 80 impacts au plus : le plus ancien est réutilisé.
+      let m;
+      if (fx.decals.length >= 80) { m = fx.decals.shift(); m.visible = true; }
+      else { m = pool.decals.pop() || new THREE.Mesh(decalGeo, decalMat); if (!m.parent) world.scene.add(m); m.visible = true; }
+      tmpV.set(n[0], n[1], n[2]);
+      m.position.copy(at).addScaledVector(tmpV, 0.01);
+      tmpR.copy(m.position).add(tmpV);
+      m.lookAt(tmpR);
       fx.decals.push(m);
-      if (fx.decals.length > 80) world.scene.remove(fx.decals.shift());
     }
     // Douilles : éjectées à droite de l'arme, elles tombent, rebondissent et restent un peu au sol.
     const shellGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.018, 8);
@@ -933,21 +995,25 @@ export default {
     function ejectShell() {
       if (!view || !view.eject || !world) return;
       view.holder.updateMatrixWorld(true);
-      const p = view.eject.clone();
+      const p = tmpV.copy(view.eject);
       view.group.localToWorld(p);
       p.applyMatrix4(camera.matrixWorld);
       const q = camera.quaternion;
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q), back = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-      const v = new THREE.Vector3(me.vel[0], Math.max(0, me.vel[1]), me.vel[2])
-        .addScaledVector(right, 2.2 + Math.random() * 1.2).addScaledVector(up, 1.8 + Math.random()).addScaledVector(back, 0.4 + Math.random() * 0.6);
-      const m = new THREE.Mesh(shellGeo, shellMat);
-      m.position.copy(p);
-      m.rotation.set(Math.random() * 3, Math.random() * 3, Math.PI / 2);
+      tmpR.set(1, 0, 0).applyQuaternion(q); tmpU.set(0, 1, 0).applyQuaternion(q); tmpB.set(0, 0, 1).applyQuaternion(q);
+      // 40 douilles au plus : la plus ancienne est réutilisée.
+      const e = fx.shells.length >= 40 ? fx.shells.shift() : fxEntry(pool.shells, () => ({ m: new THREE.Mesh(shellGeo, shellMat), v: new THREE.Vector3(), spin: new THREE.Vector3(), floor: 0, life: 0, rest: false }));
+      e.m.visible = true;
+      e.m.scale.setScalar(1);
+      e.v.set(me.vel[0], Math.max(0, me.vel[1]), me.vel[2])
+        .addScaledVector(tmpR, 2.2 + Math.random() * 1.2).addScaledVector(tmpU, 1.8 + Math.random()).addScaledVector(tmpB, 0.4 + Math.random() * 0.6);
+      e.m.position.copy(p);
+      e.m.rotation.set(Math.random() * 3, Math.random() * 3, Math.PI / 2);
       const down = rayMap(map, [p.x, p.y, p.z], [0, -1, 0], 6);
-      const floor = down.t <= 6 ? p.y - down.t : me.pos[1];
-      world.scene.add(m);
-      fx.shells.push({ m, v, floor: floor + 0.0045, spin: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30), life: 3 });
-      if (fx.shells.length > 40) world.scene.remove(fx.shells.shift().m);
+      e.floor = (down.t <= 6 ? p.y - down.t : me.pos[1]) + 0.0045;
+      e.spin.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30);
+      e.life = 3;
+      e.rest = false;
+      fx.shells.push(e);
     }
     function updateShells(dt) {
       for (let i = fx.shells.length - 1; i >= 0; i--) {
@@ -964,26 +1030,28 @@ export default {
           }
         }
         if (s.life < 0.4) s.m.scale.setScalar(Math.max(0.01, s.life / 0.4));
-        if (s.life <= 0) { world.scene.remove(s.m); fx.shells.splice(i, 1); }
+        if (s.life <= 0) { s.m.visible = false; fx.shells.splice(i, 1); pool.shells.push(s); }
       }
     }
     function clearFx() {
-      for (const s of fx.shells) world.scene.remove(s.m);
-      fx.shells.length = 0;
-      for (const list of [fx.tracers, fx.sparks]) { for (const p of list) { world.scene.remove(p.m); p.m.material.dispose(); } list.length = 0; }
-      for (const m of fx.decals) world.scene.remove(m);
+      while (fx.shells.length) freeFx(fx.shells, fx.shells.length - 1, pool.shells);
+      while (fx.tracers.length) freeFx(fx.tracers, fx.tracers.length - 1, pool.tracers);
+      while (fx.sparks.length) freeFx(fx.sparks, fx.sparks.length - 1, pool.sparks);
+      for (const m of fx.decals) { m.visible = false; pool.decals.push(m); }
       fx.decals.length = 0;
     }
-    function updateFx(dt) {
-      for (const list of [fx.tracers, fx.sparks]) {
-        for (let i = list.length - 1; i >= 0; i--) {
-          const p = list[i];
-          p.life -= dt;
-          if (p.v) { p.v.y -= 9 * dt; p.m.position.addScaledVector(p.v, dt); }
-          p.m.material.opacity = Math.max(0, p.life / p.max);
-          if (p.life <= 0) { world.scene.remove(p.m); p.m.material.dispose(); list.splice(i, 1); }
-        }
+    function fadeFx(list, back, dt) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const p = list[i];
+        p.life -= dt;
+        if (p.v) { p.v.y -= 9 * dt; p.m.position.addScaledVector(p.v, dt); }
+        p.m.material.opacity = Math.max(0, p.life / p.max) * p.a;
+        if (p.life <= 0) freeFx(list, i, back);
       }
+    }
+    function updateFx(dt) {
+      fadeFx(fx.tracers, pool.tracers, dt);
+      fadeFx(fx.sparks, pool.sparks, dt);
       if (flashLight) flashLight.intensity = Math.max(0, flashLight.intensity - dt * 120);
       updateShells(dt);
     }
@@ -1505,7 +1573,7 @@ export default {
       ['compte', 'Compte', 'user', 'var(--blue-l)'],
     ];
     const TAB_KEYS = {
-      controles: ['sens', 'adsSens', 'invertY', 'fov', 'binds'],
+      controles: ['sens', 'adsSens', 'invertY', 'rawInput', 'fov', 'binds'],
       video: ['quality', 'fullscreen', 'bob'],
       audio: ['vol', 'hitSound'],
       interface: ['hudScale', 'hudAlpha', 'hudNet', ...Object.keys(DEFAULTS).filter((k) => k.startsWith('cross'))],
@@ -1595,6 +1663,7 @@ export default {
           slider('Sensibilité', ...S('sens'), 0.2, 3, 0.05, (v) => v.toFixed(2)),
           slider('Sensibilité en visant', ...S('adsSens'), 0.2, 1.5, 0.05, (v) => `× ${v.toFixed(2)}`, 'par rapport à la normale'),
           toggle('Inverser la souris (haut / bas)', ...S('invertY')),
+          toggle('Mouvement brut (sans accélération du système)', ...S('rawInput')),
           slider('Champ de vision', ...S('fov'), 70, 110, 1, (v) => `${v}°`),
           grp('Touches'),
         );
@@ -1817,10 +1886,13 @@ export default {
       const high = settings.quality === 'haute';
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? 1.5 : 0.85));
       renderer.shadowMap.enabled = high;
+      world?.setQuality?.(settings.quality);
       world?.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+      warmPending = 1;
       resize();
     }
 
+    let rawUnsupported = false;
     function lock() {
       if (phase === 'over') return;
       if (TEST) { locked = true; menu.classList.add('hidden'); return; }
@@ -1828,8 +1900,14 @@ export default {
       if (settings.fullscreen && !document.fullscreenElement) {
         document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
       }
-      const p = canvas.requestPointerLock?.();
-      if (p && p.catch) p.catch(() => {});
+      // Mouvement brut (sans l'accélération du système) quand le navigateur le permet, sinon capture normale.
+      if (!canvas.requestPointerLock) return;
+      // Navigateur sans mouvement brut : on s'en souvient, pour ne pas rater le premier clic à chaque fois.
+      const plain = () => { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* refusé */ } };
+      if (settings.rawInput === false || rawUnsupported) return plain();
+      let p = null;
+      try { p = canvas.requestPointerLock({ unadjustedMovement: true }); } catch { rawUnsupported = true; return plain(); }
+      if (p && p.catch) p.catch((e) => { if (e?.name === 'NotSupportedError') rawUnsupported = true; plain(); });
     }
     function openMenu(tab) {
       if (tab === 'classe') return openLoadout();
@@ -1848,14 +1926,32 @@ export default {
       world.scene.add(flashLight);
       if (map.pickups) pickups = createPickups(world.scene, map.pickups);
       applyQuality();
-      renderer.compileAsync?.(world.scene, camera).catch(() => {});
+      warmPending = 0; // le dessin de chauffe attend la compilation en tâche de fond (plus bas)
+      // Quelques effets créés d'avance (cachés) et un personnage témoin : chauffés au premier dessin.
+      for (let i = 0; i < 8; i++) { addTracer(camera.position, camera.position.clone().add(new THREE.Vector3(0, 0, -1))); addSparks(camera.position, null, i % 2 === 0); }
+      for (let i = 0; i < 4; i++) addDecal(camera.position, [0, 1, 0]);
+      clearFx();
+      // Le témoin reste caché dans la scène : ses shaders ne sont jamais libérés (sinon ils seraient
+      // recompilés à l'arrivée du premier vrai joueur).
+      const dummy = createAvatar(playerColor(0, 0), '', null);
+      dummy.root.position.set(0, -50, 0);
+      dummy.root.visible = false;
+      world.scene.add(dummy.root);
+      const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: powerTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      aura.visible = false;
+      world.scene.add(aura);
+      // Compilation en tâche de fond, puis le vrai dessin de chauffe une fois les shaders prêts.
+      if (renderer.compileAsync) renderer.compileAsync(world.scene, camera).then(() => { warmPending = 1; }, () => { warmPending = 1; });
+      else warmPending = 1;
     }
 
     function ensureRemote(p) {
       if (p.id === api.me || remotes.has(p.id)) return;
+      perf.note('avatar');
       const avatar = createAvatar(playerColor(p.team, p.color), p.name, p.look);
       world.scene.add(avatar.root);
       avatar.root.position.set(p.pos[0], p.pos[1], p.pos[2]);
+      // Ses shaders sont déjà prêts : le personnage témoin caché (setupWorld) utilise les mêmes.
       remotes.set(p.id, { ...avatar, id: p.id, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });
       avatar.setDead(!p.alive);
       avatar.setWeapon(loadout(p.cls ?? 0)[0]);
@@ -2018,7 +2114,15 @@ export default {
       }
     }
 
+    // Toute modification de la vue ou de la position par un message serveur est tracée (mode debug ?perf).
+    // Seuls l'arrivée en jeu et la réapparition ont le droit de toucher aux angles.
     function onMsg(d) {
+      const y0 = me.yaw, p0 = me.pitch, x0 = me.pos[0], h0 = me.pos[1], z0 = me.pos[2];
+      onMsgInner(d);
+      if (me.yaw !== y0 || me.pitch !== p0) perf.correction(d.type === 'init' || d.type === 'spawn' ? 'reset' : 'angle', { type: d.type });
+      if (me.pos[0] !== x0 || me.pos[1] !== h0 || me.pos[2] !== z0) perf.correction(d.type === 'init' || d.type === 'spawn' ? 'reset' : 'pos', { type: d.type });
+    }
+    function onMsgInner(d) {
       switch (d.type) {
         case 'init': onInit(d); break;
         case 'spawn': if (world) onSpawn(d); break;
@@ -2450,6 +2554,7 @@ export default {
       fpsCount++;
       if (now - fpsTime > 500) { fpsShown = (fpsCount * 1000) / (now - fpsTime); netBox.textContent = `${Math.round(fpsShown)} FPS · ${solo ? '—' : ping ?? '…'} ms`; fpsCount = 0; fpsTime = now; }
 
+      applyLook(now);
       // Physique à pas fixe (1/60 s) ; l'affichage interpole entre les deux derniers pas.
       physAcc = Math.min(physAcc + dt, FIXED_DT * 4);
       while (physAcc >= FIXED_DT) {
@@ -2540,6 +2645,7 @@ export default {
       mouseDX = mouseDY = 0;
       updateHud(now, dt);
 
+      if (warmPending || warmGun) warmDraw();
       renderer.clear();
       renderer.render(world.scene, camera);
       const scoped = w.scope && me.adsK > 0.92;
@@ -2547,7 +2653,10 @@ export default {
         renderer.clearDepth();
         renderer.render(gunScene, gunCam);
       }
+      if (perf.on && prevTs) perf.frame(ts - prevTs, now);
+      prevTs = ts;
     }
+    let prevTs = 0;
     raf = requestAnimationFrame(frame);
 
     sendTimer = setInterval(() => {
@@ -2558,6 +2667,8 @@ export default {
     // ---------- entrées ----------
     const typing = (e) => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA');
     const onKeyDown = (e) => {
+      if (e.code === 'F8') { e.preventDefault(); perf.toggle(); return; }
+      if (e.code === 'F9') { e.preventDefault(); perf.dump(); return; }
       const k = KEYS[e.code];
       if (!k || typing(e)) return;
       e.preventDefault(); // pas de défilement de la page (espace, flèches) ni de focus (Tab)
@@ -2575,14 +2686,46 @@ export default {
       const k = KEYS[e.code];
       if (k) keys[k] = false;
     };
+    // Souris. L'événement ne fait qu'additionner les déplacements bruts ; la boucle d'affichage les applique
+    // à la vue une fois par frame (applyLook), juste avant la physique. Le serveur ne touche jamais aux angles.
+    // Filtre de pics : un déplacement est suspect s'il dépasse de loin ce que la vitesse récente de la souris
+    // permet sur l'intervalle écoulé. Il est mis de côté un instant : si l'événement suivant va dans le même
+    // sens, c'était un vrai mouvement rapide et il est appliqué ; sinon c'était un saut parasite et il est jeté.
+    let lookDX = 0, lookDY = 0, mouseRate = 0, mouseTs = 0, skipFirst = false;
+    let heldDX = 0, heldDY = 0, heldAt = 0;
+    const SPIKE_MIN = 600; // comptes en un seul événement
+    function feedMouse(dx, dy, ts) {
+      if (skipFirst) { skipFirst = false; return; } // premier événement après la capture : delta parasite connu
+      const gap = Math.min(1000, Math.max(1, mouseTs ? ts - mouseTs : 16));
+      mouseTs = ts;
+      const mag = Math.max(Math.abs(dx), Math.abs(dy));
+      if (heldAt) {
+        const hm = Math.max(Math.abs(heldDX), Math.abs(heldDY));
+        if (dx * heldDX + dy * heldDY > 0 && mag > hm * 0.1) { lookDX += heldDX; lookDY += heldDY; mouseRate = hm / 16; }
+        else perf.stats.rejected++;
+        heldAt = 0;
+      }
+      if (mag > Math.max(SPIKE_MIN, mouseRate * gap * 8)) { heldDX = dx; heldDY = dy; heldAt = ts || 1; return; }
+      mouseRate += (mag / gap - mouseRate) * 0.3;
+      lookDX += dx;
+      lookDY += dy;
+    }
+    function applyLook(now) {
+      if (heldAt && now - heldAt > 60) { heldAt = 0; perf.stats.rejected++; } // pic isolé, rien après : jeté
+      if (!lookDX && !lookDY) return;
+      const s = BASE_SENS * settings.sens * (1 + (settings.adsSens * (W().scope && me.adsK > 0.9 ? 0.45 : 1) - 1) * me.adsK);
+      me.yaw -= lookDX * s;
+      me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - lookDY * s * (settings.invertY ? -1 : 1)));
+      mouseDX += lookDX;
+      mouseDY += lookDY;
+      lookDX = lookDY = 0;
+    }
+    function resetMouse() { lookDX = lookDY = mouseRate = mouseTs = heldAt = 0; }
     const onMouseMove = (e) => {
       if (!locked) return;
-      if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return; // saut parasite de certains navigateurs
-      const s = BASE_SENS * settings.sens * (1 + (settings.adsSens * (W().scope && me.adsK > 0.9 ? 0.45 : 1) - 1) * me.adsK);
-      me.yaw -= e.movementX * s;
-      me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - e.movementY * s * (settings.invertY ? -1 : 1)));
-      mouseDX += e.movementX;
-      mouseDY += e.movementY;
+      const dx = e.movementX || 0, dy = e.movementY || 0;
+      if (perf.on) perf.mouse(dx, dy, e.timeStamp, e.getCoalescedEvents ? e.getCoalescedEvents().length : 1, false);
+      feedMouse(dx, dy, e.timeStamp);
     };
     const onMouseDown = (e) => {
       if (!locked) return;
@@ -2608,6 +2751,8 @@ export default {
     };
     const onLockChange = () => {
       locked = document.pointerLockElement === canvas;
+      resetMouse();
+      skipFirst = locked; // le navigateur envoie parfois un grand déplacement juste après la capture
       menu.classList.toggle('hidden', locked);
       if (!locked) { firing = firing2 = fireQueued = false; for (const k in keys) keys[k] = false; }
       renderMenu();
@@ -2615,7 +2760,8 @@ export default {
     canvas.addEventListener('click', () => { if (!locked && phase !== 'over') lock(); });
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
-    document.addEventListener('mousemove', onMouseMove);
+    const MOVE_EVT = 'onpointermove' in window ? 'pointermove' : 'mousemove';
+    document.addEventListener(MOVE_EVT, onMouseMove);
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('mouseup', onMouseUp);
     document.addEventListener('contextmenu', onContext);
@@ -2627,6 +2773,7 @@ export default {
     function resize() {
       const w = root.clientWidth, h = root.clientHeight;
       if (!w || !h) return;
+      perf.stats.resizes++;
       renderer.setSize(w, h, false);
       camera.aspect = gunCam.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -2639,11 +2786,12 @@ export default {
     renderMenu();
     if (TEST) {
       window.__fps = {
-        me, remotes, keys, lock, camera, openMenu, chooseClass, selectSlot, startInspect, settings, views,
+        me, remotes, keys, lock, camera, perf, openMenu, chooseClass, selectSlot, startInspect, settings, views,
         scene: () => world.scene, rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { me.holdSend = performance.now() + (Math.hypot(p[0] - me.pos[0], p[2] - me.pos[2]) / 25) * 1000 + 300; me.pos = [...p]; me.prev = null; me.vel = [0, 0, 0]; }, // test : le serveur accepte le saut une fois le délai écoulé
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
+        feedMouse, applyLook: () => applyLook(performance.now()),
         step: (n = 1) => { for (let i = 0; i < n; i++) physics(FIXED_DT); },
         get phase() { return phase; }, get round() { return round; }, info, renderer, get world() { return world; }, get pickups() { return pickups; },
         hud: { showPoints, addFeed, showHit, showHurt, applySettings, showDeath, showEnd, stats }, onMsg,
@@ -2654,6 +2802,7 @@ export default {
       onMessage: onMsg,
       unmount() {
         cancelAnimationFrame(raf);
+        perf.destroy();
         clearInterval(endTimer);
         lo.destroy();
         warmAlive = false;
@@ -2666,7 +2815,7 @@ export default {
         document.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keydown', onCaptureKey, true);
         document.removeEventListener('keyup', onKeyUp);
-        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener(MOVE_EVT, onMouseMove);
         document.removeEventListener('mousedown', onMouseDown);
         document.removeEventListener('mouseup', onMouseUp);
         document.removeEventListener('contextmenu', onContext);

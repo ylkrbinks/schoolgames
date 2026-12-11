@@ -1,0 +1,425 @@
+// Turbo : tracés des circuits et calculs de piste (purs, sans DOM : testables dans Node).
+// Le circuit est une ligne fermée de points (x, y) en « unités » (15 unités = 1 m). Chaque point porte aussi
+// une altitude h (mètres), un dévers (pente transversale, sans unité), un type de sol, et le type de bord de
+// chaque côté : mur visible ('w'), mur invisible ('i'), ou vide ('d' : on tombe, zone de danger).
+// Les anciens circuits n'ont ni relief ni options : tout vaut 0 / asphalte / mur, comme avant.
+
+export const S = 1 / 15; // 15 unités = 1 m
+export const SCALE = 3.0;
+export const STEP = 25; // distance entre deux points du tracé (unités)
+export const W_DEFAULT = 120; // demi-largeur de route (8 m)
+export const BAND_DEFAULT = 80; // bas-côté entre la route et le mur
+export const KERB = 14; // largeur des vibreurs (unités)
+
+// ---------------------------------------------------------------------------------------------
+// Circuits. pts : [x, y] (anciens) ou [x, y, h (m), dévers 0..0.2 (le côté extérieur du virage monte)].
+// Les options désignent des portions par leur position u le long des points de contrôle (3.5 = à mi-chemin
+// entre le point 3 et le point 4).
+//   surf : [[u0, u1, 'dirt']]           sol de terre (tient moins, un peu plus lent)
+//   bridge : [[u0, u1]]                 pont (pas de remblai, des piles)
+//   tunnel : [[u0, u1]]                 tunnel (voûte, lampes)
+//   kick : [[u, longueur m, hauteur m]] tremplin dont la lèvre est en u ; zone d'atterrissage balisée après
+//   gap : [[u0, u1]]                    vide (pas de sol) : il faut sauter par-dessus
+//   edge : [[u0, u1, côté (1 | -1), 'w' | 'i' | 'd']]  type de bord (côté 1 = à gauche dans le sens de la course)
+//   pads : [[u, décalage latéral (-1..1)]]  plaques de boost
+//   cubes : [u, ...]                    rangées de cubes surprise
+//   shortcut : raccourci (voir buildShortcut)
+// ---------------------------------------------------------------------------------------------
+export const TRACKS = [
+  { name: 'Prairie des Tilleuls', theme: 0, pts: [[0, 0], [600, 0], [900, -120], [1200, 0], [1320, 260], [1120, 380], [1130, 520], [1280, 610], [1500, 650], [1650, 900], [1450, 1100], [1100, 1050], [900, 850], [650, 950], [500, 1200], [200, 1250], [-50, 1050], [100, 800], [-80, 580], [-330, 680], [-480, 450], [-350, 150]] },
+  { name: 'Canyon Cuivré', theme: 1, pts: [[0, 0], [500, -50], [800, -250], [1150, -150], [1250, 150], [1550, 250], [1850, 100], [2100, 300], [2050, 650], [1750, 750], [1550, 1000], [1750, 1250], [1600, 1550], [1250, 1500], [1050, 1250], [750, 1350], [500, 1650], [150, 1550], [100, 1200], [350, 950], [150, 700], [-200, 650], [-350, 350], [-200, 100]] },
+  { name: 'Col du Givre', theme: 2, pts: [[0, 0], [700, 0], [1000, 200], [1300, 50], [1600, 200], [1720, 480], [1470, 680], [1580, 950], [1900, 1000], [2050, 1300], [1800, 1550], [1450, 1450], [1200, 1650], [850, 1600], [700, 1300], [930, 1130], [820, 850], [500, 900], [300, 1150], [0, 1100], [-150, 820], [20, 620], [-50, 420], [-250, 300], [-250, 100]] },
+  {
+    name: 'Côte ensoleillée', theme: 3,
+    // facile : route large, grands dégagements ; la mer au sud
+    pts: [[0, 0, 0, 0], [500, 0, 0, 0], [1000, 0, 0, 0], [1400, 60, 0.5, 0.12], [1700, 300, 1.5, 0.15], [1800, 650, 3, 0.1],
+      [1750, 950, 4, 0], [1600, 1250, 4.5, 0], [1350, 1450, 3.5, 0], [1050, 1500, 2, 0], [800, 1250, 2.5, 0], [550, 1130, 2.5, 0],
+      [300, 1220, 2.5, 0], [100, 1500, 2, 0], [-200, 1550, 3.5, 0], [-500, 1450, 5, 0], [-700, 1250, 5.5, 0], [-750, 1000, 5, 0],
+      [-750, 600, 4, 0], [-720, 200, 3, 0], [-650, -150, 2, 0.1], [-520, -250, 2, 0.12], [-420, -120, 2, 0.1], [-430, 250, 1.5, 0],
+      [-380, 520, 1, 0.08], [-250, 560, 1, 0.1], [-180, 400, 0.5, 0], [-200, 200, 0, 0], [-120, 60, 0, 0]],
+    sea: [[-3000, 1660], [-300, 1660], [-280, 1420], [-120, 1420], [-100, 1660], [260, 1660], [380, 1420], [870, 1470], [1000, 1660], [4000, 1660], [4000, 5000], [-3000, 5000]],
+    opt: {
+      kick: [[5.6, 12, 1.4]],
+      bridge: [[13.55, 14.45]],
+      tunnel: [[15.6, 16.6]],
+      pads: [[1.0, 0], [1.9, -0.5], [7.3, 0.4]],
+      cubes: [2.5, 10.5, 18.5, 26.6],
+    },
+    shortcut: { from: 9, to: 13.25, pts: [[850, 1560, 1.6], [400, 1575, 1.6]], W: 60, band: 10, edge: 'd' },
+  },
+  {
+    name: 'Canyon du coucher de soleil', theme: 4, W: 110, band: 60,
+    // moyen : plus étroit, terre battue, circuit en 8 (un viaduc passe au-dessus de la piste)
+    pts: [[0, 0, 0, 0], [450, 0, 0, 0], [650, 200, 0, 0], [1150, 1000, 0, 0], [1500, 1200, 0.5, 0.08], [1900, 1100, 1, 0],
+      [2050, 800, 1, 0], [2250, 550, 1.5, 0], [2050, 300, 2.5, 0.06], [1750, 100, 4.5, 0.14], [1400, 150, 7, 0.06],
+      [1150, 375, 8, 0], [650, 825, 8, 0], [400, 1050, 6.5, 0], [100, 1170, 5, 0], [-180, 1290, 4, 0.1],
+      [-420, 1230, 3, 0.16], [-470, 980, 2, 0.08], [-350, 700, 2, 0], [-300, 400, 1, 0], [-200, 150, 0.5, 0.08]],
+    opt: {
+      surf: [[3.6, 6.6, 'dirt']],
+      bridge: [[11, 12]],
+      tunnel: [[18.3, 19.2]],
+      kick: [[12.6, 10, 1.2]],
+      pads: [[0.6, 0], [1.4, 0.4], [11.5, -0.3]],
+      cubes: [1.8, 7.5, 12.4, 19.6],
+    },
+    shortcut: { from: 13.6, to: 18.4, pts: [[100, 980, 6], [-180, 800, 6]], W: 70, band: 20, edge: 'w', kick: [[2, 10, 1.5]], gap: [[2.05, 2.19]], pads: [[1.3, 0], [3.3, 0]] },
+  },
+  {
+    name: 'Ville de nuit néon', theme: 5, W: 100, band: 40,
+    // difficile : étroit, peu de dégagement, deux épingles, deux chicanes, passage supérieur au-dessus de l'avenue
+    pts: [[0, 0, 0, 0], [500, 0, 0, 0], [900, 0, 0, 0], [1100, 90, 0, 0], [1250, -20, 0, 0], [1420, 50, 0, 0],
+      [1650, 250, 0, 0.06], [1680, 600, 0, 0], [1620, 860, 0, 0.06], [1430, 900, 0, 0.08], [1390, 650, 0, 0],
+      [1320, 450, 0, 0.05], [1180, 420, 0, 0], [1080, 560, 0, 0], [990, 760, 0.5, 0], [840, 740, 0.5, 0], [720, 560, 1, 0],
+      [640, 280, 4.5, 0], [600, 0, 8, 0], [600, -280, 7, 0], [520, -520, 4, 0.15], [250, -600, 2, 0.15],
+      [-50, -560, 0.5, 0], [-350, -520, 0, 0], [-560, -420, 0, 0.06], [-560, -200, 0, 0.06], [-380, -170, 0, 0],
+      [-250, -60, 0, 0], [-130, -40, 0, 0]],
+    canal: [[960, 300], [1040, 300], [1040, 1300], [960, 1300]],
+    opt: {
+      bridge: [[12.85, 14.35], [17.5, 18.5]],
+      tunnel: [[21.6, 22.8]],
+      kick: [[19.45, 10, 1.2]],
+      pads: [[0.5, 0], [1.3, -0.4], [22.2, 0]],
+      cubes: [2.6, 10.3, 17.0, 25.6],
+    },
+    shortcut: { from: 11.7, to: 17.0, pts: [[1050, 420, 0], [850, 420, 1.5]], W: 55, band: 8, edge: 'w', kick: [[2.03, 10, 1.5]], gap: [[2.1, 2.42]] },
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Construction
+// ---------------------------------------------------------------------------------------------
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Courbe lissée (Catmull-Rom) puis points régulièrement espacés de STEP. Chaque point : [x, y, h, dévers, u].
+function resample(ctrl, closed) {
+  const n = ctrl.length;
+  const get = (i) => (closed ? ctrl[(i + n) % n] : ctrl[clamp(i, 0, n - 1)]);
+  const segs = closed ? n : n - 1;
+  const cr = (a, b, c, d, t) => {
+    const t2 = t * t, t3 = t2 * t;
+    return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+  };
+  const dense = [];
+  for (let i = 0; i < segs; i++) {
+    const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+    for (let k = 0; k < 30; k++) {
+      const t = k / 30;
+      dense.push([cr(p0[0], p1[0], p2[0], p3[0], t), cr(p0[1], p1[1], p2[1], p3[1], t),
+        cr(p0[2], p1[2], p2[2], p3[2], t), lerp(p1[3], p2[3], t), i + t]);
+    }
+  }
+  if (!closed) dense.push([...ctrl[n - 1].slice(0, 4), n - 1]);
+  const out = [dense[0]];
+  let carry = 0;
+  const M = closed ? dense.length : dense.length - 1;
+  for (let i = 1; i <= M; i++) {
+    const a = dense[i - 1];
+    let b = dense[closed ? i % dense.length : i];
+    if (closed && i === dense.length) b = [...b.slice(0, 4), n]; // u continue au-delà du dernier point
+    const d0 = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let s = 0;
+    while (carry + (d0 - s) >= STEP) {
+      s += STEP - carry;
+      carry = 0;
+      const f = s / d0;
+      out.push(a.map((v, j) => lerp(v, b[j], f)));
+    }
+    carry += d0 - s;
+  }
+  if (closed) {
+    const l = out[out.length - 1];
+    if (Math.hypot(l[0] - out[0][0], l[1] - out[0][1]) < STEP * 0.5) out.pop();
+  } else {
+    const last = dense[dense.length - 1];
+    if (carry > STEP * 0.35) out.push(last); else out[out.length - 1] = last;
+  }
+  for (const p of out) if (p[4] >= n) p[4] -= n;
+  return out;
+}
+
+// Construit un chemin (piste fermée ou raccourci ouvert) à partir de ses points de contrôle déjà à l'échelle.
+function makePath(ctrl, closed, opt = {}) {
+  const raw = resample(ctrl, closed);
+  const N = raw.length;
+  const pts = raw.map((p) => [p[0], p[1]]);
+  const h = raw.map((p) => p[2] || 0);
+  const bankMag = raw.map((p) => p[3] || 0);
+  const us = raw.map((p) => p[4]);
+  const wrap = (i) => (closed ? (i + N) % N : clamp(i, 0, N - 1));
+  const tangents = pts.map((p, i) => {
+    const q = pts[wrap(i + 1)], o = pts[wrap(i - 1)];
+    const dx = q[0] - o[0], dy = q[1] - o[1], l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  });
+  const s = [0];
+  for (let i = 1; i < N; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const length = s[N - 1] + (closed ? Math.hypot(pts[0][0] - pts[N - 1][0], pts[0][1] - pts[N - 1][1]) : 0);
+  // dévers : signe donné par la courbure (l'extérieur du virage monte), lissé le long de la piste
+  const signed = pts.map((_, i) => {
+    const [ax, ay] = tangents[wrap(i - 4)], [bx, by] = tangents[wrap(i + 4)];
+    const c = ax * by - ay * bx;
+    return -bankMag[i] * clamp(c / 0.2, -1, 1);
+  });
+  const bank = signed.map((_, i) => {
+    let a = 0, k = 0;
+    for (let d = -6; d <= 6; d++) { const j = wrap(i + d); a += signed[j]; k++; }
+    return a / k;
+  });
+  // u -> indice
+  const idxOfU = (u) => {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < N; i++) {
+      let d = Math.abs(us[i] - u);
+      if (closed) d = Math.min(d, ctrl.length - d);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  };
+  const range = (u0, u1, fn) => {
+    const i0 = idxOfU(u0), i1 = idxOfU(u1);
+    const len = closed ? (i1 - i0 + N) % N : i1 - i0;
+    for (let k = 0; k <= len; k++) fn(wrap(i0 + k));
+  };
+  const surf = new Array(N).fill(0); // 0 asphalte, 1 terre
+  const bridge = new Array(N).fill(false), tunnel = new Array(N).fill(false), voids = new Array(N).fill(false);
+  const edge = { 1: new Array(N).fill(opt.edge || 'w'), [-1]: new Array(N).fill(opt.edge || 'w') };
+  for (const [u0, u1, kind] of opt.surf || []) range(u0, u1, (i) => { surf[i] = kind === 'dirt' ? 1 : 0; });
+  if (opt.surfAll === 'dirt') surf.fill(1);
+  for (const [u0, u1] of opt.bridge || []) range(u0, u1, (i) => { bridge[i] = true; });
+  for (const [u0, u1] of opt.tunnel || []) range(u0, u1, (i) => { tunnel[i] = true; });
+  for (const [u0, u1] of opt.gap || []) range(u0, u1, (i) => { voids[i] = true; });
+  for (const [u0, u1, side, kind] of opt.edgeRanges || []) range(u0, u1, (i) => { edge[side][i] = kind; });
+  // tremplins : rampe qui monte jusqu'à la lèvre, puis le sol retombe d'un coup
+  const kicks = [];
+  for (const [u, lenM, hM] of opt.kick || []) {
+    const lip = idxOfU(u);
+    let i = lip, first = lip;
+    while (true) {
+      const back = (s[lip] - s[i] + length) % length || 0;
+      if (back > lenM / S) break;
+      h[i] += hM * (1 - back / (lenM / S));
+      first = i;
+      const ni = wrap(i - 1);
+      if (ni === i) break;
+      i = ni;
+    }
+    kicks.push({ lip, first, h: hM, len: lenM });
+  }
+  return {
+    closed, pts, tangents, N, h, bank, s, length, surf, bridge, tunnel, void: voids, edge, kicks, idxOfU, us,
+    W: opt.W || W_DEFAULT, band: opt.band ?? BAND_DEFAULT,
+  };
+}
+
+// Raccourci : part du point `from` de la piste et la rejoint au point `to` (indices de la piste),
+// en passant par ses propres points (x, y, h). Ses options (kick, gap) ont un u compté sur ses points de contrôle,
+// dont les deux premiers sont ajoutés automatiquement (0 = départ sur la piste, 1 = juste après).
+function buildShortcut(main, sc) {
+  const iFrom = main.idxOfU(sc.from), iTo = main.idxOfU(sc.to);
+  const P = (i, ahead) => {
+    const [x, y] = main.pts[i], [tx, ty] = main.tangents[i];
+    return [x + tx * ahead, y + ty * ahead, main.h[i], 0];
+  };
+  const ctrl = [P(iFrom, 0), P(iFrom, 160), ...sc.pts.map(([x, y, h]) => [x * SCALE, y * SCALE, h, 0]), P(iTo, -160), P(iTo, 0)];
+  const path = makePath(ctrl, false, { W: sc.W, band: sc.band, edge: sc.edge, kick: sc.kick, gap: sc.gap, surfAll: sc.surf });
+  path.from = iFrom;
+  path.to = iTo;
+  path.pads = (sc.pads || []).map(([u, off]) => ({ i: path.idxOfU(u), off: off * path.W * 0.6, len: 4, hw: 30 }));
+  // Là où le raccourci est encore (ou déjà) sur la piste, il en prend exactement la hauteur : une seule surface,
+  // pas de marche entre les deux. Transition douce sur la largeur du couloir.
+  const half = main.W + main.band;
+  for (let i = 0; i < path.N; i++) {
+    const near = i < path.N / 2 ? iFrom : iTo;
+    const nr = nearest(main, path.pts[i][0], path.pts[i][1], near, 40);
+    // à l'arrivée, le raccourci peut rejoindre la piste de biais : on raccorde plus tôt pour que ses côtés,
+    // qui atteignent le couloir de la piste avant son axe, soient déjà à la bonne hauteur
+    const w = clamp((nr.dist - half * 0.55) / (half * (i < path.N / 2 ? 0.9 : 1.6)), 0, 1);
+    if (w >= 1) continue;
+    const hm = heightAt(main, nr.j, nr.t, clamp(nr.lat, -half, half));
+    path.h[i] = lerp(hm, path.h[i], w);
+    // même dévers que la piste à cet endroit : sinon une marche apparaît sur les côtés du couloir commun
+    const [ax, ay] = path.tangents[i], [bx, by] = main.tangents[nr.j];
+    path.bank[i] = lerp(Math.sign(ax * bx + ay * by || 1) * main.bank[nr.j], path.bank[i], w);
+  }
+  // Raccourci qui arrive de biais : son bord côté piste entre dans le couloir de la piste avant son axe.
+  // On penche alors la chaussée du raccourci (dévers) pour que ce bord soit à la hauteur de la piste.
+  const sHalf = path.W + path.band;
+  for (let i = 0; i < path.N; i++) {
+    const near = i < path.N / 2 ? iFrom : iTo;
+    const [tx, ty] = path.tangents[i];
+    let best = null;
+    for (const side of [1, -1]) {
+      const L = side * sHalf, ex = path.pts[i][0] - ty * L, ey = path.pts[i][1] + tx * L;
+      const nr = nearest(main, ex, ey, near, 40);
+      if (nr.dist < half && (!best || nr.dist < best.nr.dist)) best = { L, nr };
+    }
+    if (!best) continue;
+    const he = heightAt(main, best.nr.j, best.nr.t, best.nr.lat);
+    const edge = path.h[i] + path.bank[i] * best.L * S;
+    if (Math.abs(he - edge) < 0.05) continue;
+    path.bank[i] = clamp((he - path.h[i]) / (best.L * S), -0.08, 0.08);
+  }
+  // les bouts du raccourci sont sur la piste : pas de bord à ses deux extrémités
+  return path;
+}
+
+export function buildTrack(def) {
+  const ctrl = def.pts.map((p) => [p[0] * SCALE, p[1] * SCALE, p[2] || 0, p[3] || 0]);
+  const o = def.opt || {};
+  const edgeRanges = (o.edge || []).map((e) => e);
+  const t = makePath(ctrl, true, { ...o, edgeRanges, W: def.W, band: def.band });
+  const { N, pts, tangents } = t;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of pts) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
+  t.box = { minX, minY, maxX, maxY };
+  t.sc = def.shortcut ? buildShortcut(t, def.shortcut) : null;
+  // eau (décor et chutes) : mer au bord de la Côte, canal de la Ville
+  const sc2 = (poly) => (poly ? poly.map(([x, y]) => [x * SCALE, y * SCALE]) : null);
+  t.sea = sc2(def.sea);
+  t.canal = sc2(def.canal);
+  t.name = def.name;
+  t.theme = def.theme;
+  const W = t.W;
+  // Plaques d'accélération
+  const pads = [];
+  if (o.pads) {
+    for (const [u, off] of o.pads) pads.push({ i: t.idxOfU(u), off: off * W * 0.6, len: 4, hw: 36 });
+  } else {
+    // anciens circuits : sur les portions bien droites, espacées le long du tour
+    const OFFS = [0, -W * 0.45, W * 0.45];
+    for (let i = 30; i < N - 20 && pads.length < 4; i++) {
+      if (pads.length && i - pads[pads.length - 1].i < N / 5) continue;
+      let bend = 0;
+      for (let k = 1; k <= 14; k++) {
+        const [ax, ay] = tangents[i], [bx, by] = tangents[(i + k) % N];
+        bend = Math.max(bend, Math.abs(ax * by - ay * bx));
+      }
+      if (bend < 0.06) pads.push({ i, off: OFFS[pads.length % 3], len: 4, hw: 36 });
+    }
+  }
+  t.pads = pads;
+  // Rangées de cubes surprise en travers de la route
+  const cubes = [];
+  const rows = o.cubes ? o.cubes.map((u) => t.idxOfU(u)) : [0.1, 0.36, 0.62, 0.86].map((f) => Math.floor(N * f));
+  for (let i of rows) {
+    while (pads.some((p) => Math.abs(p.i - i) < 8)) i = (i + 6) % N;
+    const [x, y] = pts[i], [tx, ty] = tangents[i];
+    for (const of of [-0.6, -0.2, 0.2, 0.6]) cubes.push({ i, x: x - ty * of * W, y: y + tx * of * W, h: heightAt(t, i, 0, of * W) });
+  }
+  t.cubes = cubes;
+  // Points de contrôle (retour après une chute) : environ tous les 10e du tour, jamais sur un vide ni un tremplin
+  const cps = [];
+  const nCp = 10;
+  for (let k = 0; k < nCp; k++) {
+    let i = Math.floor((k / nCp) * N);
+    let guard = 0;
+    while (guard++ < N && (t.void[i] || t.kicks.some((q) => inRange(i, q.first - 4, q.lip + 30, N)) || t.bridge[i] !== t.bridge[(i + 3) % N])) i = (i + 1) % N;
+    if (!cps.includes(i)) cps.push(i);
+  }
+  t.cps = cps.sort((a, b) => a - b);
+  return t;
+}
+
+const inRange = (i, a, b, N) => ((i - a + N) % N) <= ((b - a + N) % N);
+
+// Hauteur de la piste au point i, à une distance latérale lat (unités, positive à gauche) : altitude + dévers.
+export function heightAt(path, i, t = 0, lat = 0) {
+  const j = path.closed ? (i + 1) % path.N : Math.min(path.N - 1, i + 1);
+  return lerp(path.h[i], path.h[j], t) + lerp(path.bank[i], path.bank[j], t) * lat * S;
+}
+
+// Point le plus proche d'un chemin (recherche autour de l'indice précédent si fourni : indispensable aux
+// croisements en 8, où le dessus et le dessous de la piste ont les mêmes x, y).
+export function nearest(path, x, y, around = null, win = 16) {
+  const { pts, N, closed } = path;
+  let best = -1, bestD = Infinity;
+  const check = (i) => {
+    const d = (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  };
+  if (around === null) for (let i = 0; i < N; i++) check(i);
+  else if (closed) for (let k = -win; k <= win; k++) check((around + k + N) % N);
+  else for (let i = Math.max(0, around - win); i <= Math.min(N - 1, around + win); i++) check(i);
+  // projection sur le segment voisin pour une distance précise
+  let px = pts[best][0], py = pts[best][1], bestSeg = Infinity, sj = best, st = 0;
+  const segs = closed ? [(best - 1 + N) % N, best] : [best - 1, best].filter((j) => j >= 0 && j < N - 1);
+  for (const j of segs) {
+    const a = pts[j], b = pts[closed ? (j + 1) % N : j + 1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const tt = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    const qx = a[0] + dx * tt, qy = a[1] + dy * tt;
+    const d = (qx - x) ** 2 + (qy - y) ** 2;
+    if (d < bestSeg) { bestSeg = d; px = qx; py = qy; sj = j; st = tt; }
+  }
+  const [tx, ty] = path.tangents[sj];
+  const lat = (x - px) * -ty + (y - py) * tx; // > 0 : à gauche dans le sens de la course
+  return { i: best, j: sj, t: st, dist: Math.sqrt(bestSeg), px, py, lat };
+}
+
+// Point le plus proche parmi ceux d'altitude voisine (pour le décor : un pont ne cache pas la route du dessous).
+export function nearestLayer(path, x, y, h, tol = 3) {
+  let best = -1, bd = Infinity;
+  for (let i = 0; i < path.N; i++) {
+    if (Math.abs(path.h[i] - h) > tol) continue;
+    const d = (path.pts[i][0] - x) ** 2 + (path.pts[i][1] - y) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return { i: best, dist: Math.sqrt(bd) };
+}
+
+// Distance au circuit (piste ou raccourci), sans tenir compte de l'altitude.
+export function distAll(track, x, y) {
+  let d = nearest(track, x, y).dist;
+  if (track.sc) d = Math.min(d, nearest(track.sc, x, y).dist);
+  return d;
+}
+
+// Sol sous un point repéré par nearest() sur un chemin : altitude en mètres, ou null s'il n'y a rien
+// (vide d'un saut, au-delà d'un bord « vide »).
+export function groundOn(path, nr) {
+  const k = path.closed ? (nr.j + 1) % path.N : Math.min(path.N - 1, nr.j + 1);
+  const v = nr.t < 0.5 ? path.void[nr.j] : path.void[k];
+  if (v) return null;
+  const half = path.W + path.band;
+  if (nr.dist > half - 2) {
+    const side = nr.lat >= 0 ? 1 : -1;
+    if (path.edge[side][nr.t < 0.5 ? nr.j : k] === 'd') return null;
+  }
+  const lat = clamp(nr.lat, -half, half);
+  return heightAt(path, nr.j, nr.t, lat);
+}
+
+// Où est la voiture ? Choisit entre la piste et le raccourci (celui qui la contient, à l'altitude la plus proche).
+// hint = { idx (indice sur la piste), sc (sur le raccourci ?), scIdx }. Renvoie le chemin choisi, sa projection,
+// le sol, et si la voiture est dans le couloir autorisé (sinon : mur, ou chute si le bord est un vide).
+export function locate(track, x, y, z, hint, carR = 17) {
+  const cands = [];
+  const m = nearest(track, x, y, hint.idx);
+  cands.push({ path: track, nr: m, sc: false });
+  const sc = track.sc;
+  if (sc) {
+    const n2 = nearest(sc, x, y, hint.sc ? hint.scIdx : null, 20);
+    cands.push({ path: sc, nr: n2, sc: true });
+  }
+  for (const c of cands) {
+    c.limit = c.path.W + c.path.band - carR;
+    c.inside = c.nr.dist <= c.limit;
+    c.ground = groundOn(c.path, c.nr);
+    const hRef = heightAt(c.path, c.nr.j, c.nr.t, clamp(c.nr.lat, -c.limit, c.limit));
+    c.hRef = hRef;
+    // sur le raccourci, ses deux bouts se confondent avec la piste : on préfère la piste
+    c.score = (c.inside ? 0 : 1000 + c.nr.dist - c.limit) + Math.abs(z - hRef) * 8 + (c.sc ? 4 : 0);
+  }
+  cands.sort((a, b) => a.score - b.score);
+  const best = cands[0];
+  best.insideAny = cands.some((c) => c.inside && Math.abs(z - c.hRef) < 4);
+  return best;
+}
+
+// Indice « de progression » sur la piste pour une position sur le raccourci.
+export function scProgress(track, scIdx) {
+  const sc = track.sc;
+  const span = (sc.to - sc.from + track.N) % track.N;
+  return (sc.from + Math.round((span * scIdx) / Math.max(1, sc.N - 1))) % track.N;
+}

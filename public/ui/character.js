@@ -55,7 +55,16 @@ const MOTIFS = {
 function art(part, it) {
   let body = '';
   if (part === 'peau') body = `<rect x="9" y="9" width="30" height="30" rx="5" fill="${hex(it.color)}" ${ol}/>${face(19)}${it.metal ? shine : ''}`;
-  else if (part === 'coiffe') body = HATS[it.hat];
+  else if (part === 'cheveux') {
+    // Tête avec cheveux (dessus, frange, tempes) ; « selon le pseudo » : trois mèches de couleurs possibles
+    const hair = (c) => `<rect x="9" y="8" width="30" height="11" rx="5" fill="${c}" ${ol}/><rect x="9" y="14" width="5" height="14" rx="2" fill="${c}" ${ol}/><rect x="34" y="14" width="5" height="14" rx="2" fill="${c}" ${ol}/>`;
+    body = it.hair === 'auto'
+      ? `${head()}<rect x="9" y="8" width="10" height="11" rx="4" fill="#4a2f1f" ${ol}/><rect x="19" y="8" width="10" height="11" rx="2" fill="#f0c75e" ${ol}/><rect x="29" y="8" width="10" height="11" rx="4" fill="#c4582a" ${ol}/>`
+      : `${head()}${hair(hex(it.color))}`;
+  } else if (part === 'yeux') {
+    const eye = (x) => `<rect x="${x}" y="17" width="7" height="10" rx="1.5" fill="${hex(it.color)}" ${ol}/>`;
+    body = `<rect x="7" y="7" width="34" height="34" rx="5" fill="${SKIN}" ${ol}/>${eye(14)}${eye(27)}<rect x="19" y="32" width="10" height="3" rx="1" fill="${O}"/>${it.glow ? shine : ''}`;
+  } else if (part === 'coiffe') body = HATS[it.hat];
   else if (part === 'tenue') {
     const leg = (x) => `<rect x="${x}" y="5" width="11" height="31" rx="2.5" fill="${hex(it.pants)}" ${ol}/>`;
     const st = it.stripe ? `<rect x="11.5" y="8" width="2.6" height="26" fill="${hex(it.stripe)}"/><rect x="34" y="8" width="2.6" height="26" fill="${hex(it.stripe)}"/>` : '';

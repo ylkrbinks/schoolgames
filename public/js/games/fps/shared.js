@@ -324,12 +324,13 @@ function buildLagon() {
   // Cabane au sol, toit plat accessible par deux caisses
   bldg(-28, -22, -22, -16, 3, 'hut', { n: [door(-25)], e: [door(-17.3)], w: [win(-19)] },
     { roof: 'plank', parapet: 0.9, gaps: { e: [{ at: -19.9, w: 1.6 }] } });
-  sym(-21.85, 0, -20.5, -20.65, 2.2, -19.3, 'crate');
-  sym(-20.65, 0, -20.5, -19.45, 1.1, -19.3, 'crate');
+  // (caisses gardées à leur taille quand la carte est agrandie : placées pour toucher le mur une fois agrandie)
+  sym(-22.26, 0, -20.5, -21.06, 2.2, -19.3, 'crate');
+  sym(-21.63, 0, -20.5, -20.43, 1.1, -19.3, 'crate');
 
   // Buvette sur la plage (au nord et au sud du lagon), caisse pour grimper sur le toit
   bldg(-3, 18, 3, 22, 2.4, 'hut', { s: [door(0)], e: [win(20)], w: [win(20)] }, { roof: 'thatch', parapet: 0 });
-  sym(3.15, 0, 18.4, 4.35, 1.2, 19.6, 'crate');
+  sym(2.73, 0, 18.4, 3.93, 1.2, 19.6, 'crate');
 
   // Dunes devant les zones de départ : on monte, on décolle, on retombe vers le lagon
   ramp(-25, 0, -4, -22, 1.4, 4, 'sand', '+x');
@@ -614,39 +615,73 @@ function buildVille() {
   return B;
 }
 
-// Remplissage des grandes cartes agrandies : petits groupes d'abris (caisses, tonneaux, buissons...)
-// posés au hasard dans les zones vides, toujours à distance des murs, escaliers et points d'apparition.
-const FILL_KITS = {
-  park: [['crate', 1.2, 1.2, 1.2], ['ledge', 2, 0.55, 0.6], ['paintB', 2, 1, 2], ['paintY', 1.4, 0.7, 1.4], ['crate', 1.2, 2.4, 1.2]],
-  desert: [['jar', 0.8, 1, 0.8], ['barrels', 1.2, 1.2, 1.2], ['crate', 1.2, 1.2, 1.2], ['cart', 1.4, 1.2, 2.4], ['crate', 1.2, 2.4, 1.2]],
-  island: [['crate', 1.2, 1.2, 1.2], ['barrels', 1.2, 1.2, 1.2], ['bush', 1.8, 1, 1.4], ['bush', 2.4, 1.3, 1.8], ['jar', 0.8, 1, 0.8], ['crate', 1.2, 2.4, 1.2]],
-  snow: [['snowpile', 2, 1, 1.5], ['crate', 1.2, 1.2, 1.2], ['pine', 0.5, 5.5, 0.5], ['snowpile', 2.6, 1.3, 2], ['log', 2.6, 0.9, 0.8]],
-  jungle: [['bush', 1.8, 1, 1.4], ['mossy', 1.6, 1.1, 1.6], ['crate', 1.2, 1.2, 1.2], ['column', 0.9, 2.4, 0.9], ['bush', 2.4, 1.3, 1.8]],
+// Abris des grandes cartes agrandies, posés de façon fixe (aucun tirage au hasard) : une grille en quinconce
+// (les rangées sont décalées, ce qui casse les longues lignes de tir) et, à chaque nœud resté vide
+// (aucun abri à moins de 4,5 m, sol plat, loin des murs et des points d'apparition), un petit ensemble
+// composé et lisible : grand abri (caisse haute + petite caisse), muret bas, ou objet du thème.
+// Chaque pièce : [matériau, décalage x, décalage z, largeur, hauteur, profondeur].
+const COVER_UNITS = {
+  park: [
+    [['crate', 0, 0, 1.3, 2.4, 1.3], ['crate', 1.3, 0.1, 1.2, 1.2, 1.2]],
+    [['ledge', 0, 0, 3.2, 0.6, 0.7], ['paintY', 0, 1.2, 1.4, 0.7, 1.4]],
+    [['paintB', 0, 0, 2.2, 1.1, 2.2]],
+  ],
+  desert: [
+    [['crate', 0, 0, 1.3, 2.4, 1.3], ['jar', 1.15, 0.3, 0.8, 1, 0.8]],
+    [['cart', 0, 0, 1.4, 1.2, 2.4]],
+    [['barrels', 0, 0, 1.2, 1.2, 1.2], ['crate', 1.25, 0, 1.2, 1.2, 1.2]],
+  ],
+  island: [
+    [['crate', 0, 0, 1.3, 2.4, 1.3], ['barrels', 1.3, 0.1, 1.2, 1.2, 1.2]],
+    [['bush', 0, 0, 2.6, 1.3, 1.8]],
+    [['crate', 0, 0, 1.2, 1.2, 1.2], ['jar', 1.05, 0.2, 0.8, 1, 0.8]],
+  ],
+  snow: [
+    [['crate', 0, 0, 1.3, 2.4, 1.3], ['snowpile', 1.6, 0, 2, 1, 1.5]],
+    [['log', 0, 0, 2.8, 0.9, 0.8]],
+    [['snowpile', 0, 0, 2.6, 1.3, 2]],
+  ],
+  jungle: [
+    [['mossy', 0, 0, 1.6, 2.2, 1.6], ['bush', 1.7, 0.2, 1.8, 1, 1.4]],
+    [['column', 0, 0, 0.9, 2.4, 0.9], ['mossy', 1.1, 0, 1.4, 0.9, 1.4]],
+    [['bush', 0, 0, 2.6, 1.3, 1.8]],
+  ],
 };
-function fillProps(map) {
-  const kit = FILL_KITS[map.theme];
-  if (!kit || !map.scale) return map;
-  const rnd = seeded(map.id.length * 7919 + map.boxes.length);
+function coverProps(map) {
+  const units = COVER_UNITS[map.theme];
+  if (!units || !map.scale) return map;
   const B = map.boxes, SP = map.spawns.ffa;
   const [bx0, bz0, bx1, bz1] = map.bounds;
-  const groundAt = (x, z) => { let top = -Infinity; for (const b of B) if (!b[7] && x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && b[4] <= 0.15) top = Math.max(top, b[4]); return top; };
-  const add = (x0, y0, z0, x1, y1, z1, m) => { B.push([x0, y0, z0, x1, y1, z1, m], [-x1, y0, -z1, -x0, y1, -z0, m]); };
-  const STEP = 7;
-  for (let x = bx0 + 4; x < -2; x += STEP) for (let z = bz0 + 4; z < bz1 - 4; z += STEP) {
-    if (rnd() > 0.4) continue;
-    const cx = x + (rnd() - 0.5) * 3, cz = z + (rnd() - 0.5) * 3;
-    const g = groundAt(cx, cz);
-    if (Math.abs(g) > 0.06) continue; // pas dans l'eau ni sur un bloc
-    const n = 1 + Math.floor(rnd() * 3);
-    for (let k = 0; k < n; k++) {
-      const [m, w0, h, d0] = kit[Math.floor(rnd() * kit.length)];
-      const turn = rnd() < 0.5;
-      const w = turn ? d0 : w0, d = turn ? w0 : d0;
-      const px = cx + (k ? (rnd() - 0.5) * 3.2 : 0), pz = cz + (k ? (rnd() - 0.5) * 3.2 : 0);
-      const x0 = px - w / 2, z0 = pz - d / 2, x1 = px + w / 2, z1 = pz + d / 2;
-      if (x1 > -1 || Math.abs(groundAt(px, pz) - g) > 0.01) continue;
-      if (!isFree(B, SP, x0, z0, x1, z1, k ? 0.05 : 2.2, g, h)) continue;
-      add(x0, g, z0, x1, g + h, z1, m);
+  // sol = grande dalle (pas une planche de ponton posée sur l'eau)
+  const groundAt = (x, z) => { let top = -Infinity; for (const b of B) if (!b[7] && x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && b[4] <= 0.15 && Math.min(b[3] - b[0], b[5] - b[2]) >= 5) top = Math.max(top, b[4]); return top; };
+  // rien juste devant un point d'apparition (cône de 8 m, ±40°) : on doit voir où l'on va
+  const ALL = [...SP, ...map.spawns.a, ...map.spawns.b];
+  const inView = (x, z) => ALL.some((p) => {
+    const dx = x - p[0], dz = z - p[2], d = Math.hypot(dx, dz);
+    if (d > 8 || d < 0.01) return false;
+    return (dx * -Math.sin(p[3] || 0) + dz * -Math.cos(p[3] || 0)) / d > Math.cos(0.7);
+  });
+  const nearCover = (x, z, r) => B.some((b) => !b[7] && b[4] > 0.8 && b[1] < 2 && b[4] - b[1] >= 0.9 && Math.hypot(Math.max(b[0] - x, 0, x - b[3]), Math.max(b[2] - z, 0, z - b[5])) < r);
+  const STEP = 8.5;
+  let row = 0;
+  for (let z = bz0 + 5; z < bz1 - 4; z += STEP * 0.866, row++) {
+    let i = 0;
+    for (let x = bx0 + 5 + (row % 2) * STEP / 2; x < -2; x += STEP, i++) {
+      const g = groundAt(x, z);
+      if (Math.abs(g) > 0.06 || nearCover(x, z, 4.5)) continue;
+      const unit = units[(i * 2 + row * 3) % units.length], turn = (i + row) % 2 === 1, flip = row % 2 ? -1 : 1;
+      const parts = unit.map(([m, dx, dz, w, h, d]) => {
+        const ox = turn ? dz : dx * flip, oz = turn ? dx * flip : dz, W = turn ? d : w, D = turn ? w : d;
+        return [x + ox - W / 2, g, z + oz - D / 2, x + ox + W / 2, g + h, z + oz + D / 2, m];
+      });
+      const ux0 = Math.min(...parts.map((p) => p[0])), uz0 = Math.min(...parts.map((p) => p[2]));
+      const ux1 = Math.max(...parts.map((p) => p[3])), uz1 = Math.max(...parts.map((p) => p[5]));
+      if (ux1 > -1 || uz0 < bz0 + 1 || uz1 > bz1 - 1 || ux0 < bx0 + 1) continue;
+      if (parts.some((p) => Math.abs(groundAt((p[0] + p[3]) / 2, (p[2] + p[5]) / 2) - g) > 0.01)) continue;
+      if (!isFree(B, SP, ux0, uz0, ux1, uz1, 2.2, g, 2.4)) continue;
+      const ucx = (ux0 + ux1) / 2, ucz = (uz0 + uz1) / 2;
+      if (inView(ucx, ucz) || inView(-ucx, -ucz)) continue;
+      for (const [x0, y0, z0, x1, y1, z1, m] of parts) B.push([x0, y0, z0, x1, y1, z1, m], [-x1, y0, -z1, -x0, y1, -z0, m]);
     }
   }
   return map;
@@ -666,7 +701,7 @@ function liftSpawns(map) {
 
 // Les cartes d'origine sont agrandies (x et z multipliés), mais les petits objets
 // (caisses, palmiers, bancs, pots...) gardent leur taille : seul leur emplacement bouge.
-const KEEP = new Set(['crate', 'barrels', 'jar', 'cart', 'stall', 'boat', 'bush', 'pine', 'column', 'idol', 'bigtree', 'fountain', 'trunk', 'planter', 'snowpile', 'post', 'rail', 'ledge', 'tower', 'log']);
+const KEEP = new Set(['crate', 'barrels', 'jar', 'cart', 'stall', 'boat', 'bush', 'pine', 'column', 'idol', 'bigtree', 'fountain', 'trunk', 'planter', 'snowpile', 'post', 'rail', 'ledge', 'log']);
 function grow(map) {
   const k = map.scale;
   if (!k || k === 1) return map;
@@ -681,6 +716,13 @@ function grow(map) {
   });
   const sp = (l) => l.map((p) => [p[0] * k, p[1], p[2] * k, p[3]]);
   map.spawns = { a: sp(map.spawns.a), b: sp(map.spawns.b), ffa: sp(map.spawns.ffa) };
+  return map;
+}
+
+// Tous les blocs ont la même forme (8 cases, pente = 0 si aucune) : le moteur JavaScript garde ainsi les
+// fonctions de collision optimisées (lire une case absente les ralentissait à chaque pas de physique).
+function normBoxes(map) {
+  for (const b of map.boxes) { b[6] ??= 'concrete'; if (b[7] === undefined) b[7] = 0; }
   return map;
 }
 
@@ -726,7 +768,7 @@ export const MAPS = [
     boxes: buildVille(),
     spawns: spawnSet(VILLE_A, VILLE_X),
   },
-].map(grow).map(liftSpawns).map(fillProps);
+].map(grow).map(liftSpawns).map(coverProps).map(normBoxes);
 // Carte proposée par défaut pour chaque mode
 // Taille des cartes selon le mode : 1 contre 1 et 2 contre 2 sur les petites et moyennes, chacun pour soi sur les grandes.
 export const MODE_SIZES = { duel: ['petite', 'moyenne'], equipes: ['petite', 'moyenne'], ffa: ['grande', 'très grande'] };

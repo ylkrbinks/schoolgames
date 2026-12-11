@@ -1,43 +1,32 @@
 // Turbo : course de karts en 3D, vue de derrière (1 à 8 joueurs), 3 tours.
 // Commandes : flèches ou ZQSD (Z/W = accélérer, S = freiner / reculer, Q/A et D = tourner),
-// Espace maintenu en tournant = dérapage (mini-turbo à la sortie), Maj ou E = boost
-// (3 charges qui se rechargent), C = changer de caméra. Sur téléphone : boutons à l'écran.
+// Espace = dérapage : petit saut, on choisit le côté en tournant, puis gauche/droite resserrent ou élargissent
+// la courbe (jauge à 3 paliers, mini-turbo en relâchant) ; souris = regarder autour (sans changer la trajectoire) ; Maj = boost (3 charges qui se rechargent), E = objet, C = caméra, F3 = infos de conduite.
+// Sur téléphone : boutons à l'écran. Physique des pneus : course/drift.js (pas fixe de 1/60 s, affichage interpolé).
 // Chaque navigateur calcule la physique de sa voiture (en 2D, « unités ») et envoie sa position ;
 // le serveur (server/games/course.js) relaie les positions et gère l'arrivée.
 import * as THREE from '../../vendor/three.min.js';
 import { S, buildCircuit, buildCar, nameTag } from './course/build.js';
+import { TUNING, createCar, stepCar, worldVel, setWorldVel } from './course/drift.js';
+import { createDriftFx } from './course/fx.js';
+import { TRACKS, buildTrack } from './course/tracks.js';
+import { CAR_R, initRide, placeAt, probe, rideStep, respawn, onPad } from './course/ride.js';
+import { JACKET_COLORS } from './fps/skins.js';
 
-// ---------- circuits (doit correspondre à TRACK_COUNT dans server/games/course.js) ----------
-// Chaque circuit a son ambiance (voir THEMES dans course/build.js).
-const TRACKS = [
-  { name: 'Prairie des Tilleuls', theme: 0, pts: [[0, 0], [600, 0], [900, -120], [1200, 0], [1320, 260], [1120, 380], [1130, 520], [1280, 610], [1500, 650], [1650, 900], [1450, 1100], [1100, 1050], [900, 850], [650, 950], [500, 1200], [200, 1250], [-50, 1050], [100, 800], [-80, 580], [-330, 680], [-480, 450], [-350, 150]] },
-  { name: 'Canyon Cuivré', theme: 1, pts: [[0, 0], [500, -50], [800, -250], [1150, -150], [1250, 150], [1550, 250], [1850, 100], [2100, 300], [2050, 650], [1750, 750], [1550, 1000], [1750, 1250], [1600, 1550], [1250, 1500], [1050, 1250], [750, 1350], [500, 1650], [150, 1550], [100, 1200], [350, 950], [150, 700], [-200, 650], [-350, 350], [-200, 100]] },
-  { name: 'Col du Givre', theme: 2, pts: [[0, 0], [700, 0], [1000, 200], [1300, 50], [1600, 200], [1720, 480], [1470, 680], [1580, 950], [1900, 1000], [2050, 1300], [1800, 1550], [1450, 1450], [1200, 1650], [850, 1600], [700, 1300], [930, 1130], [820, 850], [500, 900], [300, 1150], [0, 1100], [-150, 820], [20, 620], [-50, 420], [-250, 300], [-250, 100]] },
-];
-const SCALE = 3.0;
-const STEP = 25; // distance entre deux points du tracé
-const W = 120; // demi-largeur de la route (8 m) : large, pour doubler facilement
-const BAND = 80; // bas-côté entre la route et le mur
-const CAR_R = 17; // rayon de collision d'un kart
+// Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
+// chaque circuit a son ambiance (voir THEMES dans course/build.js).
 const COLORS = ['#e5484d', '#3b82f6', '#f2b705', '#a855f7', '#f97316', '#14b8a6', '#ec4899', '#f4f4f5'];
 
 // Physique (unités par seconde ; 15 unités = 1 m). Réglée pour être facile à prendre en main.
-const ACCEL = 480;
-const BRAKE = 900;
 const MAX_SPEED = 430; // ≈ 103 km/h : assez vite pour s'amuser, assez lent pour bien tourner
 const GRASS_SPEED = 280; // l'herbe ralentit, sans bloquer
-const REVERSE_SPEED = 160;
-const TURN_SPEED = 2.5;
-const GRIP = 13;
-const DRIFT_GRIP = 6; // en dérapage le kart glisse un peu, mais suit encore la direction choisie
+const STEP_DT = 1 / 60; // pas fixe de la physique (l'affichage est interpolé entre deux pas)
 // Boost : 3 charges, une charge revient toutes les BOOST_RECHARGE secondes.
 const BOOST_MAX = 3;
 const BOOST_RECHARGE = 4;
 const BOOST_TIME = 1.3;
 const BOOST_SPEED = 1.25; // vitesse max × 1,25 pendant un boost
 // Dérapage : plus on le tient, plus le mini-turbo à la sortie est long (2 niveaux).
-const DRIFT_LEVELS = [0.8, 1.8]; // secondes de dérapage pour le niveau 1 puis 2
-const DRIFT_TURBO = [0, 0.55, 1.05];
 const PAD_TURBO = 0.9; // plaques d'accélération sur la piste
 
 // Cubes surprise : on passe dedans pour tirer un objet au hasard (meilleurs objets pour les derniers).
@@ -65,90 +54,6 @@ const ITEM_ODDS = { // [en tête, au milieu, derniers]
 const CUBE_R = 30; // rayon de ramassage
 const CUBE_RESPAWN = 3;
 const OIL_R = 26;
-
-function buildTrack(pts) {
-  pts = pts.map(([x, y]) => [x * SCALE, y * SCALE]);
-  const n = pts.length;
-  const dense = [];
-  // Courbe lissée (Catmull-Rom) passant par les points.
-  for (let i = 0; i < n; i++) {
-    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-    for (let k = 0; k < 30; k++) {
-      const t = k / 30, t2 = t * t, t3 = t2 * t;
-      dense.push([0, 1].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
-    }
-  }
-  // Points régulièrement espacés.
-  const out = [dense[0]];
-  let acc = 0;
-  for (let i = 1; i <= dense.length; i++) {
-    const a = dense[i - 1], b = dense[i % dense.length];
-    let ax = a[0], ay = a[1];
-    let d = Math.hypot(b[0] - ax, b[1] - ay);
-    while (acc + d >= STEP) {
-      const r = (STEP - acc) / d;
-      ax += (b[0] - ax) * r;
-      ay += (b[1] - ay) * r;
-      out.push([ax, ay]);
-      d = Math.hypot(b[0] - ax, b[1] - ay);
-      acc = 0;
-    }
-    acc += d;
-  }
-  if (Math.hypot(out[out.length - 1][0] - out[0][0], out[out.length - 1][1] - out[0][1]) < STEP * 0.5) out.pop();
-  const N = out.length;
-  const tangents = out.map((p, i) => {
-    const q = out[(i + 1) % N], o = out[(i - 1 + N) % N];
-    const dx = q[0] - o[0], dy = q[1] - o[1], l = Math.hypot(dx, dy);
-    return [dx / l, dy / l];
-  });
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const [x, y] of out) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
-  // Plaques d'accélération : sur les portions bien droites, espacées le long du tour.
-  const pads = [];
-  const OFFS = [0, -W * 0.45, W * 0.45];
-  for (let i = 30; i < N - 20 && pads.length < 4; i++) {
-    if (pads.length && i - pads[pads.length - 1].i < N / 5) continue;
-    let bend = 0;
-    for (let k = 1; k <= 14; k++) {
-      const [ax, ay] = tangents[i], [bx, by] = tangents[(i + k) % N];
-      bend = Math.max(bend, Math.abs(ax * by - ay * bx));
-    }
-    if (bend < 0.06) pads.push({ i, off: OFFS[pads.length % 3], len: 4, hw: 36 });
-  }
-  // Rangées de cubes surprise en travers de la route.
-  const cubes = [];
-  for (const f of [0.1, 0.36, 0.62, 0.86]) {
-    let i = Math.floor(N * f);
-    while (pads.some((p) => Math.abs(p.i - i) < 8)) i += 6;
-    const [x, y] = out[i], [tx, ty] = tangents[i];
-    for (const o of [-0.6, -0.2, 0.2, 0.6]) cubes.push({ i, x: x - ty * o * W, y: y + tx * o * W });
-  }
-  return { pts: out, tangents, N, pads, cubes, box: { minX, minY, maxX, maxY } };
-}
-
-// Point le plus proche du tracé (recherche autour de l'indice précédent si fourni).
-function nearest(track, x, y, around = null, win = 16) {
-  const { pts, N } = track;
-  let best = -1, bestD = Infinity;
-  const check = (i) => {
-    const d = (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2;
-    if (d < bestD) { bestD = d; best = i; }
-  };
-  if (around === null) for (let i = 0; i < N; i++) check(i);
-  else for (let k = -win; k <= win; k++) check((around + k + N) % N);
-  // Projection sur le segment voisin pour une distance précise.
-  let px = pts[best][0], py = pts[best][1], bestSeg = Infinity;
-  for (const j of [(best - 1 + N) % N, best]) {
-    const a = pts[j], b = pts[(j + 1) % N];
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
-    const qx = a[0] + dx * t, qy = a[1] + dy * t;
-    const d = (qx - x) ** 2 + (qy - y) ** 2;
-    if (d < bestSeg) { bestSeg = d; px = qx; py = qy; }
-  }
-  return { i: best, dist: Math.sqrt(bestSeg), px, py };
-}
 
 const fmtTime = (ms) => {
   const s = Math.max(0, ms) / 1000;
@@ -196,8 +101,15 @@ export default {
     const gauge = el('div', 't-boost');
     const cells = [0, 1, 2].map(() => { const c = el('i'); c.append(el('b')); return c; });
     gauge.append(el('span', null, 'Boost'), ...cells);
+    // jauge de dérapage : 3 paliers (bleu, orange, violet) = 3 tailles de mini-turbo
     const driftTag = el('div', 't-drift');
+    const driftCells = [0, 1, 2].map((i) => { const c = el('i', 'c' + (i + 1)); c.append(el('b')); return c; });
+    const driftLabel = el('span', null, '');
+    driftTag.append(driftLabel, ...driftCells);
     speedo.append(gauge, driftTag);
+    // infos de conduite (F3)
+    const debugBox = el('pre', 't-debug');
+    debugBox.hidden = true;
     const big = el('div', 't-big');
     // Objet en main (haut, au centre)
     const itemBox = el('div', 't-item');
@@ -223,13 +135,13 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner / reculer'], ['Q D ← →', 'Tourner'], ['Espace', 'Déraper (en tournant)'], ['Maj', 'Boost (3 charges)'], ['E', 'Utiliser l\'objet'], ['C', 'Caméra'], ['H', 'Cacher cette aide']];
+    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner / reculer'], ['Q D ← →', 'Tourner'], ['Espace', 'Dérapage : sauter + tourner, ← → règlent la courbe, relâcher = turbo'], ['Maj', 'Boost (3 charges)'], ['E', 'Utiliser l\'objet'], ['R', 'Retour au point de contrôle'], ['C', 'Caméra'], ['Souris', 'Regarder autour (clic, Échap)'], ['F3', 'Infos de conduite'], ['H', 'Cacher cette aide']];
     help.append(el('div', 'ttl', 'Commandes'));
     for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     let helpOn = true;
     const flash = el('div', 't-flash');
     const touch = el('div', 't-touch');
-    hud.append(tl, tr, speedo, big, help, itemBox, flash, touch);
+    hud.append(tl, tr, speedo, big, help, itemBox, flash, touch, debugBox);
     root.append(canvas, hud);
 
     // ---------- 3D ----------
@@ -244,12 +156,21 @@ export default {
     const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
     let camMode = 0; // 0 = derrière, 1 = plus loin, 2 = capot
 
-    const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false, item: false };
-    let track = null, laps = 3, grid = [], names = {};
+    const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false, item: false, reset: false };
+    let track = null, laps = 3, grid = [], names = {}, looks = {}, colors = {};
+    // couleur d'un joueur : celle de son personnage (écran Personnage), comme dans l'Arène
+    const colorOf = (id) => (colors[id] != null && JACKET_COLORS[colors[id]] != null
+      ? '#' + JACKET_COLORS[colors[id]].toString(16).padStart(6, '0')
+      : COLORS[Math.max(0, grid.indexOf(id)) % 8]);
     let startAt = 0;
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
-      gauge: 1, boostT: 0, driftDir: 0, driftT: 0, onPad: false, rankPos: 1, boostWas: false,
-      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, driftVis: 0 };
+      gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
+      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false };
+    initRide(me); // altitude, saut, raccourci, point de contrôle (course/ride.js)
+    let prevX = 0, prevY = 0, prevA = 0, prevZ = 0; // état au pas précédent (affichage interpolé)
+    let lastU = 0; // vitesse avant (m/s) à la fin du pas précédent
+    const view = { x: 0, y: 0, a: 0, z: 0 }; // position affichée (interpolée)
+    let driftFx = null, shake = 0, camSide = 0, camYaw = 0, debugOn = false;
     const cubeT = []; // temps avant le retour de chaque cube
     const oils = new Map(); // id -> { x, y, mesh, t }
     let myCar = null;
@@ -259,10 +180,12 @@ export default {
     let trackIndex = 0, hudTimer = 0;
 
     // ---------- commandes ----------
-    const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', Enter: 'item' };
+    const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', Enter: 'item', KeyR: 'reset' };
     const onKey = (down) => (e) => {
       if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; return; }
       if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; return; }
+      if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
+      if (down) driftFx?.sound.start(); // le son ne peut démarrer qu'après un geste du joueur
       const k = KEYMAP[e.code];
       if (!k) return;
       keys[k] = down;
@@ -274,16 +197,46 @@ export default {
     window.addEventListener('keyup', ku);
     window.addEventListener('blur', blur);
 
+    // ---------- souris : regarder autour du kart (ne change JAMAIS la trajectoire) ----------
+    // Clic sur l'écran = souris capturée (Échap pour la libérer) ; sans capture, on peut aussi
+    // regarder en faisant glisser avec le bouton enfoncé. La caméra revient seule derrière le kart.
+    const look = { yaw: 0, pitch: 0, idle: 9, drag: false };
+    const LOOK_SENS = 0.0042;
+    const onLookMove = (e) => {
+      const locked = document.pointerLockElement === canvas;
+      if (!locked && !look.drag) return;
+      const mx = e.movementX || 0, my = e.movementY || 0;
+      // rien de nouveau, ou saut aberrant (à la capture de la souris, certains navigateurs envoient un gros écart)
+      if ((!mx && !my) || Math.abs(mx) > 250 || Math.abs(my) > 250) return;
+      look.yaw = Math.max(-Math.PI, Math.min(Math.PI, look.yaw - mx * LOOK_SENS));
+      look.pitch = Math.max(-0.35, Math.min(0.9, look.pitch + my * LOOK_SENS));
+      look.idle = 0;
+    };
+    const onLookDown = (e) => {
+      if (e.button !== 0) return;
+      look.drag = true;
+      if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
+        try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* refusé */ }
+      }
+    };
+    const onLookUp = () => { look.drag = false; };
+    canvas.addEventListener('mousedown', onLookDown);
+    window.addEventListener('mouseup', onLookUp);
+    document.addEventListener('mousemove', onLookMove);
+    const onVis = () => { if (document.hidden) { blur(); driftFx?.sound.mute(); } };
+    document.addEventListener('visibilitychange', onVis);
+
     function touchBtn(label, key, cls = '') {
       const b = el('button', cls, label);
-      const set = (v) => (e) => { e.preventDefault(); keys[key] = v; b.classList.toggle('on', v); };
+      const set = (v) => (e) => { e.preventDefault(); keys[key] = v; b.classList.toggle('on', v); if (v) driftFx?.sound.start(); };
       b.addEventListener('pointerdown', set(true));
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, set(false));
+      b.addEventListener('pointerup', () => driftFx?.sound.start());
       return b;
     }
     const gl = el('div', 'grp'), gr = el('div', 'grp');
     gl.append(touchBtn('◀', 'left'), touchBtn('▶', 'right'));
-    gr.append(touchBtn('Frein', 'down', 'small'), touchBtn('Objet', 'item', 'small item'), touchBtn('Boost', 'boost', 'small boost'), touchBtn('Drift', 'drift', 'small'), touchBtn('▲', 'up', 'gas'));
+    gr.append(touchBtn('Frein', 'down', 'small'), touchBtn('Objet', 'item', 'small item'), touchBtn('Boost', 'boost', 'small boost'), touchBtn('Drift', 'drift', 'small'), touchBtn('↺', 'reset', 'small'), touchBtn('▲', 'up', 'gas'));
     touch.append(gl, gr);
 
     // ---------- taille ----------
@@ -292,6 +245,7 @@ export default {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
+      driftFx?.smoke.setScale(h * Math.min(window.devicePixelRatio || 1, 1.5));
       camera.updateProjectionMatrix();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const ms = mini.clientWidth || 150;
@@ -307,14 +261,12 @@ export default {
       const row = Math.floor(slot / 2);
       const side = slot % 2 === 0 ? 1 : -1;
       const i = (track.N - 3 - row * 3 + track.N) % track.N;
-      const [tx, ty] = track.tangents[i];
-      me.x = track.pts[i][0] + -ty * side * W * 0.45;
-      me.y = track.pts[i][1] + tx * side * W * 0.45;
-      me.a = Math.atan2(ty, tx);
-      me.vx = me.vy = 0;
-      me.gauge = 1; me.boostT = 0; me.driftDir = 0; me.driftT = 0;
+      placeAt(me, track, i, side * track.W * 0.45);
+      me.cp = 0;
+      prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+      driftFx?.marks.clear();
+      me.gauge = 1; me.boostT = 0; me.driftDir = 0;
       me.item = null; me.uses = 0; me.rollT = 0; me.spinT = 0; me.slowT = 0; me.shieldT = 0; me.megaT = 0;
-      me.idx = i;
       me.lap = -1;
       me.cp1 = me.cp2 = false;
     }
@@ -325,16 +277,36 @@ export default {
       if (ms) bigTimer = setTimeout(() => { bigText = ''; }, ms);
     }
 
+    // Retour au dernier point de contrôle (chute dans le vide, ou touche R si l'on est coincé)
+    function backToCheckpoint(why) {
+      respawn(me, track);
+      // Reprise avant d'avoir franchi la ligne : le point de contrôle 0 est au-delà, le tour 1 commence donc ici.
+      if (me.lap === -1) { me.lap = 0; me.cp1 = me.cp2 = false; }
+      prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+      me.boostT = 0; me.driftDir = 0; me.spinT = 0; me.wrongWay = 0;
+      lastU = 0;
+      me.respawnT = 0.8; // court moment sans pouvoir être poussé ni ramasser d'objet
+      showBig(why, 1100);
+      driftFx?.marks.clear();
+    }
+
     // ---------- physique de ma voiture ----------
     function step(dt) {
       const racing = Date.now() >= startAt && !me.finished;
-      const fx = Math.cos(me.a), fy = Math.sin(me.a);
-      let vf = me.vx * fx + me.vy * fy; // vitesse vers l'avant
-      let vl = -me.vx * fy + me.vy * fx; // vitesse de côté
-      const vf0 = vf;
+      const P = me.phys;
+      me.respawnT = Math.max(0, (me.respawnT || 0) - dt);
+      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) { me.resetWas = true; backToCheckpoint('Retour au point de contrôle'); return; }
+      me.resetWas = keys.reset;
+      // la vitesse a pu changer hors de la physique (mur, autre kart, reprise) : on repart de vx, vy
+      P.a = me.a;
+      setWorldVel(P, me.vx * S, me.vy * S);
+      if (P.u < 0 && lastU >= 0 && !(racing && keys.down)) P.u = 0; // un choc ne fait jamais reculer : seul le frein le fait
 
-      const near = nearest(track, me.x, me.y, me.idx);
-      const onRoad = near.dist <= W + 14; // les vibreurs comptent comme la route
+      // Où suis-je ? (piste ou raccourci, sol, dévers)
+      const loc = probe(me, track);
+      const near = loc.nr, path = loc.path;
+      const onRoad = me.onRoad;
+      const dirt = me.surf === 1;
 
       const up = racing && keys.up, down = racing && keys.down;
 
@@ -343,15 +315,12 @@ export default {
       if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST_RECHARGE) * catchUp);
       if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST_TIME); }
       me.boostWas = keys.boost;
-      // Plaques d'accélération
+      // Plaques d'accélération (sur la piste principale, au sol)
+      const wasPad = me.onPad;
       me.onPad = false;
-      for (const pad of track.pads) {
-        const k = (me.idx - pad.i + track.N) % track.N;
-        if (k > pad.len) continue;
-        const [px, py] = track.pts[me.idx], [tx, ty] = track.tangents[me.idx];
-        const lat = (me.x - px) * -ty + (me.y - py) * tx;
-        if (Math.abs(lat - pad.off) < pad.hw) { me.onPad = true; if (racing) me.boostT = Math.max(me.boostT, PAD_TURBO); }
-      }
+      me.onPad = onPad(me, track);
+      if (me.onPad && racing) me.boostT = Math.max(me.boostT, PAD_TURBO);
+      if (me.onPad && !wasPad && racing) { driftFx?.sound.whoosh(1); shake = Math.max(shake, 0.2); }
       itemStep(dt, racing);
       const boosting = me.boostT > 0;
       me.boostT = Math.max(0, me.boostT - dt);
@@ -361,100 +330,114 @@ export default {
 
       // Petit coup de pouce pour ceux qui sont derrière (+3 % de vitesse max par place, 12 % au plus).
       const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (boosting ? (me.megaT > 0 ? 1.35 : BOOST_SPEED) : 1) * (me.slowT > 0 ? 0.65 : 1);
-      if (up || boosting) vf += ACCEL * (boosting ? 2 : 1) * (1 - Math.max(0, vf) / (top * 1.2)) * dt;
-      if (down && !boosting) vf -= (vf > 0 ? BRAKE : ACCEL * 0.6) * dt;
-      if (!up && !down && !boosting) vf -= vf * Math.min(1, 0.7 * dt);
-      if (me.finished) vf -= vf * Math.min(1, 2 * dt);
-      const max = onRoad || boosting ? top : GRASS_SPEED;
-      if (vf > max) vf -= (vf - max) * Math.min(1, 2.5 * dt);
-      if (vf < -REVERSE_SPEED) vf = -REVERSE_SPEED;
+      const max = (onRoad || boosting ? top : GRASS_SPEED) * (dirt ? 0.92 : 1);
 
       // tête-à-queue (flaque d'huile, éclair) : on ne contrôle plus le kart un instant
-      if (me.spinT > 0) {
+      const spinning = me.spinT > 0;
+      if (spinning) {
         me.spinT = Math.max(0, me.spinT - dt);
-        vf -= vf * Math.min(1, 2.6 * dt);
         me.spinA += dt * 11 * Math.min(1, me.spinT * 3);
-        me.driftDir = 0; me.boostT = 0;
+        me.boostT = 0;
+        P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
       } else me.spinA = 0;
-      const steer = racing && me.spinT <= 0 ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
-      me.steer += (steer - me.steer) * Math.min(1, dt * 10); // volant progressif
-      const turnFactor = Math.min(1, Math.abs(vf) / 110) * (1 - Math.min(0.2, Math.abs(vf) / MAX_SPEED * 0.2));
+      const steer = racing && !spinning ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
+      me.steer += (steer - me.steer) * Math.min(1, dt * 10); // volant affiché (roues, pilote)
 
-      // Dérapage : Espace + direction. Le sens est fixé au départ ; on règle l'angle avec la direction.
-      if (racing && keys.drift && !me.driftDir && steer !== 0 && vf > 170) { me.driftDir = steer; me.driftT = 0; }
-      if (me.driftDir && (!keys.drift || vf < 110 || !racing)) {
-        const lvl = driftLevel();
-        if (lvl > 0 && vf >= 110) me.boostT = Math.max(me.boostT, DRIFT_TURBO[lvl]);
-        me.driftDir = 0; me.driftT = 0;
-      }
-      let turn;
-      if (me.driftDir) {
-        me.driftT += dt * (0.75 + 0.5 * Math.max(0, me.steer * me.driftDir)); // tourner fort charge plus vite
-        // On garde le contrôle : contre-braquer = presque tout droit, rien = virage normal, braquer plus = virage serré.
-        const s = me.steer * me.driftDir; // -1 (contre-braquage) .. 1 (dans le virage)
-        turn = me.driftDir * (0.7 + 0.55 * s);
+      const u0 = P.u;
+      if (!me.air) {
+        // Physique des pneus (mètres, secondes) : voir course/drift.js.
+        // Virage relevé : la route penchée vers l'intérieur tient mieux (jusqu'à +25 %) ;
+        // la terre tient moins ; l'herbe encore moins.
+        const bankGrip = 1 + Math.min(0.25, Math.abs(me.bank) * 1.6);
+        const grip = (onRoad ? (dirt ? 0.85 : 1) : 0.8) * bankGrip;
+        stepCar(P, {
+          throttle: (up || boosting) && !spinning ? 1 : 0,
+          brake: down && !boosting && !spinning ? 1 : 0,
+          steer,
+          handbrake: racing && keys.drift && !spinning,
+        }, dt, {
+          top: max * S,
+          grip,
+          accelMul: boosting ? 2 : 1,
+          drag: spinning ? 2.6 : me.finished ? 2 : 0,
+          noDrift: spinning,
+        });
+        for (const ev of P.events) driftEvent(ev, racing);
+        if (P.boostOut) { if (racing) me.boostT = Math.max(me.boostT, P.boostOut); P.boostOut = 0; }
+        me.driftDir = P.state === 'drift' && !spinning ? P.dir : 0;
+        me.a = P.a;
+        lastU = P.u;
       } else {
-        turn = me.steer;
+        // En l'air : la vitesse ne change presque pas ; le volant oriente un peu le kart pour l'atterrissage.
+        P.r *= Math.exp(-3 * dt);
+        P.a += (P.r + steer * 0.9) * dt;
+        me.a = P.a;
+        me.driftDir = 0;
       }
-      me.a += turn * TURN_SPEED * turnFactor * dt * Math.sign(vf);
+
       // Aide à la conduite : hors de la route, si on ne braque pas vers elle, le kart se remet doucement dans l'axe.
-      if (racing && !onRoad && me.spinT <= 0 && vf > 60) {
-        const [tx, ty] = track.tangents[near.i];
+      if (racing && !me.air && !onRoad && !spinning && !me.driftDir && P.u / S > 60) {
+        const [tx, ty] = path.tangents[near.j];
         let da = Math.atan2(ty, tx) - me.a;
         da = Math.atan2(Math.sin(da), Math.cos(da));
         const back = (near.px - me.x) * Math.sin(me.a) * -1 + (near.py - me.y) * Math.cos(me.a); // >0 : la route est à droite
         const inward = Math.sign(back) === Math.sign(steer) && steer !== 0;
-        if (!inward && Math.abs(da) < 1.4) me.a += Math.sign(da + Math.sign(back) * 0.25) * Math.min(Math.abs(da) + 0.25, 1.2 * dt);
+        if (!inward && Math.abs(da) < 1.4) {
+          const turn = Math.sign(da + Math.sign(back) * 0.25) * Math.min(Math.abs(da) + 0.25, 1.2 * dt);
+          // on tourne le kart ET sa vitesse : pas de glisse provoquée par l'aide
+          const [wx, wy] = worldVel(P);
+          const c = Math.cos(turn), sn = Math.sin(turn);
+          P.a += turn; me.a = P.a;
+          setWorldVel(P, wx * c - wy * sn, wx * sn + wy * c);
+        }
       }
 
-      const grip = me.driftDir ? DRIFT_GRIP : GRIP;
-      vl *= Math.exp(-grip * dt);
-      if (me.driftDir) vl -= me.driftDir * 18 * dt; // légère glisse vers l'extérieur
-
-      const nfx = Math.cos(me.a), nfy = Math.sin(me.a);
-      me.vx = nfx * vf - nfy * vl;
-      me.vy = nfy * vf + nfx * vl;
-      me.x += me.vx * dt;
-      me.y += me.vy * dt;
-      me.slip = vl * S + me.driftDir * 2.5;
-      // en dérapage, le nez du kart pointe un peu plus vers l'intérieur (seulement à l'affichage)
-      me.driftVis += ((me.driftDir ? me.driftDir * (0.3 + 0.12 * me.steer * me.driftDir) : 0) - me.driftVis) * Math.min(1, dt * 8);
-      me.accel = (vf - vf0) / dt * S;
-
-      // Mur au bord du bas-côté : on glisse le long, sans gros rebond.
-      const n2 = nearest(track, me.x, me.y, near.i);
-      const limit = W + BAND - CAR_R;
-      if (n2.dist > limit) {
-        const nx = (me.x - n2.px) / n2.dist, ny = (me.y - n2.py) / n2.dist;
-        me.x = n2.px + nx * limit;
-        me.y = n2.py + ny * limit;
-        const out = me.vx * nx + me.vy * ny;
-        if (out > 0) { me.vx -= out * nx * 1.2; me.vy -= out * ny * 1.2; }
-        const rub = Math.exp(-1.2 * dt); // frottement léger contre le mur
-        me.vx *= rub; me.vy *= rub;
-        // le kart se remet dans l'axe de la route
-        const [tx, ty] = track.tangents[n2.i];
-        const fwd = Math.cos(me.a) * tx + Math.sin(me.a) * ty >= 0 ? 1 : -1;
-        let da = Math.atan2(ty * fwd, tx * fwd) - me.a;
-        da = Math.atan2(Math.sin(da), Math.cos(da));
-        me.a += da * Math.min(1, dt * 4);
+      if (!me.air) {
+        const [wvx, wvy] = worldVel(P);
+        me.vx = wvx / S;
+        me.vy = wvy / S;
+      } else {
+        const drag = Math.exp(-0.05 * dt);
+        me.vx *= drag; me.vy *= drag;
       }
+      me.slip = me.air ? 0 : P.v * 0.6; // roulis de la caisse
+      me.accel = (P.u - u0) / dt;
 
-      // Collisions avec les autres voitures (on se pousse soi-même).
-      for (const o of others.values()) {
-        const dx = me.x - o.x, dy = me.y - o.y, d = Math.hypot(dx, dy);
-        if (d > 0 && d < CAR_R * 2) {
-          const nx = dx / d, ny = dy / d, push = CAR_R * 2 - d;
-          me.x += nx * push;
-          me.y += ny * push;
-          const into = me.vx * nx + me.vy * ny;
-          if (into < 0) { me.vx -= into * nx * 1.4; me.vy -= into * ny * 1.4; }
+      // Déplacement, murs (piste et raccourci), relief, sauts, chutes, points de contrôle : voir course/ride.js
+      const prev = me.idx;
+      const evs = rideStep(me, track, dt);
+      for (const [k, v] of evs) {
+        if (k === 'wall') {
+          me.phys.r *= Math.exp(-10 * dt); // le mur casse la rotation (pas de toupie contre la paroi)
+          if (v > 60) shake = Math.max(shake, Math.min(1, v / 300));
+        } else if (k === 'land') {
+          if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud?.(Math.min(1, v / 10)); }
+          me.phys.r *= 0.5;
+        } else if (k === 'fall') {
+          backToCheckpoint(track.sea || track.canal ? 'Plouf !' : 'Chute !');
+          return;
+        } else if (k === 'cp') {
+          circuit?.setCheckpoint?.(v);
+        }
+      }
+      if (me.air) { P.u = (me.vx * Math.cos(me.a) + me.vy * Math.sin(me.a)) * S; P.v = 0; }
+
+      // Collisions avec les autres voitures (on se pousse soi-même ; pas entre un pont et la route du dessous).
+      if (me.respawnT <= 0) {
+        for (const o of others.values()) {
+          if (Math.abs((o.z || 0) - me.z) > 2.5) continue;
+          const dx = me.x - o.x, dy = me.y - o.y, d = Math.hypot(dx, dy);
+          if (d > 0 && d < CAR_R * 2) {
+            const nx = dx / d, ny = dy / d, push = CAR_R * 2 - d;
+            me.x += nx * push;
+            me.y += ny * push;
+            const into = me.vx * nx + me.vy * ny;
+            if (into < 0) { me.vx -= into * nx * 1.4; me.vy -= into * ny * 1.4; }
+          }
         }
       }
 
       // Progression : tours et points de passage.
-      const prev = me.idx;
-      me.idx = nearest(track, me.x, me.y, prev).i;
       const N = track.N;
       if (me.idx > N / 3 && me.idx < N / 2) me.cp1 = true;
       if (me.idx > (2 * N) / 3 && me.cp1) me.cp2 = true;
@@ -503,7 +486,7 @@ export default {
       if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
-      else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45 });
+      else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45, z: me.z });
       else if (k === 'eclair') api.send({ a: 'zap' });
       me.uses -= 1;
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
@@ -513,7 +496,7 @@ export default {
       for (let c = 0; c < track.cubes.length; c++) {
         if (cubeT[c] > 0) { cubeT[c] -= dt; if (cubeT[c] <= 0) circuit?.showCube(c, true); continue; }
         const q = track.cubes[c];
-        if (Math.abs(q.x - me.x) > CUBE_R || Math.abs(q.y - me.y) > CUBE_R || Math.hypot(q.x - me.x, q.y - me.y) > CUBE_R) continue;
+        if (Math.abs(q.x - me.x) > CUBE_R || Math.abs(q.y - me.y) > CUBE_R || Math.hypot(q.x - me.x, q.y - me.y) > CUBE_R || Math.abs((q.h || 0) - me.z) > 2.2 || me.respawnT > 0) continue;
         cubeT[c] = CUBE_RESPAWN;
         circuit?.showCube(c, false);
         if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); }
@@ -528,7 +511,7 @@ export default {
       for (const [id, o] of oils) {
         o.t += dt;
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
-        if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R) {
+        if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
           spinOut(1.1);
           api.send({ a: 'oilHit', id });
           removeOil(id);
@@ -541,14 +524,21 @@ export default {
       if (o.mesh) circuit.removeOil(o.mesh);
       oils.delete(id);
     }
-    function addOil(id, x, y, by) {
+    function addOil(id, x, y, by, z = 0) {
       if (oils.has(id)) return;
-      oils.set(id, { x, y, by, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S) : null });
+      oils.set(id, { x, y, z, by, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S, z) : null });
     }
 
+    // palier de la jauge de dérapage : 0 (rien encore), 1 bleu, 2 orange, 3 violet
     function driftLevel() {
-      if (!me.driftDir) return 0;
-      return me.driftT >= DRIFT_LEVELS[1] ? 2 : me.driftT >= DRIFT_LEVELS[0] ? 1 : 0;
+      return me.driftDir ? me.phys.tier : 0;
+    }
+    // Retour du dérapage : son, vibration (téléphone), petit flash de couleur
+    function driftEvent(ev, racing) {
+      const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* non pris en charge */ } };
+      if (ev === 'tier') { driftFx?.sound.chime(me.phys.tier); vib(18); }
+      else if (ev === 'exit' && me.phys.boostOut && racing) { driftFx?.sound.whoosh(TUNING.tierBoost.indexOf(me.phys.boostOut) + 1 || 1); vib([25, 30, 25]); shake = Math.max(shake, 0.35); }
+      else if (ev === 'spin') vib(60);
     }
 
     function progress() {
@@ -558,10 +548,12 @@ export default {
 
     // ---------- monde 3D ----------
     function setupWorld() {
-      circuit = buildCircuit(track, W, BAND, nearest, renderer, trackIndex + 1, TRACKS[trackIndex].theme);
-      const myColor = COLORS[Math.max(0, grid.indexOf(api.me)) % 8];
-      myCar = buildCar(myColor, Math.max(0, grid.indexOf(api.me)) + 1);
+      circuit = buildCircuit(track, renderer, trackIndex + 1, TRACKS[trackIndex].theme);
+      const myColor = colorOf(api.me);
+      myCar = buildCar(myColor, Math.max(0, grid.indexOf(api.me)) + 1, { name: names[api.me] || '', look: looks[api.me] });
       circuit.scene.add(myCar.root);
+      driftFx = createDriftFx(circuit.scene);
+      view.x = prevX = me.x; view.y = prevY = me.y; view.a = prevA = me.a; view.z = prevZ = me.z;
       placeCamera(true);
       resize();
     }
@@ -569,8 +561,8 @@ export default {
     function otherCar(id) {
       let o = others.get(id);
       if (o.car || !circuit) return o;
-      const color = COLORS[Math.max(0, grid.indexOf(id)) % 8];
-      o.car = buildCar(color, Math.max(0, grid.indexOf(id)) + 1);
+      const color = colorOf(id);
+      o.car = buildCar(color, Math.max(0, grid.indexOf(id)) + 1, { name: names[id] || '', look: looks[id] });
       o.tag = nameTag(names[id] || '?', color);
       o.tag.position.y = 2.1;
       o.car.root.add(o.tag);
@@ -579,28 +571,99 @@ export default {
     }
 
     function placeCamera(instant, dt = 0) {
-      const fx = Math.cos(me.a), fz = Math.sin(me.a);
+      const P = me.phys;
       const speed = Math.hypot(me.vx, me.vy) * S;
-      const x = me.x * S, z = me.y * S;
+      // En dérapage, la caméra suit à mi-chemin entre le nez du kart et sa trajectoire, et se décale
+      // vers l'intérieur du virage : on voit où l'on va et l'angle du kart.
+      const drifting = me.driftDir !== 0;
+      const yawTarget = drifting ? P.beta * 0.55 : 0;
+      const sideTarget = drifting ? me.driftDir * Math.min(1, Math.abs(P.beta) / 0.7) * 0.9 : 0;
+      const ks = instant ? 1 : 1 - Math.exp(-dt * 4);
+      camYaw += (yawTarget - camYaw) * ks;
+      camSide += (sideTarget - camSide) * ks;
+      // regard à la souris : après 1,2 s sans bouger, la caméra revient doucement derrière le kart
+      look.idle += dt;
+      if (look.idle > 1.2 && !look.drag) {
+        const kr = instant ? 1 : 1 - Math.exp(-dt * 2.5);
+        look.yaw -= look.yaw * kr; look.pitch -= look.pitch * kr;
+      }
+      const ca = view.a + camYaw + look.yaw;
+      const fx = Math.cos(ca), fz = Math.sin(ca);
+      const x = view.x * S, z = view.y * S;
       let back, up, ahead, lookUp;
       if (camMode === 2) { back = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
       else if (camMode === 1) { back = 8.5 + speed * 0.05; up = 3.6; ahead = 4; lookUp = 0.9; }
       else { back = 4.6 + speed * 0.035; up = 1.9; ahead = 3; lookUp = 0.8; }
-      const tx = x - fx * back, tz = z - fz * back;
-      const k = instant || camMode === 2 ? 1 : 1 - Math.exp(-dt * 7);
+      // regarder vers le haut / le bas : la caméra tourne autour du kart (capot : on lève les yeux)
+      if (camMode === 2) lookUp -= look.pitch * 6;
+      else if (look.pitch) {
+        const dist = Math.hypot(back, up), el = Math.max(0.08, Math.min(1.35, Math.atan2(up, back) + look.pitch));
+        back = dist * Math.cos(el); up = dist * Math.sin(el);
+      }
+      const looking = Math.abs(look.yaw) > 0.05;
+      const side = camMode === 2 || looking ? 0 : camSide;
+      const tx = x - fx * back - fz * side, tz = z - fz * back + fx * side;
+      const k = instant || camMode === 2 || looking ? 1 : 1 - Math.exp(-dt * 7);
       camPos.x += (tx - camPos.x) * k;
       camPos.z += (tz - camPos.z) * k;
-      camPos.y += (up - camPos.y) * k;
-      if (instant) camPos.set(tx, up, tz);
+      const cz = view.z; // altitude de la voiture (m)
+      // en hauteur, la caméra suit plus vite (sauts, descentes) pour ne pas passer sous la route
+      camPos.y += (cz + up - camPos.y) * (instant ? 1 : 1 - Math.exp(-dt * 10));
+      if (camPos.y < cz + 0.6) camPos.y = cz + 0.6;
+      if (instant) camPos.set(tx, cz + up, tz);
       // la caméra ne s'éloigne jamais trop (rattrapage dans les virages)
       const dx = camPos.x - x, dz = camPos.z - z, d = Math.hypot(dx, dz);
       if (camMode !== 2 && d > back * 1.35) { camPos.x = x + (dx / d) * back * 1.35; camPos.z = z + (dz / d) * back * 1.35; }
-      camLook.set(x + fx * ahead, lookUp, z + fz * ahead);
+      // en regardant autour, on vise le kart lui-même (pas un point devant lui)
+      const aim = camMode === 2 ? ahead : ahead * Math.max(0, Math.cos(look.yaw));
+      camLook.set(x + fx * aim, cz + lookUp, z + fz * aim);
       camera.position.copy(camPos);
+      // légère secousse : glisse, choc contre un mur, mini-turbo
+      shake = Math.max(0, shake - dt * 2.5);
+      const slideShake = drifting ? Math.min(1, Math.abs(P.beta)) * 0.25 : 0;
+      const amp = (shake + slideShake) * 0.06 * (camMode === 2 ? 0.5 : 1);
+      if (amp > 0.001) {
+        const t = performance.now() / 1000;
+        camera.position.x += Math.sin(t * 47.3) * amp;
+        camera.position.y += Math.sin(t * 53.1 + 1.3) * amp * 0.7;
+        camera.position.z += Math.sin(t * 41.7 + 2.1) * amp;
+      }
       camera.lookAt(camLook);
-      const fov = 66 + Math.min(10, speed * 0.25) + (me.boostT > 0 ? 6 : 0);
+      // champ de vision : s'élargit avec la vitesse, encore plus en turbo
+      const fov = 66 + Math.min(12, speed * 0.32) + (me.boostT > 0 ? 7 : 0);
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
       myCar.root.visible = camMode !== 2;
+    }
+
+    // Jauge de dérapage (à chaque image : elle doit être fluide)
+    function updateDriftGauge() {
+      const P = me.phys, T = TUNING.tiers;
+      const on = me.driftDir !== 0;
+      const g = on ? P.gauge : 0;
+      const lvl = driftLevel();
+      driftTag.className = 't-drift' + (on ? ' on lv' + lvl : '');
+      driftLabel.textContent = on ? ['Dérapage', 'Turbo', 'Super turbo', 'Ultra turbo'][lvl] : '';
+      for (let i = 0; i < 3; i++) {
+        const a = i ? T[i - 1] : 0;
+        const f = Math.max(0, Math.min(1, (g - a) / (T[i] - a)));
+        driftCells[i].firstChild.style.transform = `scaleX(${f.toFixed(3)})`;
+      }
+    }
+    // Infos de conduite (F3) : vitesse, dérives, adhérence, état, jauge
+    let dbgT = 0;
+    function updateDebug(dt) {
+      dbgT += dt;
+      if (dbgT < 0.1) return;
+      dbgT = 0;
+      const P = me.phys, d = (r) => ((r * 180) / Math.PI).toFixed(1).padStart(6);
+      debugBox.textContent = [
+        `vitesse   ${(Math.hypot(P.u, P.v) * 3.6).toFixed(0).padStart(5)} km/h  (avant ${P.u.toFixed(1)} · côté ${P.v.toFixed(1)} m/s)`,
+        `dérapage  ${d(P.beta)}°   lacet ${P.r.toFixed(2)} rad/s`,
+        `dérive    avant ${d(P.slipF)}°  arrière ${d(P.slipR)}°`,
+        `adhérence arrière ${(P.rearGrip * 100).toFixed(0)} %   roues ${d(P.delta)}°`,
+        `état      ${P.state}${P.dir ? (P.dir > 0 ? ' (droite)' : ' (gauche)') : ''}`,
+        `jauge     ${P.gauge.toFixed(2)} s   palier ${P.tier}   turbo ${me.boostT.toFixed(2)} s`,
+      ].join('\n');
     }
 
     function drawMini() {
@@ -623,14 +686,26 @@ export default {
       c.strokeStyle = 'rgba(255,255,255,0.9)';
       c.lineWidth = 7 / s * (w / 150);
       c.stroke();
+      if (track.sc) {
+        // raccourci : en pointillés
+        const q = track.sc.pts;
+        c.beginPath();
+        c.moveTo(q[0][0], q[0][1]);
+        for (let i = 1; i < q.length; i++) c.lineTo(q[i][0], q[i][1]);
+        c.setLineDash([10 / s * (w / 150), 8 / s * (w / 150)]);
+        c.strokeStyle = 'rgba(255,214,120,0.9)';
+        c.lineWidth = 4 / s * (w / 150);
+        c.stroke();
+        c.setLineDash([]);
+      }
       c.fillStyle = '#111';
       const [sx, sy] = p[0];
       c.beginPath(); c.arc(sx, sy, 4 / s * (w / 150), 0, 7); c.fill();
       for (const [id, o] of others) {
-        c.fillStyle = COLORS[Math.max(0, grid.indexOf(id)) % 8];
+        c.fillStyle = colorOf(id);
         c.beginPath(); c.arc(o.x, o.y, 6 / s * (w / 150), 0, 7); c.fill();
       }
-      c.fillStyle = COLORS[Math.max(0, grid.indexOf(api.me)) % 8];
+      c.fillStyle = colorOf(api.me);
       c.strokeStyle = '#fff';
       c.lineWidth = 2.5 / s * (w / 150);
       c.beginPath(); c.arc(me.x, me.y, 8 / s * (w / 150), 0, 7); c.fill(); c.stroke();
@@ -674,15 +749,12 @@ export default {
       } else { itemBox.className = 't-item'; if (shownItem) { strip.innerHTML = ''; shownItem = null; } }
       help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
       flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
-      const lvl = driftLevel();
-      driftTag.className = 't-drift' + (me.driftDir ? ' on lv' + lvl : '');
-      driftTag.textContent = me.driftDir ? (lvl === 2 ? 'Turbo max' : lvl === 1 ? 'Turbo' : 'Dérapage') : '';
 
       rank.replaceChildren();
       all.forEach((x, i) => {
         const li = el('li', x.id === api.me ? 'me' : '');
         const dot = el('i');
-        dot.style.background = COLORS[Math.max(0, grid.indexOf(x.id)) % 8];
+        dot.style.background = colorOf(x.id);
         li.append(el('span', 'n', String(i + 1)), dot, el('span', 'nm', (names[x.id] || '?') + (finishedIds.has(x.id) ? ' ✓' : '')));
         rank.append(li);
       });
@@ -720,14 +792,42 @@ export default {
       const dt = Math.min(0.1, (ts - (last || ts)) / 1000);
       last = ts;
       acc += dt;
-      const STEP_DT = 1 / 120;
-      while (acc >= STEP_DT) { step(STEP_DT); acc -= STEP_DT; }
+      // Physique à pas fixe (1/60 s) ; au plus 6 pas par image (si l'onglet a gelé, on ne rattrape pas tout)
+      let n = 0;
+      while (acc >= STEP_DT && n < 6) {
+        prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+        step(STEP_DT);
+        acc -= STEP_DT; n++;
+      }
+      if (n === 6) acc = 0;
+      // Affichage interpolé entre les deux derniers pas : mouvement fluide à 75, 120, 144 Hz…
+      const al = acc / STEP_DT;
+      let dA = me.a - prevA;
+      dA = Math.atan2(Math.sin(dA), Math.cos(dA));
+      if (Math.hypot(me.x - prevX, me.y - prevY) > 200) { prevX = me.x; prevY = me.y; } // téléportation
+      view.x = prevX + (me.x - prevX) * al;
+      view.y = prevY + (me.y - prevY) * al;
+      view.a = prevA + dA * al;
+      view.z = prevZ + (me.z - prevZ) * al;
 
       // ma voiture
-      myCar.root.position.set(me.x * S, 0, me.y * S);
-      myCar.root.rotation.y = yawOf(me.a + me.driftVis) + me.spinA;
-      const vf = me.vx * Math.cos(me.a) + me.vy * Math.sin(me.a);
-      myCar.animate(vf * S, me.steer, me.slip, me.accel, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0 });
+      const P = me.phys;
+      // petit saut à l'appui sur Dérapage (affichage seulement)
+      const hop = P.hopT < TUNING.hopTime && !me.air ? Math.sin(Math.PI * P.hopT / TUNING.hopTime) * 0.32 : 0;
+      myCar.root.position.set(view.x * S, view.z + hop, view.y * S);
+      myCar.root.rotation.order = 'YXZ';
+      myCar.root.rotation.y = yawOf(view.a) + me.spinA;
+      // tangage (pente, saut) et roulis (dévers) du kart
+      const hs = Math.max(4, Math.hypot(me.vx, me.vy) * S);
+      const pitchT = Math.max(-0.45, Math.min(0.45, Math.atan2(me.vz, hs) * (me.air ? 0.6 : 1)));
+      me.pitch += (pitchT - me.pitch) * Math.min(1, dt * (me.air ? 3 : 10));
+      me.roll += (Math.atan(me.air ? 0 : me.bank) - me.roll) * Math.min(1, dt * 8);
+      myCar.root.rotation.x = me.pitch;
+      myCar.root.rotation.z = me.roll;
+      myCar.animate(P.u, me.steer, me.slip, me.accel, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0 });
+      // fumée, traces, crissement : selon l'angle de dérive des roues arrière
+      const slide = Math.min(1, Math.max(Math.abs(P.slipR) - 0.08, me.driftDir ? Math.abs(P.beta) : 0) * 1.6);
+      driftFx.update({ x: view.x * S, y: view.z, z: view.y * S, air: me.air, a: view.a, vx: me.vx * S, vz: me.vy * S, speed: Math.hypot(P.u, P.v), slide: me.spinT > 0 ? 0.6 : slide }, dt);
 
       // les autres (interpolées)
       const k = Math.min(1, dt * 12);
@@ -735,31 +835,40 @@ export default {
         const ox = o.x, oy = o.y;
         o.x += (o.tx - o.x) * k;
         o.y += (o.ty - o.y) * k;
+        o.z += ((o.tz || 0) - o.z) * k;
         let da = o.ta - o.a;
         da = Math.atan2(Math.sin(da), Math.cos(da));
         o.a += da * k;
         otherCar(id);
         if (o.car) {
-          o.car.root.position.set(o.x * S, 0, o.y * S);
+          o.car.root.position.set(o.x * S, o.z, o.y * S);
           o.car.root.rotation.y = yawOf(o.a);
           const sp = dt > 0 ? (Math.hypot(o.x - ox, o.y - oy) / dt) * S : 0;
-          o.car.animate(sp, Math.max(-1, Math.min(1, -da * 8)), 0, 0, dt);
+          let slide = 0;
+          if (sp > 8) { slide = Math.atan2(o.y - oy, o.x - ox) - o.a; slide = Math.abs(Math.atan2(Math.sin(slide), Math.cos(slide))); }
+          o.slideS = (o.slideS || 0) + ((slide > 0.3 && slide < 1.4 ? 1 : 0) - (o.slideS || 0)) * Math.min(1, dt * 6);
+          o.car.animate(sp, Math.max(-1, Math.min(1, -da * 8)), 0, 0, dt, { drift: o.slideS > 0.5 ? 1 : 0 });
         }
       }
 
       placeCamera(false, dt);
-      circuit.followSun(me.x * S, me.y * S, dt);
+      // tests seulement (?fpstest) : caméra libre pour les captures vues du ciel
+      const ov = TEST && window.__turbo?.camOverride;
+      if (ov) { camera.position.set(ov[0], ov[1], ov[2]); camera.lookAt(ov[3], ov[4], ov[5]); }
+      circuit.followSun(view.x * S, view.y * S, dt, view.z || 0);
       renderer.render(circuit.scene, camera);
+      updateDriftGauge();
+      if (debugOn) updateDebug(dt);
       hudTimer += dt;
       if (hudTimer > 0.1) { hudTimer = 0; updateHud(); }
     }
     raf = requestAnimationFrame(frame);
 
     sendTimer = setInterval(() => {
-      if (track) api.send({ a: 'pos', x: me.x, y: me.y, ang: me.a, p: progress() });
+      if (track) api.send({ a: 'pos', x: me.x, y: me.y, ang: me.a, p: progress(), z: Math.round(me.z * 10) / 10 });
     }, 1000 / 15);
 
-    if (TEST) window.__turbo = { me, keys, others, oils, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    if (TEST) window.__turbo = { me, keys, others, oils, look, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
 
     return {
       onMessage(d) {
@@ -768,36 +877,42 @@ export default {
           // (en test seulement : ?track=N force le circuit affiché)
           const forced = TEST ? new URLSearchParams(location.search).get('track') : null;
           trackIndex = forced !== null ? Number(forced) % TRACKS.length : d.track;
-          track = buildTrack(TRACKS[trackIndex].pts);
+          track = buildTrack(TRACKS[trackIndex]);
           laps = d.laps;
           grid = d.grid;
           names = d.names;
+          looks = d.looks || {};
+          colors = d.colors || {};
           startAt = Date.now() + d.startIn;
           for (const f of d.finished) finishedIds.set(f.id, finishedIds.size + 1);
           if (d.me) {
             // Retour après une déconnexion : on reprend là où on était.
-            [me.x, me.y, me.a] = d.me;
+            // On repart du dernier point de contrôle passé (au cas où l'on était en l'air ou sur le raccourci).
             const p = d.me[3];
-            me.idx = nearest(track, me.x, me.y).i;
-            me.lap = Math.round(p - me.idx / track.N);
+            const fr = p - Math.floor(p);
+            const idx = Math.min(track.N - 1, Math.floor(fr * track.N));
+            me.lap = Math.floor(p);
+            me.cp = 0;
+            for (let k = 0; k < track.cps.length; k++) if (track.cps[k] <= idx) me.cp = k;
+            respawn(me, track);
             me.cp1 = me.idx > track.N / 3;
             me.cp2 = me.idx > (2 * track.N) / 3;
-            me.vx = me.vy = 0;
+            prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
           } else {
             placeOnGrid();
           }
           if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); }
           if (first) setupWorld();
-          for (const [id, x, y] of d.oils || []) addOil(id, x, y, null);
+          for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
         } else if (d.type === 'cars') {
           const seen = new Set();
-          for (const [id, x, y, a, p] of d.c) {
+          for (const [id, x, y, a, p, z = 0] of d.c) {
             if (id === api.me) continue;
             seen.add(id);
             let o = others.get(id);
-            if (!o) { o = { x, y, a }; others.set(id, o); }
-            if (Math.hypot(o.x - x, o.y - y) > 400) { o.x = x; o.y = y; o.a = a; }
-            o.tx = x; o.ty = y; o.ta = a; o.p = p;
+            if (!o) { o = { x, y, a, z }; others.set(id, o); }
+            if (Math.hypot(o.x - x, o.y - y) > 400) { o.x = x; o.y = y; o.a = a; o.z = z; }
+            o.tx = x; o.ty = y; o.ta = a; o.tz = z; o.p = p;
           }
           for (const [id, o] of others) {
             if (seen.has(id)) continue;
@@ -805,7 +920,7 @@ export default {
             others.delete(id);
           }
         } else if (d.type === 'oil') {
-          addOil(d.id, d.x, d.y, d.by);
+          addOil(d.id, d.x, d.y, d.by, d.z || 0);
         } else if (d.type === 'oilGone') {
           removeOil(d.id);
         } else if (d.type === 'zap') {
@@ -834,8 +949,14 @@ export default {
         window.removeEventListener('keydown', kd);
         window.removeEventListener('keyup', ku);
         window.removeEventListener('blur', blur);
+        canvas.removeEventListener('mousedown', onLookDown);
+        window.removeEventListener('mouseup', onLookUp);
+        document.removeEventListener('mousemove', onLookMove);
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        document.removeEventListener('visibilitychange', onVis);
         for (const o of others.values()) o.car?.dispose();
         myCar?.dispose();
+        driftFx?.dispose();
         circuit?.dispose();
         renderer.dispose();
         if (TEST) delete window.__turbo;

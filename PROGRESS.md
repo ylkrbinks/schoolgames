@@ -1,0 +1,418 @@
+# Journal de progression — nuit Arène + voiture
+
+Branche de travail : `auto/nuit-arene-voiture` (jamais `main`, aucun déploiement Render).
+La branche est aussi poussée sur GitHub (`ylkrbinks/schoolgames`, branche du même nom) pour pouvoir reprendre
+si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main`, et uniquement à la main.
+
+Reprise automatique : tâche planifiée « Reprise nuit Arène + voiture » (tous les jours vers 3h30 heure de Paris,
+dans cette même session). Supprimée en fin de nuit : tout est terminé.
+
+## Matin (11/12) — Turbo : kart, souris, drift arcade, même personnage
+
+- **Kart et pilote redessinés** dans le style de l'Arène (formes à facettes, contour sombre).
+- **Souris = regarder autour** du kart (clic pour capturer, Échap pour libérer, ou glisser bouton enfoncé) ; la
+  caméra revient seule derrière le kart après 1,2 s. Elle ne touche jamais la trajectoire (vérifié : même trajet avec
+  ou sans souris). Les événements souris vides ou aberrants sont ignorés.
+- **Drift arcade** (`course/drift.js`) : Espace = petit saut ; le côté se choisit pendant le saut puis reste
+  verrouillé ; gauche/droite resserrent ou élargissent la courbe (en 1,5 s : 123° / 79° / 45°) sans sortir du
+  dérapage ; vitesse conservée ; jauge bleu, orange, violet, mini-turbo en relâchant Espace. Nouveaux tests 11 et 12.
+- **Même personnage partout** : le pilote est construit avec les mêmes règles et pièces que l'Arène
+  (`fps/skins.js` → `lookStyle`, nouveau `fps/attire.js` pour cheveux, coiffes, motifs). Nouveaux onglets
+  **Cheveux** et **Yeux** dans l'écran Personnage. Le serveur Turbo envoie l'apparence et la couleur de chacun
+  (kart + veste = couleur choisie, ou la première libre).
+- Tests : `node tests/run.mjs` tout passe ; tours de bot complets sur les circuits 0 et 4.
+
+## Bilan de la nuit (à lire en premier)
+
+Tout est fait sur la branche `auto/nuit-arene-voiture`, poussée sur GitHub. **Rien n'a été déployé**, `main` n'a pas
+été touché, aucune configuration Render modifiée, aucun force-push. Pour mettre en ligne, c'est toi qui décides
+(fusion de la branche dans `main`, puis déploiement manuel sur Render).
+
+- **A — souris de l'Arène.** Cause principale probable du gel pendant les balayages : des shaders compilés au moment où
+  un objet entre dans le champ. Ils sont maintenant tous préparés au chargement. Les mouvements rapides de la souris
+  ne sont plus jetés (filtre adaptatif). Le mouvement brut est activé, avec repli automatique si le navigateur le
+  refuse. Un mode debug s'ouvre avec F8.
+- **B — cartes de l'Arène.** Nouveau style low-poly coloré avec contours, une palette par carte. Abris posés par une
+  règle fixe. Lagon réparé : on peut de nouveau monter sur la tour. Appels de dessin réduits, jusqu'à 15 fois moins (Skatepark) ; peu de gain sur le Temple.
+  La Station garde son ancien rendu (pas eu le temps).
+- **C1 — drift.** Nouveau modèle de pneus : glisse progressive, contre-braquage efficace, angle limité, sortie douce.
+- **C2 — 3 nouveaux circuits** (6 au total), du plus facile au plus dur :
+  - Côte ensoleillée ;
+  - Canyon du coucher de soleil (circuit en 8 avec pont) ;
+  - Ville de nuit néon (passage supérieur, canal).
+
+  Ils ont du relief : pentes, dévers, tremplins avec zones d'atterrissage, ponts, tunnels, et un raccourci risqué par
+  circuit. Une chute ramène au dernier point de contrôle, et la touche R fait de même.
+- **Protections serveur** inchangées : touches, cadence et temps de sortie des armes. L'altitude envoyée par la voiture
+  est bornée.
+
+### Revue finale (dernière passe)
+- `node tests/run.mjs` passe en entier :
+  - collisions des 7 cartes ;
+  - passages et points d'apparition ;
+  - souris ;
+  - dérapage ;
+  - 6 circuits : tour complet sans chute ni blocage, raccourcis, retour au point de contrôle.
+- Un bot conduit dans le vrai jeu et boucle un tour sur chaque nouveau circuit, sans aucune erreur de page.
+- Captures relues : chaque carte de l'Arène (Station comprise, en Duel, car elle n'existe pas en « Chacun pour soi »,
+  règle inchangée) et les 6 circuits.
+
+### À valider à la main (le plus important)
+1. Arène avec F8 : plus de gel pendant les balayages ? Sensation de la souris en mouvement brut.
+2. Allure des cartes sur un vrai écran, et en qualité basse.
+3. Voiture : sensation du drift, des sauts, du dévers ; lisibilité des raccourcis ; difficulté croissante des 3 circuits.
+4. Fluidité sur téléphone (circuits plus riches qu'avant).
+
+### Ce qui n'est pas fait
+- Station Fantôme : pas encore passée au nouveau style.
+- Ville (circuit) : les lampadaires éclairent peu la route et les tunnels pourraient être plus sombres.
+- Une petite marche de 0,34 m reste sur le bas-côté, à la sortie du raccourci du Canyon. Elle est sans danger.
+
+## Statut
+
+| Tâche | Statut |
+|---|---|
+| A — souris : mesures, cause, correctif, test | fait + revue indépendante (7 points corrigés) |
+| B — nouveau rendu stylisé des 6 cartes en plein air | fait |
+| B — abris placés de façon fixe (fin du remplissage au hasard) | fait |
+| B — Lagon : tour et toits redevenus accessibles | fait |
+| B — test « passages et points d'apparition dégagés » | fait (7/7 cartes) |
+| B — Station : nouveau style | non fait (garde son rendu actuel, voir problèmes ouverts) |
+| B — revue indépendante (sous-agent) | faite, 6 points sur 7 corrigés |
+| C1 — drift | fait |
+| C2 — plan des sections | fait (voir plus bas) |
+| C2 — physique du relief (pentes, dévers, sauts, chutes, retour au point de contrôle) | fait |
+| C2 — Côte ensoleillée | fait |
+| C2 — Canyon du coucher de soleil | fait |
+| C2 — Ville de nuit néon | fait |
+| C2 — revue indépendante (sous-agent) | faite, 4 points corrigés |
+| Revue finale | faite (voir le bilan en tête) |
+
+## A — souris de l'Arène : fait
+
+### Mesures (navigateur sans écran, rendu logiciel SwiftShader)
+Outil : mode debug `?perf` dans l'adresse, ou **F8** en jeu (F9 = journal dans la console). Il affiche : temps de frame,
+frames > 33 ms et > 100 ms, long tasks, movementX/Y (min/max, pics, écart entre événements), événements par frame,
+corrections serveur (position / angle), shaders compilés pendant la partie, ramasse-miettes et allocations.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Corrections d'angle par le serveur | 0 | 0 (vérifié par test) |
+| Corrections de position par le serveur | 0 | 0 |
+| Shaders compilés en pleine partie, de façon bloquante | 1 (armes, ~2 s après l'arrivée) | 0 (compilation en tâche de fond + vrai dessin de chauffe) |
+| Objets qui pouvaient compiler un shader au moment d'entrer dans le champ | train, adversaires arrivés en cours de partie, effets, objets cachés | aucun : tout est dessiné une fois au chargement |
+| Mouvement rapide de 3 × 900 comptes | **jeté** (seuil fixe de 500) | conservé (2710/2710) |
+| Saut parasite isolé de 3000 comptes | jeté | jeté |
+| Créations de matériaux par tir | 1 traçante + 5-6 étincelles (créées puis détruites) | 0 (objets réutilisés) |
+| Pics de movementX observés pendant un balayage régulier | 0 | 0 |
+| Appels de dessin par frame (selon la carte) | 221 à 1084 | inchangé ici : traité en partie B |
+
+Les temps de frame mesurés ici (~100 ms) viennent du rendu logiciel sans carte graphique : ils ne reproduisent pas le gel
+d'1 s. **À valider à la main sur ton PC avec F8** (voir plus bas).
+
+### Causes vérifiées une par une
+- a. Vue écrasée par le serveur : **non confirmée**. Aucun message serveur ne touche aux angles (compteur à 0, test automatique).
+- b. Angles appliqués dans la boucle réseau : **non**. L'envoi (33 ms) ne fait que lire les angles.
+- c. Pointer Lock : **confirmée en partie**. Pas de mouvement brut demandé, pas de garde contre le delta parasite juste
+  après la capture. Corrigé : `pointermove`, `{ unadjustedMovement: true }` (repli automatique), premier événement après
+  la capture ignoré, état remis à zéro à la perte ou à la reprise du verrou.
+- d. Thread principal bloqué : **confirmée**. Compilations de shaders au premier dessin d'un objet (train, nouvel
+  adversaire, effets, armes) : sous Windows (ANGLE/Direct3D), c'est le gel typique de 0,2 à 1 s, au moment où l'objet
+  entre dans le champ… donc pendant un balayage. C'est la cause la plus probable du symptôme. Corrigé : chauffe par un vrai
+  dessin de toute la scène (objets cachés et hors champ compris) dans 1 pixel, après une compilation non bloquante.
+- e. Rejet des gros movementX : **confirmée**. Le seuil fixe de 500 jetait les vrais mouvements rapides (et le mouvement
+  accumulé après un blocage). Remplacé par un filtre adaptatif : un pic n'est jeté que s'il est isolé et dans un autre sens.
+- f. Lissage de la rotation : **non** (rotation directe, confirmée par le test : chaque image tourne exactement de la même valeur).
+- g. Allocations : **confirmée**. Matériaux créés et détruits à chaque tir. Corrigé par des pools (traçantes, étincelles,
+  impacts, douilles). Reste : ~0,5 Mo/s d'allocations dans les collisions (petits nombres), sans effet visible.
+- h. Onglet / rendu : redimensionnements = 0 en jeu, pixel ratio ≤ 1,5 : **non confirmée**. Le nombre d'appels de dessin
+  (jusqu'à 1 084 par frame) est trop élevé : il sera réduit par la refonte des cartes (B).
+
+### Architecture après correctif
+Événement souris → simple addition des déplacements. Chaque frame : `applyLook()` applique la somme à la vue, puis la
+physique. Le réseau envoie les angles sans jamais les recevoir en retour. Aucun travail lourd dans les événements.
+
+### Fichiers touchés
+- `public/js/games/fps.js` (souris, chauffe des shaders, pools d'effets, réglage « Mouvement brut »)
+- `public/js/games/fps/perfdebug.js` (nouveau : mode debug)
+- `public/js/games/fps/shared.js` (blocs de collision tous de même forme)
+- `tests/mouse.test.cjs`, `tests/collisions.test.mjs`, `tests/run.mjs`, `package.json` (`npm test`)
+
+### Tests
+- `node tests/mouse.test.cjs` : 10/10 (vue linéaire au pixel près, 0 correction serveur, filtre de pics, vrai balayage).
+- `node tests/collisions.test.mjs` : 0 problème sur les 7 cartes.
+- Mouvement (glissade, saut, bhop, chute) : valeurs identiques à avant.
+
+### À valider à la main
+- Jouer avec **F8** affiché : « >100 ms » doit rester à 0 pendant les balayages, « shaders +N en jeu » ne doit plus
+  augmenter après les premières secondes.
+- Paramètres → Contrôles → « Mouvement brut » : activé par défaut. Si la souris te paraît différente, tu peux le couper.
+
+## A — revue indépendante (sous-agent) : corrigé
+- La chauffe des shaders pouvait retirer l'arme affichée de la scène : corrigé (l'arme en main n'est jamais touchée).
+- Test souris instable (réapparition au milieu d'un balayage) : relancé jusqu'à 2 fois si une réapparition le fausse.
+- La chauffe était lancée avant la compilation en tâche de fond : elle attend maintenant la fin de compileAsync.
+- Plus de chauffe complète à chaque arrivée de joueur (l'avatar factice chauffe déjà ses shaders).
+- Filtre de pics : seuil abaissé (0,3 → 0,1 × médiane) pour ne plus avaler un vrai « flick ».
+- Capture de la souris : repli automatique sans mouvement brut si le navigateur le refuse (plus besoin de 2e clic).
+- Journal de débogage F8 : la ligne « notes » n'est plus vide.
+
+## B — refonte visuelle des cartes : fait
+
+Ton message : « les graphismes actuels sont mauvais (plats, vides ou surchargés, sans identité) … choisis un style
+stylisé assumé ». Choix : **low-poly coloré, éclairage soigné, contours dessinés**.
+
+### Ce qui a changé
+- `public/js/games/fps/world.js` réécrit : tout le décor fixe est fusionné en quelques maillages par zone de 40 m
+  et par motif (couleurs dans les sommets). Ombrage « peint » (pied des murs plus sombre, dessous sombre),
+  ombres de contact au sol (sous les objets, au pied des murs), liserés clairs sur les plateformes, bandes
+  lumineuses d'accent, soubassements de couleur sur les murs, contours en coque inversée (coupés en qualité
+  basse), ciel en dégradé avec soleil, brume légère, un seul soleil à ombres + lumière du ciel.
+  Objets refaits en formes simples à facettes (caisses à cadre, tonneaux cerclés, jarres, charrettes, étals à
+  rayures, bateaux, palmiers, sapins enneigés, colonnes, idole aux yeux lumineux, voitures, bus, lampadaires…).
+- `public/js/games/fps/looks.js` (nouveau) : palette de 4 couleurs par carte (dominante, 2 secondaires, accent
+  vif réservé aux repères), ciel, brume, soleil, contours, motifs par matériau.
+  Skatepark béton/turquoise/corail/jaune · Médina ocre/terre cuite/bleu/turquoise · Lagon sable/vert/bois/rose ·
+  Sommet neige/bois/ardoise/rouge · Temple mousse/jungle/terre/or · Ville béton/brique/bleu/jaune taxi.
+- `shared.js` : `fillProps` (abris au hasard) remplacé par `coverProps` : grille fixe en quinconce, un petit
+  ensemble composé (grand abri + petit, muret, ou objet du thème) uniquement sur les nœuds sans abri à moins de
+  4,5 m, loin des murs (2,2 m) et des points d'apparition.
+- Lagon : la tour est maintenant agrandie avec la carte (la pente en bois la touche à nouveau, avant il y avait
+  2,25 m de vide) ; les caisses pour monter sur les toits touchent de nouveau les murs.
+- `fps.js` : la qualité basse coupe les contours (`world.setQuality`).
+
+### Mesures avant / après (appels de dessin d'une image, ombres comprises)
+| Carte | Avant | Après |
+|---|---|---|
+| Skatepark | 966 | 61–82 |
+| Médina | 990 | 116–130 |
+| Lagon | 1084 | 142 |
+| Sommet | 843 | 123 |
+| Temple | 221 | 153–168 |
+| Ville | 539 | 275 |
+
+Densité d'objets : 1 petit objet pour 52 à 80 m² selon la carte (règle demandée : au plus 1 pour 36 m²).
+
+### Tests
+- `tests/passages.test.mjs` (nouveau) : chaque point d'apparition est dégagé (disque de 0,6 m de rayon, donc
+  1,2 m de large) et relié à tous les autres ; toute zone de sol de plus de 4 m² est atteignable. 7/7 cartes OK
+  (le Lagon échouait avant la correction de la tour).
+- `tests/collisions.test.mjs` : 7/7 cartes OK. `tests/mouse.test.cjs` : 11/11.
+- Captures à chaque point d'apparition des 6 cartes (rendu logiciel) relues une par une.
+
+### À valider à la main
+- L'allure générale sur un vrai écran (les captures sont en rendu logiciel, 960×540).
+- Qualité basse : plus de contours, doit rester lisible.
+- Les nouveaux abris des grandes cartes (Lagon, Temple, Médina, Sommet, Skatepark) : rien ne doit gêner un passage.
+
+## B — revue indépendante (sous-agent) : corrigée
+
+1. Contours noirs dans les feuillages (sapins, arbres ronds) : enlevés, gardés sur troncs et bâtiments. **Corrigé.**
+2. Tour du Lagon : poteaux et toit trop bas (on se cognait la tête). Remontés de 3,2 à 3,9 m. **Corrigé.**
+3. Contour décalé sur les objets tournés et mis à l'échelle (normale mal transformée). Rotation seule. **Corrigé.**
+4. Ombres au pied des murs dessinées à l'envers (invisibles d'en haut) et posées aussi sur des objets en hauteur.
+   Sens inversé, ombres seulement au sol. **Corrigé** ; petites coutures entre murs alignés : restent (mineur).
+5. Plage du Lagon recouvrait l'eau du lagon. Remplacée par un cadre de 4 bandes : l'eau se voit. **Corrigé.**
+6. Abris placés en face d'un point d'apparition (on apparaissait le nez dans une caisse) : un cône de 8 m devant chaque
+   apparition (et son symétrique) reste vide ; les abris ne se posent que sur un sol d'au moins 5 m. **Corrigé.**
+7. Petits écarts de teinte entre deux matériaux voisins : laissé (très faible impact).
+
+Tests après correctifs : collisions (toutes cartes) OK, passages 7/7 OK, `node --check` OK, captures vérifiées.
+
+## C1 — drift de la voiture : fait
+
+### Pourquoi l'ancien drift ne marchait pas
+- Le virage en drift était **scripté** : vitesse de rotation imposée (`0,7 + 0,55 × braquage`), sans lien avec les pneus.
+- Une **poussée latérale artificielle** (18) faisait glisser la voiture : elle partait de côté sans raison physique.
+- L'angle de la carrosserie était **seulement visuel** (`driftVis`) : ce qu'on voyait ne correspondait pas à la trajectoire.
+- Pas d'angle de dérive par essieu, pas de saturation des pneus : impossible de contre-braquer vraiment, et la sortie
+  du drift était un simple interrupteur (on « collait » d'un coup).
+
+### Ce qui a changé
+- `public/js/games/course/drift.js` (nouveau, sans DOM) : modèle « vélo » à deux essieux.
+  - Adhérence longitudinale et latérale séparées ; angle de dérive avant et arrière ; courbe de force qui monte puis
+    retombe (formule de type « magic formula ») ; tous les réglages dans un objet `TUNING`.
+  - Frein à main ou virage serré à haute vitesse : l'adhérence arrière baisse, l'élan est conservé.
+  - Contre-braquage efficace ; couple stabilisateur ; angle limité à ~55–60° ; sortie progressive (état « reprise »).
+  - Chaque pas est découpé en sous-pas de 1/240 s (pneus raides, calcul stable) ; garde-fous NaN, arrêt, pas de marche arrière non voulue.
+- `course.js` : la voiture locale utilise ce modèle. Pas fixe de 60 Hz avec interpolation de l'affichage.
+  Le réseau ne change pas (position envoyée à 15 Hz comme avant).
+- Jauge de drift à 3 niveaux (bleu → orange → violet) ; turbo en sortie selon le niveau atteint.
+- Caméra : lissage, décalage vers l'intérieur du virage, champ de vision qui s'ouvre avec la vitesse, léger tremblement.
+- `public/js/games/course/fx.js` (nouveau) : fumée (pool de 96 particules), traces de pneus (700 segments en boucle),
+  bruit de crissement WebAudio dont la hauteur suit le glissement, petits sons de niveau et de turbo, vibration
+  sur téléphone. Étincelles bleues / orange / violettes.
+- **F3** : panneau de debug (vitesse, angle de dérive, vitesse de lacet, dérive avant/arrière, adhérence arrière,
+  braquage, état, jauge, niveau, turbo).
+
+### Tests (`tests/drift.test.mjs`, dans `node tests/run.mjs`)
+| Test | Résultat |
+|---|---|
+| Courbe de pneu : pic entre 4° et 20°, puis baisse | OK |
+| Drift droite et gauche : entrée, 3 s tenu, contre-braquage, sortie | OK : entrée 3,0 s, sortie 6,9 s, angle 47–51°, 23,9 → 19,4 m/s |
+| Niveaux 1 → 2 → 3 dans l'ordre, turbo en sortie | OK (1,3 s de turbo) |
+| Indépendance à la cadence 30 / 60 / 120 / 144 Hz | OK (écart 0,30 / 0,10 / 0 / 0,15 m) |
+| 40 conduites aléatoires : jamais NaN, jamais vitesse < 0, jamais bloqué, aucun tête-à-queue | OK |
+| Pas de 5 s, vitesse NaN, arrêt complet | OK |
+
+Pilote automatique dans le vrai jeu (navigateur), un tour complet :
+| Circuit | Mode | Murs touchés | Drifts | Moyenne |
+|---|---|---|---|---|
+| 1 | avec drift | 2 | 17 | 79 km/h |
+| 1 | sans drift | 0 | 4 | 74 km/h |
+| 2 | avec drift | 0 | 15 | 79 km/h |
+| 3 | avec drift | 0 | 19 | 79 km/h |
+| 3 | sans drift | 0 | 7 | 77 km/h |
+
+### Revue indépendante de C1 (sous-agent) : corrigée
+1. **Marche arrière instable** (forces des pneus inversées en recul : le kart finissait de travers) : la marche arrière
+   utilise maintenant le modèle « suit ses roues », stable. Nouveau test : recul droit et braqué, jamais > 3° de dérive.
+2. **Vitesse max 13 % trop basse** (25 m/s au lieu de 28,7) : la résistance au roulement ne freine plus quand on
+   accélère. Nouveau test : la vitesse max est atteinte à ± 2 %.
+3. **Coup de lacet après un choc en dérapage** : un changement de vitesse venu d'un mur ou d'un autre kart remet à zéro
+   la mesure de rotation de la trajectoire. Nouveau test (lacet maxi 2,6 rad/s au lieu de ~5,8).
+4. **Crissement bloqué si l'onglet est caché** : le son est coupé quand l'onglet passe en arrière-plan.
+5. **Pas de son sur téléphone** : le son démarre aussi au relâcher du doigt, et se relance s'il était suspendu.
+6. **Garde-fou NaN incomplet** : remet aussi la rotation de trajectoire, la jauge et les dérives. Test étendu.
+7. **Tête-à-queue (huile) affiché comme un dérapage** : pas d'entrée en dérapage pendant un tête-à-queue forcé. Test.
+8. Marche arrière : le volant agit de nouveau comme sur une vraie voiture (le nez part à l'opposé). Test.
+9. Relâcher S en marche arrière arrêtait net le kart : il roule maintenant jusqu'à l'arrêt.
+10. Caméra en dérapage : elle se décale bien vers l'intérieur du virage (signe corrigé).
+11. Pas de son ni de vibration de mini-turbo après l'arrivée (aucun turbo n'est donné).
+12. Les autres joueurs font maintenant des étincelles quand ils glissent (angle entre leur nez et leur trajectoire).
+Pilote automatique après correctifs : circuit 1, un tour, 97 km/h de moyenne, aucune erreur.
+
+### À valider à la main
+- Le ressenti : est-ce trop facile / trop glissant ? (réglages dans `TUNING`, en haut de `drift.js`).
+- Le son du crissement (volume, hauteur) et la vibration sur un vrai téléphone.
+- La caméra en drift (décalage, tremblement) : pas trop gênante ?
+
+## C2 — 3 nouveaux circuits : plan des sections (écrit avant le code)
+
+Principe technique (même architecture réseau : chaque navigateur calcule sa voiture, le serveur relaie) :
+- La physique reste en 2D pour la conduite (modèle de pneus de C1) ; on ajoute une **hauteur** : chaque point du tracé
+  a une altitude, un dévers (route penchée) et un type de sol. La voiture a une altitude et une vitesse verticale :
+  elle suit le sol, décolle si le sol se dérobe (bosse, tremplin), retombe sous la gravité.
+- Pente : la gravité freine en montée et pousse en descente. Dévers : la route penchée tient mieux en virage.
+- Sol : asphalte, terre (tient et accélère moins), herbe / sable hors piste (ralentit, comme avant).
+- Bords : mur visible, mur invisible (falaise, immeubles), ou **vide** (zone de danger : on tombe).
+- Chute ou vide : retour au **dernier point de contrôle** (touche R aussi, bouton ↺ sur téléphone).
+- Raccourci : un second ruban, plus étroit, qui quitte la piste et la rejoint ; le mur s'ouvre à ses deux bouts.
+- Ponts en « 8 » : la piste se croise elle-même à deux hauteurs ; la recherche du point le plus proche reste
+  autour de la position précédente, donc pas de confusion entre le dessus et le dessous.
+- Lisibilité : vibreurs, bandes rouges et blanches aux zones de danger, panneaux (danger, saut, raccourci),
+  portiques de points de contrôle qui s'allument, ligne de départ, plaques de boost avec flèches qui défilent.
+
+### Circuit 4 — Côte ensoleillée (facile : large, beaucoup de dégagement)
+1. Départ : longue ligne droite rapide, 2 plaques de boost.
+2. Grand virage à droite relevé (dévers) qui monte vers la falaise.
+3. Bosse avec tremplin et zone d'atterrissage balisée (jaune et noir).
+4. Route de corniche au-dessus de la mer (murs côté mer), pont sur une crique.
+5. Tunnel à travers le cap.
+6. Épingle à gauche en descente, puis S rapide vers la ligne.
+7. Raccourci risqué : une jetée étroite sans barrière au-dessus de l'eau qui coupe la baie (tomber = retour au point de contrôle).
+
+### Circuit 5 — Canyon du coucher de soleil (moyen : plus étroit, terre, circuit en 8)
+1. Départ sur le plat du canyon, ligne droite.
+2. Section en terre battue (adhérence plus faible), S entre les rochers.
+3. Montée vers le pont : la piste passe **au-dessus d'elle-même** (circuit en 8).
+4. Grand virage relevé, puis tunnel dans la roche.
+5. Saut par-dessus un lit de rivière à sec (zone d'atterrissage).
+6. Épingle serrée, descente sous le pont, retour à la ligne.
+7. Raccourci risqué : tremplin au-dessus d'une ravine (trop lent = chute).
+
+### Circuit 6 — Ville de nuit néon (difficile : étroit, peu de dégagement, épingles et chicanes)
+1. Départ sur une avenue éclairée, ligne droite avec boost.
+2. Chicane serrée (S), puis épingle à droite.
+3. Bretelle qui monte : **passage supérieur** au-dessus de l'avenue (circuit en 8).
+4. Virage relevé rapide, tunnel sous un immeuble.
+5. Tremplin en haut d'une rampe de parking, atterrissage balisé.
+6. Deuxième épingle, chicane finale, ligne.
+7. Raccourci risqué : ruelle étroite avec un saut au-dessus d'un canal.
+
+Les 3 circuits actuels restent (6 au total, le serveur tire au sort parmi les 6).
+
+## C2 — 3 nouveaux circuits : fait
+
+### Ce qui a changé
+- `course/tracks.js` (nouveau) : description des 6 circuits. Chaque point a une altitude, un dévers, un type de sol
+  (asphalte, terre, planches), et des bords (mur, mur invisible, vide). Tremplins, plaques de boost, raccourci,
+  10 points de contrôle par circuit. Fonctions partagées : hauteur au sol, point le plus proche (sans confondre
+  le dessus et le dessous d'un pont), progression.
+- `course/ride.js` (nouveau) : altitude et vitesse verticale de la voiture, gravité en pente, décollage aux
+  tremplins, atterrissage, chute dans le vide ou l'eau → retour au dernier point de contrôle (touche R aussi).
+- `course/relief.js` (nouveau) + `course/build.js` : rendu 3D posé sur le relief. Ponts avec piliers, tunnels
+  éclairés, rampes à chevrons, zones d'atterrissage jaune et noir, panneaux (saut, danger, raccourci), portiques
+  de points de contrôle qui passent au vert, mer avec sable et écume, canal avec quais, ponton en planches.
+  Trois ambiances : Côte (palmiers, villas, parasols, phare, mer), Canyon au coucher du soleil (ciel violet-orange,
+  mesas striées, aiguilles rocheuses, grand soleil bas), Ville de nuit (ciel étoilé, lune, immeubles aux fenêtres
+  allumées, néons sur les murs, vibreurs lumineux, lampadaires).
+- Les 3 anciens circuits gardent exactement leur rendu (vérifié en capture).
+- Serveur : relaie aussi l'altitude ; les contrôles existants (cadence, touches, valeurs invalides) restent en place.
+- `course.js` : le portique validé passe au vert. Une caméra forcée existe seulement en mode test (`?fpstest`).
+
+### Tests
+- `node tests/run.mjs` : tout passe (collisions de toutes les cartes, passages, dérapage, souris, circuits).
+- `tests/tracks.test.mjs`, pour chaque nouveau circuit : pas de chevauchement, chaque point de contrôle sur un sol,
+  un tour complet par un pilote automatique sans chute ni blocage, tremplins qui font décoller, raccourci franchi
+  à pleine vitesse, chute au ralenti puis retour au point de contrôle, raccourci plus court que la piste.
+
+| Circuit | Longueur | Tour du pilote auto (test) | Raccourci (pleine vitesse / même portion par la piste) |
+|---|---|---|---|
+| Côte ensoleillée | 1772 m | 63.8 s | 10.6 s / 12.0 s |
+| Canyon du coucher de soleil | 1575 m | 55.3 s | 11.1 s / 12.3 s |
+| Ville de nuit néon | 1426 m | 53.5 s | 10.8 s / 12.2 s |
+
+- Dans le vrai jeu (navigateur, bot qui conduit avec dérapage) : un tour bouclé sur chaque circuit
+  (Côte 1:10.1 avec 2 touches de mur, Canyon 1:04.0, Ville 0:57.5), 0 erreur de page.
+- Captures (vue joueur et vues aériennes) : départ, ponts du 8, tunnels, ponton, canal, raccourcis, ancien circuit.
+
+### Décisions
+- Mer de la Côte redessinée pour que seule la partie « pont » passe au-dessus de l'eau ; pont de la Ville
+  aligné sur le canal (l'eau était visible sous la route avant le pont).
+- Côte : le raccourci au ralenti ne fait pas tomber à coup sûr (ponton sans saut) ; c'est voulu, le risque est le bord sans barrière.
+
+### À valider à la main
+- Sensation des sauts et des atterrissages, dévers dans les grands virages.
+- Lisibilité des raccourcis (on doit les voir venir) et difficulté croissante Côte → Canyon → Ville.
+- Ville : les lampadaires éclairent peu la route ; les tunnels pourraient être plus sombres.
+- Fluidité sur un vrai téléphone (les nouveaux circuits ont plus d'objets que les anciens).
+
+### Revue indépendante de C2 (sous-agent) : corrigée
+1. Touche R juste après le départ (avant la ligne) : on perdait un tour. **Corrigé** : le tour 1 commence à la reprise.
+2. Panneaux « saut » plantés au milieu de la piste principale (Canyon, Ville), panneaux « danger » au-dessus du canal.
+   **Corrigé** : un panneau n'est jamais posé sur la piste principale, dans le vide ou dans un tunnel. Le panneau
+   « danger » se place juste avant le saut du raccourci. S'il n'y a pas de place, il n'est pas posé (le panneau
+   « raccourci » reste).
+3. Marche entre raccourci et piste quand le raccourci arrive de biais : 1,16 m sur le Canyon et 0,40 m sur la Ville.
+   **Corrigé** : raccord plus long et chaussée penchée vers la piste. La marche passe à 0,34 m (sur le bas-côté) et
+   0,11 m.
+4. Ville : la voiture décollait un peu avant la lèvre du tremplin du raccourci. **Corrigé** : le vide commence après
+   la lèvre.
+
+Tests après corrections :
+- `node tests/run.mjs` : tout passe ;
+- raccourci de la Ville 10,0 s contre 12,2 s par la piste ;
+- captures des débuts de raccourci : plus aucun panneau sur la chaussée.
+
+## Décisions prises à ta place
+
+- Mode autonome : pas d'attente de « suivante », ni de capture validée avant commit (consigne prioritaire de la nuit).
+- B : style stylisé low-poly coloré plutôt que réaliste (suite à ton message). Palettes choisies par moi (ci-dessus).
+- B : les abris sont posés par une règle fixe (grille en quinconce) plutôt qu'un par un à la main : même résultat
+  à chaque chargement, et ça reste juste si une carte change de taille. La Ville garde son placement actuel (déjà fixe).
+- B : la Station Fantôme (rendu à part, `station.view.js`) n'a pas été refaite cette nuit, faute de temps :
+  priorité donnée à la voiture (C1, C2).
+
+## Commit stable de référence
+
+- Départ : `83076f0` (main).
+- A + revue : `e06b6aa`.
+- B : voir le dernier commit « Arène : abris fixes… », puis « Arène : corrections de la relecture ».
+- C1 : `1c52782` (+ revue, voir plus bas).
+- C2 : `7acb959` (circuits), `224ea49` (physique), `d126b71` (rendu 3D), `d125c89` (corrections de la relecture).
+
+## Problèmes ouverts / prochaines actions
+
+- Station Fantôme : à passer au même style (palette + contours) plus tard.
+- Reprise à partir de : rien, tout est terminé. Tâche planifiée de reprise supprimée.
