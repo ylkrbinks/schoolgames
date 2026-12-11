@@ -2,7 +2,7 @@
 // Chaque navigateur calcule la physique de sa propre voiture et envoie sa position ;
 // le serveur la relaie aux autres 15 fois par seconde et gère départ / arrivée / classement.
 
-export const TRACK_COUNT = 3; // doit correspondre à la liste des circuits dans public/js/games/course.js
+export const TRACK_COUNT = 6; // doit correspondre à la liste des circuits dans public/js/games/course/tracks.js
 const LAPS = 3;
 const TICK_MS = 1000 / 15;
 const COUNTDOWN_MS = 4000;
@@ -16,11 +16,11 @@ export class CourseGame {
     this.room = room;
     this.playerIds = [...ids];
     this.track = Math.floor(Math.random() * TRACK_COUNT);
-    this.cars = new Map(); // id -> [x, y, angle, progression]
+    this.cars = new Map(); // id -> [x, y, angle, progression, altitude (m)]
     this.finished = []; // { id, time }
     this.startAt = 0;
     this.over = false;
-    this.oils = new Map(); // flaques d'huile posées : id -> [x, y]
+    this.oils = new Map(); // flaques d'huile posées : id -> [x, y, altitude]
     this.oilSeq = 0;
   }
 
@@ -41,7 +41,7 @@ export class CourseGame {
       startIn: this.startAt - Date.now(),
       me: this.cars.get(id) || null,
       finished: this.finished.map((f) => ({ id: f.id, time: f.time })),
-      oils: [...this.oils].map(([oid, [x, y]]) => [oid, x, y]),
+      oils: [...this.oils].map(([oid, [x, y, z]]) => [oid, x, y, z]),
     });
   }
 
@@ -57,17 +57,19 @@ export class CourseGame {
     if (d.a === 'pos') {
       const x = num(d.x, -1e5, 1e5), y = num(d.y, -1e5, 1e5), a = num(d.ang, -1e3, 1e3), p = num(d.p, 0, LAPS + 1);
       if (x === null || y === null || a === null || p === null) return;
-      this.cars.set(id, [Math.round(x), Math.round(y), Math.round(a * 100) / 100, Math.round(p * 1000) / 1000]);
+      const z = num(d.z, -50, 60) ?? 0; // altitude (ponts, sauts) : facultative, bornée
+      this.cars.set(id, [Math.round(x), Math.round(y), Math.round(a * 100) / 100, Math.round(p * 1000) / 1000, Math.round(z * 10) / 10]);
       return;
     }
     // Objets des cubes surprise : le serveur ne fait que relayer.
     if (d.a === 'oil') {
       const x = num(d.x, -1e5, 1e5), y = num(d.y, -1e5, 1e5);
       if (x === null || y === null) return;
+      const z = Math.round((num(d.z, -50, 60) ?? 0) * 10) / 10;
       const oid = ++this.oilSeq;
-      this.oils.set(oid, [Math.round(x), Math.round(y)]);
+      this.oils.set(oid, [Math.round(x), Math.round(y), z]);
       if (this.oils.size > 24) this.oils.delete(this.oils.keys().next().value);
-      this.room.gbroadcast({ type: 'oil', id: oid, x: Math.round(x), y: Math.round(y), by: id });
+      this.room.gbroadcast({ type: 'oil', id: oid, x: Math.round(x), y: Math.round(y), z, by: id });
       return;
     }
     if (d.a === 'oilHit') {

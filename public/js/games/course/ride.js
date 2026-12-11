@@ -32,10 +32,11 @@ export function probe(me, track) {
   const p = loc.path, nr = loc.nr;
   me.onRoad = nr.dist <= p.W + KERB;
   me.surf = p.surf[nr.i] || 0;
-  // pente transversale dans le repère de la voiture (positive : le côté gauche de la voiture est plus haut)
+  // pente transversale sous la voiture, vue du kart (positive : son côté droit, x > 0 en 3D, est plus haut).
+  // Le côté « lat > 0 » de la piste est à droite du pilote dans la scène 3D (y du plan -> z de la scène).
   const [tx, ty] = p.tangents[nr.j];
-  const left = Math.cos(me.a) * -ty + Math.sin(me.a) * tx; // alignement entre la gauche de la voiture et celle de la piste
-  me.bank = (p.bank[nr.j] || 0) * left;
+  const along = Math.cos(me.a) * tx + Math.sin(me.a) * ty; // 1 : dans le sens de la piste, -1 : à l'envers
+  me.bank = (p.bank[nr.j] || 0) * along;
   return loc;
 }
 
@@ -81,7 +82,10 @@ export function rideStep(me, track, dt) {
       me.z = ball; me.vz -= G * dt;
     } else {
       const moved = Math.hypot(me.x - x0, me.y - y0) * S;
-      me.vz = (g - me.z) / dt;
+      // vitesse verticale = pente × vitesse ; une marche (passage d'une surface à l'autre) ne fait pas décoller
+      const dz = g - me.z;
+      if (Math.abs(dz) <= moved * 0.6 + 0.02) me.vz = dz / dt;
+      else me.vz = Math.max(-moved / dt, Math.min(moved / dt, me.vz)) * 0.5;
       // la pente freine en montée et pousse en descente (le long du déplacement)
       if (moved > 1e-3) {
         const grade = Math.max(-0.35, Math.min(0.35, (g - me.z) / moved));
@@ -130,4 +134,19 @@ export function rideStep(me, track, dt) {
 export function respawn(me, track) {
   const i = track.cps[me.cp] ?? 0;
   placeAt(me, track, i, 0);
+}
+
+// La voiture est-elle sur une plaque d'accélération (piste ou raccourci, au sol) ?
+export function onPad(me, track) {
+  if (me.air) return false;
+  const path = me.sc ? track.sc : track;
+  const i = me.sc ? me.scIdx : me.idx;
+  for (const pad of path.pads || []) {
+    const k = path.closed ? (i - pad.i + path.N) % path.N : i - pad.i;
+    if (k < 0 || k > pad.len) continue;
+    const [px, py] = path.pts[i], [tx, ty] = path.tangents[i];
+    const lat = (me.x - px) * -ty + (me.y - py) * tx;
+    if (Math.abs(lat - pad.off) < pad.hw) return true;
+  }
+  return false;
 }

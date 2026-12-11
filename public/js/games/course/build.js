@@ -2,6 +2,7 @@
 // Le circuit est défini en 2D (x, y) en « unités » ; en 3D, X = x * S et Z = y * S (mètres).
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry, RoomEnvironment } from '../../../vendor/three-addons.js';
+import { nearest as nearestFn } from './tracks.js';
 
 export const S = 1 / 15; // 15 unités = 1 mètre
 
@@ -250,7 +251,8 @@ function cleanOffset(track, off, nearestFn) {
   return out;
 }
 
-export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1, themeIndex = 0) {
+export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
+  const W = track.W, BAND = track.band;
   const th = THEMES[themeIndex] || THEMES[0];
   const T = makeTextures(th);
   const scene = new THREE.Scene();
@@ -700,7 +702,7 @@ export function buildCircuit(track, W, BAND, nearestFn, renderer, seed = 1, them
     scene,
     // l'ombre du soleil suit la voiture
     showCube(i, v) { if (cubeMeshes[i]) cubeMeshes[i].visible = v; },
-    addOil(x, z) { const m = new THREE.Mesh(oilGeo, oilMat); m.position.set(x, 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m; },
+    addOil(x, z, y = 0) { const m = new THREE.Mesh(oilGeo, oilMat); m.position.set(x, y + 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m; },
     removeOil(m) { scene.remove(m); },
     followSun(x, z, dt = 0) {
       sun.position.set(x + SUN_DIR.x * 80, SUN_DIR.y * 80, z + SUN_DIR.z * 80);

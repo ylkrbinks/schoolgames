@@ -177,6 +177,20 @@ function makeSound() {
       o.connect(g).connect(master);
       o.start(t); o.stop(t + 0.3);
     },
+    // atterrissage après un saut : bruit sourd (force 0..1)
+    thud(force) {
+      if (!ctx || ctx.state !== 'running') return;
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.exponentialRampToValueAtTime(45, t + 0.18);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05 + force * 0.2, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      o.connect(g).connect(master);
+      o.start(t); o.stop(t + 0.3);
+    },
     mute() { if (gain && ctx) gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); },
     dispose() { try { src?.stop(); ctx?.close(); } catch { /* déjà fermé */ } ctx = null; },
   };
@@ -195,7 +209,7 @@ export function createDriftFx(scene) {
     update(car, dt) {
       const fx = Math.cos(car.a), fz = Math.sin(car.a);
       const lx = -fz, lz = fx; // côté
-      const on = car.slide > 0.12 && car.speed > 5;
+      const on = !car.air && car.slide > 0.12 && car.speed > 5; // pas de traces en l'air
       for (const side of [-1, 1]) {
         const wx = car.x - fx * 0.76 + lx * side * 0.7, wz = car.z - fz * 0.76 + lz * side * 0.7;
         marks.add(side, wx, car.y + 0.035, wz, 0.26, on ? Math.min(0.42, 0.12 + car.slide * 0.45) : 0);

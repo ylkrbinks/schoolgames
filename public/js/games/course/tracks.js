@@ -33,8 +33,8 @@ export const TRACKS = [
     name: 'Côte ensoleillée', theme: 3,
     // facile : route large, grands dégagements ; la mer au sud
     pts: [[0, 0, 0, 0], [500, 0, 0, 0], [1000, 0, 0, 0], [1400, 60, 0.5, 0.12], [1700, 300, 1.5, 0.15], [1800, 650, 3, 0.1],
-      [1750, 950, 4, 0], [1600, 1250, 4.5, 0], [1350, 1450, 3.5, 0], [1050, 1500, 2, 0], [800, 1300, 2.5, 0], [550, 1220, 2.5, 0],
-      [300, 1300, 2.5, 0], [100, 1500, 2, 0], [-200, 1550, 3.5, 0], [-500, 1450, 5, 0], [-700, 1250, 5.5, 0], [-750, 1000, 5, 0],
+      [1750, 950, 4, 0], [1600, 1250, 4.5, 0], [1350, 1450, 3.5, 0], [1050, 1500, 2, 0], [800, 1250, 2.5, 0], [550, 1130, 2.5, 0],
+      [300, 1220, 2.5, 0], [100, 1500, 2, 0], [-200, 1550, 3.5, 0], [-500, 1450, 5, 0], [-700, 1250, 5.5, 0], [-750, 1000, 5, 0],
       [-750, 600, 4, 0], [-720, 200, 3, 0], [-650, -150, 2, 0.1], [-520, -250, 2, 0.12], [-420, -120, 2, 0.1], [-430, 250, 1.5, 0],
       [-380, 520, 1, 0.08], [-250, 560, 1, 0.1], [-180, 400, 0.5, 0], [-200, 200, 0, 0], [-120, 60, 0, 0]],
     sea: [[-3000, 1660], [-300, 1660], [-280, 1420], [-120, 1420], [-100, 1660], [260, 1660], [380, 1420], [950, 1400], [1150, 1660], [4000, 1660], [4000, 5000], [-3000, 5000]],
@@ -45,24 +45,24 @@ export const TRACKS = [
       pads: [[1.0, 0], [1.9, -0.5], [7.3, 0.4]],
       cubes: [2.5, 10.5, 18.5, 26.6],
     },
-    shortcut: { from: 9, to: 13, pts: [[850, 1560, 1.6], [350, 1560, 1.6]], W: 60, band: 10, edge: 'd' },
+    shortcut: { from: 9, to: 13.25, pts: [[850, 1560, 1.6], [400, 1575, 1.6]], W: 60, band: 10, edge: 'd' },
   },
   {
     name: 'Canyon du coucher de soleil', theme: 4, W: 110, band: 60,
     // moyen : plus étroit, terre battue, circuit en 8 (un viaduc passe au-dessus de la piste)
     pts: [[0, 0, 0, 0], [450, 0, 0, 0], [650, 200, 0, 0], [1150, 1000, 0, 0], [1500, 1200, 0.5, 0.08], [1900, 1100, 1, 0],
       [2050, 800, 1, 0], [2250, 550, 1.5, 0], [2050, 300, 2.5, 0.06], [1750, 100, 4.5, 0.14], [1400, 150, 7, 0.06],
-      [1150, 375, 8, 0], [650, 825, 8, 0], [400, 1050, 6.5, 0], [100, 1150, 4.5, 0.08], [-250, 1000, 3, 0.12],
-      [-350, 700, 2, 0], [-300, 400, 1, 0], [-200, 150, 0.5, 0.08]],
+      [1150, 375, 8, 0], [650, 825, 8, 0], [400, 1050, 6.5, 0], [100, 1170, 5, 0], [-180, 1290, 4, 0.1],
+      [-420, 1230, 3, 0.16], [-470, 980, 2, 0.08], [-350, 700, 2, 0], [-300, 400, 1, 0], [-200, 150, 0.5, 0.08]],
     opt: {
       surf: [[3.6, 6.6, 'dirt']],
       bridge: [[11, 12]],
-      tunnel: [[16.3, 17.2]],
+      tunnel: [[18.3, 19.2]],
       kick: [[12.6, 10, 1.2]],
       pads: [[0.6, 0], [1.4, 0.4], [11.5, -0.3]],
-      cubes: [1.8, 7.5, 12.4, 17.6],
+      cubes: [1.8, 7.5, 12.4, 19.6],
     },
-    shortcut: { from: 13.3, to: 16.5, pts: [[150, 900, 6], [-150, 720, 6]], W: 70, band: 20, edge: 'w', kick: [[2, 10, 1.5]], gap: [[2.04, 2.24]], surf: 'dirt' },
+    shortcut: { from: 13.6, to: 18.4, pts: [[100, 980, 6], [-180, 800, 6]], W: 70, band: 20, edge: 'w', kick: [[2, 10, 1.5]], gap: [[2.05, 2.19]], pads: [[1.3, 0], [3.3, 0]] },
   },
   {
     name: 'Ville de nuit néon', theme: 5, W: 100, band: 40,
@@ -225,6 +225,18 @@ function buildShortcut(main, sc) {
   const path = makePath(ctrl, false, { W: sc.W, band: sc.band, edge: sc.edge, kick: sc.kick, gap: sc.gap, surfAll: sc.surf });
   path.from = iFrom;
   path.to = iTo;
+  path.pads = (sc.pads || []).map(([u, off]) => ({ i: path.idxOfU(u), off: off * path.W * 0.6, len: 4, hw: 30 }));
+  // Là où le raccourci est encore (ou déjà) sur la piste, il en prend exactement la hauteur : une seule surface,
+  // pas de marche entre les deux. Transition douce sur la largeur du couloir.
+  const half = main.W + main.band;
+  for (let i = 0; i < path.N; i++) {
+    const near = i < path.N / 2 ? iFrom : iTo;
+    const nr = nearest(main, path.pts[i][0], path.pts[i][1], near, 40);
+    const w = clamp((nr.dist - half * 0.55) / (half * 0.9), 0, 1);
+    if (w >= 1) continue;
+    const hm = heightAt(main, nr.j, nr.t, clamp(nr.lat, -half, half));
+    path.h[i] = lerp(hm, path.h[i], w);
+  }
   // les bouts du raccourci sont sur la piste : pas de bord à ses deux extrémités
   return path;
 }
@@ -239,6 +251,12 @@ export function buildTrack(def) {
   for (const [x, y] of pts) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
   t.box = { minX, minY, maxX, maxY };
   t.sc = def.shortcut ? buildShortcut(t, def.shortcut) : null;
+  // eau (décor et chutes) : mer au bord de la Côte, canal de la Ville
+  const sc2 = (poly) => (poly ? poly.map(([x, y]) => [x * SCALE, y * SCALE]) : null);
+  t.sea = sc2(def.sea);
+  t.canal = sc2(def.canal);
+  t.name = def.name;
+  t.theme = def.theme;
   const W = t.W;
   // Plaques d'accélération
   const pads = [];
