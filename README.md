@@ -69,7 +69,7 @@ npm run feel
 
 Banc sans navigateur (quelques secondes) : même physique que le jeu, pas fixe de 1/60 s. Mesure la réponse de la direction à 8, 16 et 24 m/s, l'accélération, les à-coups (slalom, herbe, mini-turbo), l'entrée et la sortie de dérapage, le contre-braquage (35° → moins de 8°), le déterminisme (10 fois la même course, 30/60/144 images/s) et les temps au tour. Options : `--preset "Glissant"`, `--set steerFall=14,alignD=9` (essayer un réglage), `--quick` (sans les circuits), `--json fichier.json`. Les cibles sont vérifiées par `tests/pilotage.test.mjs`.
 
-En jeu, **F4** ouvre le panneau de réglage du pilotage : 3 préréglages (« Équilibré » par défaut, « Arcade nerveux », « Glissant »), des curseurs (montée et retour du volant, courbe, limites, fondus du dérapage, contre-braquage assisté, rappel, amortissements, lissage du sol) et une lecture en direct (vitesse, dérive, lacet, à-coup, état). Les réglages restent dans le navigateur et ne touchent que ta voiture. **F3** affiche les infos de conduite détaillées.
+En jeu, **F4** ouvre le panneau de réglage du pilotage : 4 préréglages (« Dynamique » par défaut, à mi-chemin entre « Équilibré » et « Arcade nerveux », puis « Équilibré », « Arcade nerveux », « Glissant »), des curseurs (montée et retour du volant, courbe, limites, fondus du dérapage, contre-braquage assisté, rappel, amortissements, lissage du sol) et une lecture en direct (vitesse, dérive, lacet, à-coup, état). Les réglages restent dans le navigateur et ne touchent que ta voiture. **F3** affiche les infos de conduite détaillées.
 
 ## Comment c'est organisé
 
