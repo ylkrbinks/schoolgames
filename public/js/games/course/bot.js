@@ -65,7 +65,7 @@ export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {})
 }
 
 // Pilote : choisit le volant, l'accélérateur et le frein.
-function pilot(b, track, env, dt) {
+export function pilot(b, track, env, dt) {
   const N = track.N, sc = track.sc;
   const sp = Math.hypot(b.vx, b.vy) * S;
   let look = Math.round(4 + sp * 0.3);

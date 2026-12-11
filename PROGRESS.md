@@ -451,3 +451,20 @@ Tests après corrections :
 
 - Station Fantôme : à passer au même style (palette + contours) plus tard.
 - Reprise à partir de : rien, tout est terminé. Tâche planifiée de reprise supprimée.
+
+## Turbo — bots de diagnostic : fait (en attente du OK)
+
+- `tools/diag-turbo.mjs` (`npm run diag`) : vrai serveur + 3 testeurs WebSocket et 3 ordis par circuit, connexions
+  simulées (fibre, wifi, 4G, wifi chargé), tricheur, déconnexion/retour ; rapport terminal + HTML.
+- `?diag` dans l'adresse : pilote automatique dans le vrai jeu, panneau en direct et bulletin à l'arrivée
+  (`public/js/games/course/diag.js`). Code réseau commun au jeu et aux bots : `course/net.js` (+ `tests/turbo-net.test.mjs`).
+- Bugs trouvés par les bots et corrigés :
+  - à-coups des autres karts (34 à 62 par minute) : le serveur datait chaque position à son arrivée, donc une
+    connexion irrégulière (4G) se voyait. Le client envoie maintenant l'heure de son ordinateur (`ct`) et le
+    serveur la recale sur la sienne (`stamp()`), en gardant ses propres heures pour l'anti-triche ;
+  - quand un état en retard arrive pendant une prédiction, l'écart est rattrapé en ~0,1 s au lieu d'un bond ;
+  - bulletin en jeu : chocs comptés une fois par contact, à-coups/min mesurés en temps réel (et non à 60 img/s supposées).
+- Faux problèmes venant de l'outil lui-même, corrigés dans l'outil : paquets simulés livrés dans le désordre
+  (TCP garde l'ordre), trou de la déconnexion volontaire compté comme une panne réseau.
+- Limite : dans le conteneur, Chrome sans carte graphique tourne à ~10 images/s ; la fluidité de l'image ne se
+  mesure vraiment qu'avec `?diag` sur une vraie machine.

@@ -47,6 +47,20 @@ Puis ouvre http://localhost:3000. Pour tester seul à plusieurs joueurs, ouvre p
 
 Chaque fois que tu pousses du code sur GitHub, Render remet le site à jour tout seul.
 
+## Diagnostic de Turbo (bots testeurs)
+
+Deux outils pour vérifier que la course marche, qu'elle est fluide et qu'elle a du rythme.
+
+**1. Course de bots testeurs** (aucun navigateur, quelques minutes) :
+
+```bash
+npm run diag
+```
+
+Lance le vrai serveur, puis une course sur chaque circuit avec 3 testeurs + 3 ordis. Les testeurs sont de vrais clients WebSocket qui pilotent comme des joueurs (dérapages, cubes, objets, fusées, bombes) à travers une connexion simulée (fibre, wifi, 4G, wifi chargé avec pics de latence). Le rapport vérifie : déroulé de la course (vote, arrivées, fin, déconnexion puis retour en course), anti-triche (aucun joueur honnête corrigé, et un « tricheur » qui tente téléportation, fausse arrivée, rafale de fusées, objets de loin, messages abîmés…), régularité du réseau, fluidité des autres karts à l'écran (à-coups, prédiction, retard, écart avec la vraie position), dynamisme (temps au tour, écarts, dépassements, temps en turbo). Résumé dans le terminal (✅ ⚠️ ❌) et rapport détaillé dans `diag-turbo-rapport.html`. Options : `--track 0` (un seul circuit), `--testers 4`, `--bots 2`, `--out fichier.html`.
+
+**2. Pilote automatique dans le jeu** : ajoute `?diag` à l'adresse (par exemple `http://localhost:3000/?diag&bots=5`, ou l'adresse du site en ligne), crée une partie et lance Turbo. Le vote se fait tout seul, ton kart roule seul (départ turbo, dérapages, boosts, objets, figures, pause, vue spectateur) et un petit panneau en bas à gauche montre les mesures en direct. À l'arrivée, un bulletin s'affiche : mécaniques vérifiées une par une, fluidité de l'image (images par seconde, saccades, longues tâches), fluidité des autres karts, dynamisme ; bouton « Copier le rapport ». C'est le seul moyen de mesurer la vraie fluidité, sur ta machine et ta carte graphique.
+
 ## Comment c'est organisé
 
 ```
@@ -68,10 +82,12 @@ public/
   js/games/       affichage de chaque jeu (fps/ : Arène, course/ : circuit et voitures 3D de Turbo)
   vendor/         three.min.js + three-addons.js (3D de l'Arène et de Turbo, chargées seulement pour ces jeux)
   config.js       adresse du serveur si le site est hébergé ailleurs
+tools/
+  diag-turbo.mjs  bots testeurs de Turbo (npm run diag)
 ```
 
 - Le serveur fait foi pour les cartes et la bombe, donc impossible de tricher en modifiant la page.
-- Pour la course, chaque navigateur calcule sa voiture et envoie sa position 15 fois par seconde.
+- Pour la course, chaque navigateur calcule sa voiture et envoie sa position 20 fois par seconde, avec l'heure de son ordinateur : le serveur la recale sur la sienne pour que les autres le voient rouler régulièrement même si sa connexion est irrégulière.
 - Pour l'Arène, chaque navigateur calcule ses déplacements (le serveur refuse les vitesses impossibles) ; les tirs sont vérifiés par le serveur, en tenant compte du ping.
 - Si quelqu'un recharge la page ou perd le wifi, il a 20 secondes pour revenir à sa place.
 
