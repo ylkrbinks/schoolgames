@@ -5,7 +5,53 @@ La branche est aussi poussée sur GitHub (`ylkrbinks/schoolgames`, branche du m�
 si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main`, et uniquement à la main.
 
 Reprise automatique : tâche planifiée « Reprise nuit Arène + voiture » (tous les jours vers 3h30 heure de Paris,
-dans cette même session). À annuler quand tout est terminé.
+dans cette même session). Supprimée en fin de nuit : tout est terminé.
+
+## Bilan de la nuit (à lire en premier)
+
+Tout est fait sur la branche `auto/nuit-arene-voiture`, poussée sur GitHub. **Rien n'a été déployé**, `main` n'a pas
+été touché, aucune configuration Render modifiée, aucun force-push. Pour mettre en ligne, c'est toi qui décides
+(fusion de la branche dans `main`, puis déploiement manuel sur Render).
+
+- **A — souris de l'Arène.** Cause principale probable du gel pendant les balayages : des shaders compilés au moment où
+  un objet entre dans le champ. Ils sont maintenant tous préparés au chargement. Les mouvements rapides de la souris
+  ne sont plus jetés (filtre adaptatif). Le mouvement brut est activé, avec repli automatique si le navigateur le
+  refuse. Un mode debug s'ouvre avec F8.
+- **B — cartes de l'Arène.** Nouveau style low-poly coloré avec contours, une palette par carte. Abris posés par une
+  règle fixe. Lagon réparé : on peut de nouveau monter sur la tour. Appels de dessin réduits, jusqu'à 15 fois moins (Skatepark) ; peu de gain sur le Temple.
+  La Station garde son ancien rendu (pas eu le temps).
+- **C1 — drift.** Nouveau modèle de pneus : glisse progressive, contre-braquage efficace, angle limité, sortie douce.
+- **C2 — 3 nouveaux circuits** (6 au total), du plus facile au plus dur :
+  - Côte ensoleillée ;
+  - Canyon du coucher de soleil (circuit en 8 avec pont) ;
+  - Ville de nuit néon (passage supérieur, canal).
+
+  Ils ont du relief : pentes, dévers, tremplins avec zones d'atterrissage, ponts, tunnels, et un raccourci risqué par
+  circuit. Une chute ramène au dernier point de contrôle, et la touche R fait de même.
+- **Protections serveur** inchangées : touches, cadence et temps de sortie des armes. L'altitude envoyée par la voiture
+  est bornée.
+
+### Revue finale (dernière passe)
+- `node tests/run.mjs` passe en entier :
+  - collisions des 7 cartes ;
+  - passages et points d'apparition ;
+  - souris ;
+  - dérapage ;
+  - 6 circuits : tour complet sans chute ni blocage, raccourcis, retour au point de contrôle.
+- Un bot conduit dans le vrai jeu et boucle un tour sur chaque nouveau circuit, sans aucune erreur de page.
+- Captures relues : chaque carte de l'Arène (Station comprise, en Duel, car elle n'existe pas en « Chacun pour soi »,
+  règle inchangée) et les 6 circuits.
+
+### À valider à la main (le plus important)
+1. Arène avec F8 : plus de gel pendant les balayages ? Sensation de la souris en mouvement brut.
+2. Allure des cartes sur un vrai écran, et en qualité basse.
+3. Voiture : sensation du drift, des sauts, du dévers ; lisibilité des raccourcis ; difficulté croissante des 3 circuits.
+4. Fluidité sur téléphone (circuits plus riches qu'avant).
+
+### Ce qui n'est pas fait
+- Station Fantôme : pas encore passée au nouveau style.
+- Ville (circuit) : les lampadaires éclairent peu la route et les tunnels pourraient être plus sombres.
+- Une petite marche de 0,34 m reste sur le bas-côté, à la sortie du raccourci du Canyon. Elle est sans danger.
 
 ## Statut
 
@@ -24,8 +70,8 @@ dans cette même session). À annuler quand tout est terminé.
 | C2 — Côte ensoleillée | fait |
 | C2 — Canyon du coucher de soleil | fait |
 | C2 — Ville de nuit néon | fait |
-| C2 — revue indépendante (sous-agent) | en cours |
-| Revue finale | à faire |
+| C2 — revue indépendante (sous-agent) | faite, 4 points corrigés |
+| Revue finale | faite (voir le bilan en tête) |
 
 ## A — souris de l'Arène : fait
 
@@ -317,6 +363,23 @@ Les 3 circuits actuels restent (6 au total, le serveur tire au sort parmi les 6)
 - Ville : les lampadaires éclairent peu la route ; les tunnels pourraient être plus sombres.
 - Fluidité sur un vrai téléphone (les nouveaux circuits ont plus d'objets que les anciens).
 
+### Revue indépendante de C2 (sous-agent) : corrigée
+1. Touche R juste après le départ (avant la ligne) : on perdait un tour. **Corrigé** : le tour 1 commence à la reprise.
+2. Panneaux « saut » plantés au milieu de la piste principale (Canyon, Ville), panneaux « danger » au-dessus du canal.
+   **Corrigé** : un panneau n'est jamais posé sur la piste principale, dans le vide ou dans un tunnel. Le panneau
+   « danger » se place juste avant le saut du raccourci. S'il n'y a pas de place, il n'est pas posé (le panneau
+   « raccourci » reste).
+3. Marche entre raccourci et piste quand le raccourci arrive de biais : 1,16 m sur le Canyon et 0,40 m sur la Ville.
+   **Corrigé** : raccord plus long et chaussée penchée vers la piste. La marche passe à 0,34 m (sur le bas-côté) et
+   0,11 m.
+4. Ville : la voiture décollait un peu avant la lèvre du tremplin du raccourci. **Corrigé** : le vide commence après
+   la lèvre.
+
+Tests après corrections :
+- `node tests/run.mjs` : tout passe ;
+- raccourci de la Ville 10,0 s contre 12,2 s par la piste ;
+- captures des débuts de raccourci : plus aucun panneau sur la chaussée.
+
 ## Décisions prises à ta place
 
 - Mode autonome : pas d'attente de « suivante », ni de capture validée avant commit (consigne prioritaire de la nuit).
@@ -332,9 +395,9 @@ Les 3 circuits actuels restent (6 au total, le serveur tire au sort parmi les 6)
 - A + revue : `e06b6aa`.
 - B : voir le dernier commit « Arène : abris fixes… », puis « Arène : corrections de la relecture ».
 - C1 : `1c52782` (+ revue, voir plus bas).
-- C2 : `7acb959` (circuits), `224ea49` (physique), `d126b71` (rendu 3D).
+- C2 : `7acb959` (circuits), `224ea49` (physique), `d126b71` (rendu 3D), `d125c89` (corrections de la relecture).
 
 ## Problèmes ouverts / prochaines actions
 
 - Station Fantôme : à passer au même style (palette + contours) plus tard.
-- Reprise à partir de : corrections de la revue C2 (sous-agent), puis revue finale (tous les tests, captures de toutes les cartes et circuits, bilan, push de la branche, suppression de la tâche planifiée).
+- Reprise à partir de : rien, tout est terminé. Tâche planifiée de reprise supprimée.
