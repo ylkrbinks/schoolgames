@@ -22,6 +22,8 @@ import { gridSlot, lapStep } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
 import { nearest } from './course/tracks.js';
+import { INTERP_MS, createClock, pushSample, sampleOther } from './course/net.js';
+import { createDiag } from './course/diag.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -46,8 +48,6 @@ const TRICK_WINDOW = 0.45;
 const TRICK_AIR = 0.35;
 const TRICK_TIME = 0.5; // durée du tonneau
 // Réseau : les autres karts sont affichés 100 ms dans le passé (entre deux états reçus), au plus 300 ms d'avance prédite.
-const INTERP_MS = 100;
-const EXTRAP_MAX = 0.3;
 
 // Cubes surprise : on passe dedans pour tirer un objet au hasard (meilleurs objets pour les derniers).
 // Les objets « bad » sont des malus : ils s'appliquent tout seuls dès que la roulette s'arrête
@@ -108,6 +108,9 @@ const yawOf = (a) => -a - Math.PI / 2;
 export default {
   mount(root, api) {
     const TEST = new URLSearchParams(location.search).has('fpstest');
+    // ?diag : pilote automatique + mesures + bulletin (course/diag.js)
+    const DIAG = new URLSearchParams(location.search).has('diag');
+    let diag = null;
     // Plein écran au lancement, comme l'Arène (même réglage « Plein écran en jouant »).
     // Le navigateur l'exige après une action du joueur : on essaie tout de suite (clic sur Lancer),
     // sinon à la première touche ou au premier clic. Échap le quitte, et on ne le redemande pas.
@@ -265,8 +268,8 @@ export default {
     const finishedIds = new Map(); // id -> place
     let bots = new Set(); // karts pilotés par l'ordinateur
     // Horloge du serveur : écart estimé (ms) entre son temps et performance.now()
-    let clockOff = null;
-    const srvNow = () => performance.now() + (clockOff ?? 0);
+    const clock = createClock(); // course/net.js
+    const srvNow = () => clock.now(performance.now());
     const rockets = new Map(); // id -> { i, lat, dir, by, at, mesh }
     const confetti = []; // explosions de confettis en cours
     let paused = false, pauseAt = 0, pauseSrv = 0, menuOpen = false;
@@ -385,6 +388,7 @@ export default {
 
     // Retour au dernier point de contrôle (chute dans le vide, ou touche R si l'on est coincé)
     function backToCheckpoint(why) {
+      if (why !== 'Retour au point de contrôle') diag?.on('fall');
       respawn(me, track);
       // Reprise avant d'avoir franchi la ligne : le point de contrôle 0 est au-delà, le tour 1 commence donc ici.
       if (me.lap === -1) { me.lap = 0; me.cp1 = me.cp2 = false; }
@@ -411,6 +415,7 @@ export default {
         me.started = true;
         me.lapStart = startAt;
         const lead = me.startHold ? (startAt - me.startHold) / 1000 : -1;
+        diag?.on('start', { kind: lead >= 0.15 && lead <= 1 ? 'turbo' : lead > 1 && lead <= 1.6 ? 'bon' : lead > 1.6 ? 'calé' : lead < 0 ? 'aucun' : 'trop tard', lead });
         if (lead >= 0.15 && lead <= 1) { me.boostT = 1.2; showBig('Départ turbo !', 1000); driftFx?.sound.whoosh(3); vib(40); }
         else if (lead > 1 && lead <= 1.6) { me.boostT = 0.5; showBig('Bon départ', 900); driftFx?.sound.whoosh(1); }
         else if (lead > 1.6) { me.stallT = 0.7; showBig('Calé !', 900); }
@@ -420,7 +425,7 @@ export default {
       me.driftWas = keys.drift;
       me.trickT = Math.max(0, me.trickT - dt);
       me.respawnT = Math.max(0, (me.respawnT || 0) - dt);
-      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) { me.resetWas = true; backToCheckpoint('Retour au point de contrôle'); return; }
+      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) { me.resetWas = true; diag?.on('reset'); backToCheckpoint('Retour au point de contrôle'); return; }
       me.resetWas = keys.reset;
       // la vitesse a pu changer hors de la physique (mur, autre kart, reprise) : on repart de vx, vy
       P.a = me.a;
@@ -438,14 +443,14 @@ export default {
       // Boost : une charge revient toutes les 4 s (plus vite si on est derrière).
       const catchUp = 1 + 0.15 * Math.max(0, me.rankPos - 1);
       if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST_RECHARGE) * catchUp);
-      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST_TIME); }
+      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST_TIME); diag?.on('boost'); }
       me.boostWas = keys.boost;
       // Plaques d'accélération (sur la piste principale, au sol)
       const wasPad = me.onPad;
       me.onPad = false;
       me.onPad = onPad(me, track);
       if (me.onPad && racing) me.boostT = Math.max(me.boostT, PAD_TURBO);
-      if (me.onPad && !wasPad && racing) { driftFx?.sound.whoosh(1); shake = Math.max(shake, 0.2); }
+      if (me.onPad && !wasPad && racing) { diag?.on('pad'); driftFx?.sound.whoosh(1); shake = Math.max(shake, 0.2); }
       itemStep(dt, racing);
       const boosting = me.boostT > 0;
       me.boostT = Math.max(0, me.boostT - dt);
@@ -493,6 +498,7 @@ export default {
           noDrift: spinning,
         });
         for (const ev of P.events) driftEvent(ev, racing);
+        if (P.boostOut && racing) diag?.on('mini', P.boostOut);
         if (P.boostOut) { if (racing) me.boostT = Math.max(me.boostT, P.boostOut); P.boostOut = 0; }
         me.driftDir = P.state === 'drift' && !spinning ? P.dir : 0;
         me.a = P.a;
@@ -546,12 +552,15 @@ export default {
       }
       for (const [k, v] of evs) {
         if (k === 'wall') {
+          if (v > 60) diag?.on('wall');
           me.phys.r *= Math.exp(-10 * dt); // le mur casse la rotation (pas de toupie contre la paroi)
           if (v > 60) shake = Math.max(shake, Math.min(1, v / 300));
         } else if (k === 'land') {
           if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud?.(Math.min(1, v / 10)); }
           me.phys.r *= 0.5;
+          if (racing && me.airTime >= TRICK_AIR) diag?.on('air');
           if (me.trick) {
+            if (racing && me.airTime >= TRICK_AIR) diag?.on('trick');
             if (racing && me.airTime >= TRICK_AIR) { me.boostT = Math.max(me.boostT, 0.9); showBig('Figure !', 800); driftFx?.sound.whoosh(2); }
             me.trick = false;
           }
@@ -570,6 +579,7 @@ export default {
           if (Math.abs((o.z || 0) - me.z) > 2.5) continue;
           const dx = me.x - o.x, dy = me.y - o.y, d = Math.hypot(dx, dy);
           if (d > 0 && d < CAR_R * 2) {
+            diag?.on('bump');
             const nx = dx / d, ny = dy / d, push = CAR_R * 2 - d;
             me.x += nx * push;
             me.y += ny * push;
@@ -597,6 +607,7 @@ export default {
       const rec = records[tname] || (records[tname] = {});
       if (me.lap >= 1) {
         const ms = now - me.lapStart;
+        diag?.on('lap', ms);
         me.lapStart = now;
         const isBest = !me.best || ms < me.best;
         if (isBest) me.best = ms;
@@ -609,6 +620,7 @@ export default {
         me.finishTime = now - startAt;
         if (!rec.race || me.finishTime < rec.race) { rec.race = me.finishTime; me.raceRecord = true; saveRecords(); }
         api.send(posMsg('finish'));
+        diag?.on('finish', me.finishTime);
         showBig('Arrivé !', 3000);
         specT = 3; // on regarde les autres au bout de 3 s
         music?.setFast(false);
@@ -647,6 +659,7 @@ export default {
         me.boostT = Math.max(me.boostT, 1.1);
         driftFx?.sound.whoosh(2);
         showBig('Aspiration !', 800);
+        diag?.on('slip');
       }
     }
 
@@ -682,6 +695,7 @@ export default {
     }
     function useItem() {
       const k = me.item;
+      diag?.on('use', k);
       if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
@@ -699,12 +713,13 @@ export default {
         if (Math.abs(q.x - me.x) > CUBE_R || Math.abs(q.y - me.y) > CUBE_R || Math.hypot(q.x - me.x, q.y - me.y) > CUBE_R || Math.abs((q.h || 0) - me.z) > 2.2 || me.respawnT > 0) continue;
         cubeT[c] = CUBE_RESPAWN;
         circuit?.showCube(c, false);
-        if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); }
+        if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); diag?.on('roll'); }
       }
       if (me.rollT > 0) {
         me.rollT -= dt;
         if (me.rollT <= 0) {
           const k = me.pending || rollItem();
+          diag?.on('item', k);
           if (ITEMS[k].bad) {
             if (k === 'bombe') { me.item = k; me.uses = 1; }
             applyBad(k);
@@ -736,6 +751,7 @@ export default {
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
         if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
           spinOut(1.1);
+          diag?.on('hit', 'flaque');
           api.send({ a: 'oilHit', id });
           removeOil(id);
         }
@@ -744,7 +760,7 @@ export default {
     }
     // Fusées : chaque navigateur vérifie si la sienne le touche (le serveur contrôle que c'est plausible)
     function rocketHitStep() {
-      if (me.finished || me.respawnT > 0 || clockOff === null) return;
+      if (me.finished || me.respawnT > 0 || clock.off === null) return;
       const now = srvNow();
       for (const [id, r] of rockets) {
         const t = (now - r.at) / 1000;
@@ -754,6 +770,7 @@ export default {
         api.send({ a: 'rocketHit', id });
         burst(p.x * S, p.h, p.y * S);
         removeRocket(id);
+        diag?.on('hit', 'fusée');
         if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig('Confettis !', 1000); vib([60, 40, 60]); shake = Math.max(shake, 0.6); }
       }
     }
@@ -777,6 +794,7 @@ export default {
       if (ev === 'tier') { driftFx?.sound.chime(me.phys.tier); vib(18); }
       else if (ev === 'exit' && me.phys.boostOut && racing) { driftFx?.sound.whoosh(TUNING.tierBoost.indexOf(me.phys.boostOut) + 1 || 1); vib([25, 30, 25]); shake = Math.max(shake, 0.35); }
       else if (ev === 'spin') vib(60);
+      if (ev === 'tier') diag?.on('tier', me.phys.tier);
     }
 
     function progress() {
@@ -804,6 +822,7 @@ export default {
         if (into < 0) {
           me.vx -= into * nx * 1.3; me.vy -= into * ny * 1.3; // rebond
           me.vx *= 0.7; me.vy *= 0.7;
+          diag?.on('crate');
           me.boostT = 0;
           shake = Math.max(shake, Math.min(1, -into / 250));
           driftFx?.sound.thud?.(Math.min(1, -into / 300));
@@ -817,6 +836,7 @@ export default {
         if (Math.abs(p.h - me.z) > 2.5 || Math.hypot(me.x - p.x, me.y - p.y) > CRITTER_R + CAR_R) continue;
         critT[k] = 4; // écrasé : il se relève au bout de 4 s
         if (me.megaT > 0) { shake = Math.max(shake, 0.3); continue; }
+        diag?.on('critter');
         if (spinOut(1.0)) { showBig('Bougon !', 1000); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; }
       }
     }
@@ -954,37 +974,13 @@ export default {
       }
     }
 
-    // ---------- autres karts : interpolation entre les états reçus ----------
-    // Chaque état a l'heure du serveur ; on affiche l'instant « maintenant − 100 ms », entre deux états
-    // (courbe de Hermite avec les vitesses), et l'on prédit au plus 300 ms si les états tardent.
+    // ---------- autres karts : interpolation entre les états reçus (course/net.js) ----------
     const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-    function sampleOther(o, rt) {
-      const b = o.buf, n = b.length;
-      if (!n) return;
-      if (rt >= b[n - 1].t) {
-        const L = b[n - 1], e = Math.min(EXTRAP_MAX, (rt - L.t) / 1000);
-        o.x = L.x + L.vx * e; o.y = L.y + L.vy * e; o.z = L.z; o.a = L.a; o.f = L.f; o.vx = L.vx; o.vy = L.vy;
-        return;
-      }
-      if (rt <= b[0].t) { const F = b[0]; o.x = F.x; o.y = F.y; o.z = F.z; o.a = F.a; o.f = F.f; o.vx = F.vx; o.vy = F.vy; return; }
-      let i = n - 2;
-      while (i > 0 && b[i].t > rt) i--;
-      const A = b[i], B = b[i + 1], u = (rt - A.t) / Math.max(1, B.t - A.t);
-      if (Math.hypot(B.x - A.x, B.y - A.y) > 300) { const C = u < 0.5 ? A : B; o.x = C.x; o.y = C.y; o.z = C.z; o.a = C.a; o.f = C.f; o.vx = C.vx; o.vy = C.vy; return; } // téléportation (retour au point de contrôle)
-      const T = (B.t - A.t) / 1000, u2 = u * u, u3 = u2 * u;
-      const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
-      o.x = h00 * A.x + h10 * T * A.vx + h01 * B.x + h11 * T * B.vx;
-      o.y = h00 * A.y + h10 * T * A.vy + h01 * B.y + h11 * T * B.vy;
-      o.z = A.z + (B.z - A.z) * u;
-      o.a = A.a + wrapA(B.a - A.a) * u;
-      o.vx = A.vx + (B.vx - A.vx) * u; o.vy = A.vy + (B.vy - A.vy) * u;
-      o.f = u < 0.5 ? A.f : B.f;
-    }
     function drawOthers(dt) {
       const rt = srvNow() - INTERP_MS;
       for (const [id, o] of others) {
         const a0 = o.a;
-        sampleOther(o, rt);
+        o.mode = sampleOther(o, rt);
         otherCar(id);
         if (!o.car) continue;
         const f = o.f || 0;
@@ -1261,6 +1257,7 @@ export default {
       let n = 0;
       while (!paused && acc >= STEP_DT && n < 6) {
         prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+        diag?.drive(STEP_DT);
         step(STEP_DT);
         acc -= STEP_DT; n++;
       }
@@ -1321,6 +1318,7 @@ export default {
       renderer.render(circuit.scene, camera);
       updateDriftGauge();
       if (debugOn) updateDebug(dt);
+      diag?.frame(dt, n);
       hudTimer += dt;
       if (hudTimer > 0.1) { hudTimer = 0; updateHud(); }
     }
@@ -1333,7 +1331,7 @@ export default {
         | (me.spinT > 0 ? 32 : 0) | (me.trickT > 0 ? 64 : 0) | (me.megaT > 0 ? 128 : 0) | (me.slipT > 0.3 ? 256 : 0);
     }
     function posMsg(a = 'pos') {
-      return { a, x: Math.round(me.x * 10) / 10, y: Math.round(me.y * 10) / 10, ang: Math.round(me.a * 1000) / 1000, p: Math.round(progress() * 1000) / 1000, z: Math.round(me.z * 10) / 10, vx: Math.round(me.vx), vy: Math.round(me.vy), f: myFlags() };
+      return { a, x: Math.round(me.x * 10) / 10, y: Math.round(me.y * 10) / 10, ang: Math.round(me.a * 1000) / 1000, p: Math.round(progress() * 1000) / 1000, z: Math.round(me.z * 10) / 10, vx: Math.round(me.vx), vy: Math.round(me.vy), f: myFlags(), ct: Math.round(performance.now()) };
     }
     sendTimer = setInterval(() => {
       if (track && !paused) api.send(posMsg());
@@ -1498,11 +1496,13 @@ export default {
           voteState = { ...d, recvAt: Date.now() };
           voteBox.hidden = false;
           // en test seulement : ?track=N vote tout seul, ?bots=N règle l'ordinateur
-          if (TEST && !testVoted) {
+          // (et en mode diagnostic : vote « Au hasard » si aucun circuit n'est donné)
+          if ((TEST || DIAG) && !testVoted) {
             testVoted = true;
             const q = new URLSearchParams(location.search);
             if (q.has('bots') && d.host === api.me) api.send({ a: 'bots', n: Number(q.get('bots')) });
             if (q.has('track')) api.send({ a: 'vote', k: Number(q.get('track')) % TRACKS.length });
+            else if (DIAG) api.send({ a: 'vote', k: -1 });
           }
           renderVote();
         } else if (d.type === 'init') {
@@ -1512,7 +1512,7 @@ export default {
           trackIndex = d.track;
           track = buildTrack(TRACKS[trackIndex]);
           bots = new Set(d.bots || []);
-          if (d.srvT != null) clockOff = d.srvT - performance.now();
+          if (d.srvT != null) clock.set(d.srvT, performance.now());
           laps = d.laps;
           grid = d.grid;
           names = d.names;
@@ -1540,15 +1540,22 @@ export default {
           }
           if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); specT = 1; }
           if (first) setupWorld();
+          if (DIAG && !diag) {
+            diag = createDiag({
+              me, keys, others, camera,
+              track: () => track, startAt: () => startAt, hz: () => hz, paused: () => paused, solo, togglePause,
+              spec: () => spec, cycleSpec, quality: () => quality, view: () => view, clockOff: () => clock.off ?? 0,
+              trackName: () => TRACKS[trackIndex].name, isFinished: (o) => [...finishedIds.keys()].some((id) => others.get(id) === o),
+            });
+          }
           else if (music && !paused) music.start(trackIndex);
           for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
           for (const r of d.rockets || []) addRocket(r.id, r);
         } else if (d.type === 'cars') {
           // horloge du serveur : on garde l'écart le plus favorable (le paquet le moins retardé),
           // on suit lentement les dérives, et l'on repart de zéro après un gros saut
-          const off = d.t - performance.now();
-          if (clockOff === null || Math.abs(off - clockOff) > 1000) clockOff = off;
-          else clockOff += (off - clockOff) * (off > clockOff ? 0.3 : 0.02);
+          clock.update(d.t, performance.now());
+          diag?.net(d.t);
           const seen = new Set();
           for (const [id, x, y, a, p, z = 0, vx = 0, vy = 0, f = 0, ts = d.t] of d.c) {
             if (id === api.me) continue;
@@ -1556,11 +1563,7 @@ export default {
             let o = others.get(id);
             if (!o) { o = { x, y, a, z, vx, vy, f, buf: [] }; others.set(id, o); }
             o.p = p;
-            const L = o.buf[o.buf.length - 1];
-            if (!L || ts > L.t) {
-              o.buf.push({ t: ts, x, y, a, z, vx, vy, f });
-              if (o.buf.length > 24) o.buf.shift();
-            } else if (ts === L.t) L.f = f;
+            pushSample(o, ts, x, y, a, z, vx, vy, f);
           }
           for (const [id, o] of others) {
             if (seen.has(id)) continue;
@@ -1568,6 +1571,7 @@ export default {
             others.delete(id);
           }
         } else if (d.type === 'fix') {
+          diag?.on('fix');
           // le serveur a refusé un déplacement impossible : retour à la dernière position acceptée
           me.x = d.x; me.y = d.y; me.a = d.a; me.z = d.z || 0;
           me.vx = me.vy = 0; me.vz = 0; me.air = false; me.gPrev = me.z; me.sc = false;
@@ -1579,6 +1583,7 @@ export default {
           me.lapStart += ns - startAt;
           startAt = ns;
         } else if (d.type === 'rocket') {
+          if (d.by === api.me) diag?.on('rocketBack');
           addRocket(d.id, d);
         } else if (d.type === 'rocketGone') {
           const r = rockets.get(d.id);
@@ -1606,12 +1611,14 @@ export default {
           else {
             const o = others.get(d.from);
             if (!me.finished && o && progress() > (o.p || 0)) {
+              diag?.on('hit', 'éclair');
               if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200); }
             }
           }
         } else if (d.type === 'finish') {
           finishedIds.set(d.id, d.place);
           if (d.id === api.me) {
+            diag?.on('srvFinish', { place: d.place, time: d.time });
             me.place = d.place;
             me.finishTime = d.time;
           } else if (!d.bot || d.place === 1) {
@@ -1621,6 +1628,7 @@ export default {
       },
       unmount() {
         cancelAnimationFrame(raf);
+        diag?.dispose();
         window.removeEventListener('keydown', askFullscreen, true);
         window.removeEventListener('pointerdown', askFullscreen, true);
         document.documentElement.classList.remove('turbo-on');

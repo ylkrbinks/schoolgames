@@ -392,7 +392,7 @@ export class CourseGame {
       cpJump = cp;
     }
     h.last = now;
-    h.ts = this.srvT();
+    h.ts = this.stamp(h, num(d.ct, 0, 1e12));
     h.x = x; h.y = y; h.z = z; h.a = a;
     h.vx = num(d.vx, -2000, 2000) ?? 0;
     h.vy = num(d.vy, -2000, 2000) ?? 0;
@@ -403,6 +403,20 @@ export class CourseGame {
     const prev = h.idx;
     if (loc.sc) { h.sc = true; h.scIdx = loc.nr.i; h.idx = scProgress(trk, loc.nr.i); } else { h.sc = false; h.idx = loc.nr.i; }
     if (now >= this.startAt && lapStep(h, prev, h.idx, N) === 1) this.onLap(id, h);
+  }
+
+  // Heure (serveur) à laquelle la position a été prise. Le joueur envoie l'heure de son propre ordinateur
+  // (ct, en ms) : on la recale sur l'horloge du serveur avec l'écart le plus favorable (paquet le moins
+  // retardé), suivi en douceur. Ainsi des positions prises toutes les 50 ms restent espacées de 50 ms
+  // même si la connexion du joueur les apporte par à-coups ; les autres le voient rouler régulièrement.
+  // Bornée entre la position précédente et maintenant (une fausse heure ne change que l'affichage).
+  stamp(h, ct) {
+    const t = this.srvT();
+    if (ct === null) return t;
+    const off = t - ct;
+    if (h.cOff === undefined || Math.abs(off - h.cOff) > 1000) h.cOff = off;
+    else h.cOff += (off - h.cOff) * (off < h.cOff ? 0.3 : 0.003);
+    return Math.round(Math.min(t, Math.max(h.ts + 1, t - 1000, ct + h.cOff)));
   }
 
   setPause(on) {
