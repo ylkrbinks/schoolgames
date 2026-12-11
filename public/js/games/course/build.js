@@ -1026,9 +1026,18 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     const sPost = keep(new THREE.CylinderGeometry(0.07, 0.07, 1, 6));
     const sPostMat = keep(new THREE.MeshStandardMaterial({ color: 0x8a8e98, roughness: 0.5, metalness: 0.5 }));
     const signMats = {};
+    // Renvoie false (sans rien poser) si le panneau tomberait sur la piste principale, ou dans le vide.
+    const signOk = (p, k, lat) => {
+      if (!p.closed && (k < 0 || k > p.N - 1)) return false;
+      if (p.void[k] || p.tunnel[k]) return false; // (au-dessus de l'eau, le raccourci est un ponton : le panneau y tient)
+      if (p === track) return true;
+      const [x, y] = offsetPt(p, k, lat);
+      return nearestFn(track, x, y, k < p.N / 2 ? p.from : p.to, 60).dist > track.W + track.band + 6;
+    };
     const putSign = (p, k, side, kind) => {
-      k = p.closed ? ((k % p.N) + p.N) % p.N : Math.max(0, Math.min(p.N - 1, k));
+      if (p.closed) k = ((k % p.N) + p.N) % p.N;
       const lat = side * (p.W + p.band - 9);
+      if (!signOk(p, k, lat)) return false;
       const [x, y] = offsetPt(p, k, lat), h = heightAt(p, k, 0, lat);
       const [tx, ty] = p.tangents[k];
       signMats[kind] ??= keep(new THREE.MeshStandardMaterial({ map: T[kind], roughness: 0.6, side: THREE.DoubleSide, emissive: th.stars ? 0xffffff : 0x000000, emissiveMap: th.stars ? T[kind] : null, emissiveIntensity: 0.5 }));
@@ -1042,6 +1051,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       ps.scale.y = 1.9; ps.position.y = 0.95;
       g.add(ps);
       scene.add(g);
+      return true;
     };
     for (const p of paths) for (const kk of p.kicks) { putSign(p, kk.first - 30, 1, 'signJump'); putSign(p, kk.first - 30, -1, 'signJump'); }
     if (track.sc) {
@@ -1049,8 +1059,10 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       const nr = nearestFn(track, s.pts[Math.min(s.N - 1, 18)][0], s.pts[Math.min(s.N - 1, 18)][1], s.from, 60);
       const side = nr.lat >= 0 ? 1 : -1;
       putSign(track, s.from - 45, side, 'signShortcut');
-      putSign(s, 22, 1, 'signDanger');
-      putSign(s, 22, -1, 'signDanger');
+      // « danger » juste avant le premier tremplin ou le premier vide du raccourci (en reculant si la place manque)
+      let k0 = s.kicks.length ? s.kicks[0].first : s.N - 1;
+      for (let k = 0; k < s.N; k++) if (s.void[k]) { k0 = Math.min(k0, k); break; }
+      for (const side of [1, -1]) for (let k = k0 - 2; k >= 0 && !putSign(s, k, side, 'signDanger'); k--);
     }
   }
 

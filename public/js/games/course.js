@@ -248,6 +248,8 @@ export default {
     // Retour au dernier point de contrôle (chute dans le vide, ou touche R si l'on est coincé)
     function backToCheckpoint(why) {
       respawn(me, track);
+      // Reprise avant d'avoir franchi la ligne : le point de contrôle 0 est au-delà, le tour 1 commence donc ici.
+      if (me.lap === -1) { me.lap = 0; me.cp1 = me.cp2 = false; }
       prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
       me.boostT = 0; me.driftDir = 0; me.spinT = 0; me.wrongWay = 0;
       lastU = 0;

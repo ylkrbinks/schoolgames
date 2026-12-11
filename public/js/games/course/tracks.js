@@ -81,7 +81,7 @@ export const TRACKS = [
       pads: [[0.5, 0], [1.3, -0.4], [22.2, 0]],
       cubes: [2.6, 10.3, 17.0, 25.6],
     },
-    shortcut: { from: 11.7, to: 17.0, pts: [[1050, 420, 0], [850, 420, 1.5]], W: 55, band: 8, edge: 'w', kick: [[2.03, 10, 1.5]], gap: [[2.06, 2.42]] },
+    shortcut: { from: 11.7, to: 17.0, pts: [[1050, 420, 0], [850, 420, 1.5]], W: 55, band: 8, edge: 'w', kick: [[2.03, 10, 1.5]], gap: [[2.1, 2.42]] },
   },
 ];
 
@@ -232,10 +232,33 @@ function buildShortcut(main, sc) {
   for (let i = 0; i < path.N; i++) {
     const near = i < path.N / 2 ? iFrom : iTo;
     const nr = nearest(main, path.pts[i][0], path.pts[i][1], near, 40);
-    const w = clamp((nr.dist - half * 0.55) / (half * 0.9), 0, 1);
+    // à l'arrivée, le raccourci peut rejoindre la piste de biais : on raccorde plus tôt pour que ses côtés,
+    // qui atteignent le couloir de la piste avant son axe, soient déjà à la bonne hauteur
+    const w = clamp((nr.dist - half * 0.55) / (half * (i < path.N / 2 ? 0.9 : 1.6)), 0, 1);
     if (w >= 1) continue;
     const hm = heightAt(main, nr.j, nr.t, clamp(nr.lat, -half, half));
     path.h[i] = lerp(hm, path.h[i], w);
+    // même dévers que la piste à cet endroit : sinon une marche apparaît sur les côtés du couloir commun
+    const [ax, ay] = path.tangents[i], [bx, by] = main.tangents[nr.j];
+    path.bank[i] = lerp(Math.sign(ax * bx + ay * by || 1) * main.bank[nr.j], path.bank[i], w);
+  }
+  // Raccourci qui arrive de biais : son bord côté piste entre dans le couloir de la piste avant son axe.
+  // On penche alors la chaussée du raccourci (dévers) pour que ce bord soit à la hauteur de la piste.
+  const sHalf = path.W + path.band;
+  for (let i = 0; i < path.N; i++) {
+    const near = i < path.N / 2 ? iFrom : iTo;
+    const [tx, ty] = path.tangents[i];
+    let best = null;
+    for (const side of [1, -1]) {
+      const L = side * sHalf, ex = path.pts[i][0] - ty * L, ey = path.pts[i][1] + tx * L;
+      const nr = nearest(main, ex, ey, near, 40);
+      if (nr.dist < half && (!best || nr.dist < best.nr.dist)) best = { L, nr };
+    }
+    if (!best) continue;
+    const he = heightAt(main, best.nr.j, best.nr.t, best.nr.lat);
+    const edge = path.h[i] + path.bank[i] * best.L * S;
+    if (Math.abs(he - edge) < 0.05) continue;
+    path.bank[i] = clamp((he - path.h[i]) / (best.L * S), -0.08, 0.08);
   }
   // les bouts du raccourci sont sur la piste : pas de bord à ses deux extrémités
   return path;
