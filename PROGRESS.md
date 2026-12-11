@@ -7,6 +7,14 @@ si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main
 Reprise automatique : tâche planifiée « Reprise nuit Arène + voiture » (tous les jours vers 3h30 heure de Paris,
 dans cette même session). Supprimée en fin de nuit : tout est terminé.
 
+## Soir (11/12) — Turbo : drift façon jeu de kart, sans saut
+
+- Plus de saut : Espace + direction (dans n'importe quel ordre) lance le dérapage ; on réappuie pour le suivant.
+- Pendant le dérapage : intérieur = courbe serrée (126° en 1,5 s), kart à 39°, jauge plus rapide ; extérieur = courbe
+  large (21°), kart presque droit (6°), sans sortir du dérapage. Paliers bleu 0,58 s, orange 1,22 s, violet 2,02 s
+  en braquant vers l'intérieur. Pas de jauge hors de la route. Caméra qui suit la trajectoire (kart bien de travers).
+- Tests 11 et 12 réécrits ; `node tests/run.mjs` tout passe.
+
 ## Après-midi (11/12) — Turbo : objets, malus, obstacles, plein écran
 
 - **Rotation des objets** (`course/items.js`) : en solo on tombait toujours sur les turbos (le solo comptait comme

@@ -1,6 +1,6 @@
 // Turbo : course de karts en 3D, vue de derrière (1 à 8 joueurs), 3 tours.
 // Commandes : flèches ou ZQSD (Z/W = accélérer, S = freiner / reculer, Q/A et D = tourner),
-// Espace = dérapage : petit saut, on choisit le côté en tournant, puis gauche/droite resserrent ou élargissent
+// Espace + direction = dérapage de ce côté (sans saut), puis gauche/droite resserrent ou élargissent
 // la courbe (jauge à 3 paliers, mini-turbo en relâchant) ; souris = regarder autour (sans changer la trajectoire) ; Maj = boost (3 charges qui se rechargent), E = objet, C = caméra, F3 = infos de conduite.
 // Sur téléphone : boutons à l'écran. Physique des pneus : course/drift.js (pas fixe de 1/60 s, affichage interpolé).
 // Chaque navigateur calcule la physique de sa voiture (en 2D, « unités ») et envoie sa position ;
@@ -165,7 +165,7 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace', 'Dérapage (contre-braquer = redresser)'], ['Maj', 'Boost'], ['E', 'Objet'], ['R', 'Point de contrôle'], ['C', 'Caméra'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
+    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Maj', 'Boost'], ['E', 'Objet'], ['R', 'Point de contrôle'], ['C', 'Caméra'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
     help.append(el('div', 'ttl', 'Commandes'));
     for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
@@ -712,10 +712,10 @@ export default {
     function placeCamera(instant, dt = 0) {
       const P = me.phys;
       const speed = Math.hypot(me.vx, me.vy) * S;
-      // En dérapage, la caméra suit à mi-chemin entre le nez du kart et sa trajectoire, et se décale
-      // vers l'intérieur du virage : on voit où l'on va et l'angle du kart.
+      // En dérapage, la caméra suit surtout la trajectoire (pas le nez du kart) et se décale vers l'intérieur
+      // du virage : on voit où l'on va, et le kart apparaît bien de travers.
       const drifting = me.driftDir !== 0;
-      const yawTarget = drifting ? P.beta * 0.55 : 0;
+      const yawTarget = drifting ? P.beta * 0.78 : 0;
       const sideTarget = drifting ? me.driftDir * Math.min(1, Math.abs(P.beta) / 0.7) * 0.9 : 0;
       const ks = instant ? 1 : 1 - Math.exp(-dt * 4);
       camYaw += (yawTarget - camYaw) * ks;
@@ -956,9 +956,7 @@ export default {
 
       // ma voiture
       const P = me.phys;
-      // petit saut à l'appui sur Dérapage (affichage seulement)
-      const hop = P.hopT < TUNING.hopTime && !me.air ? Math.sin(Math.PI * P.hopT / TUNING.hopTime) * 0.32 : 0;
-      myCar.root.position.set(view.x * S, view.z + hop, view.y * S);
+      myCar.root.position.set(view.x * S, view.z, view.y * S);
       myCar.root.rotation.order = 'YXZ';
       myCar.root.rotation.y = yawOf(view.a) + me.spinA;
       // tangage (pente, saut) et roulis (dévers) du kart

@@ -178,8 +178,8 @@ for (const side of [1, -1]) {
   check(!entered, 'pendant un tête-à-queue forcé, le dérapage ne démarre pas');
 }
 
-// 11. Contrôle pendant le dérapage (arcade) : côté verrouillé ; vers l'intérieur = courbe serrée ;
-//     contre-braquer (← pendant un dérapage à droite) remet le kart droit, puis termine le dérapage
+// 11. Contrôle pendant le dérapage (façon jeu de kart) : côté verrouillé ; vers l'intérieur = courbe serrée et
+//     kart plus incliné ; vers l'extérieur = presque tout droit, kart presque droit, sans sortir du dérapage
 {
   const start = () => {
     const car = createCar(0);
@@ -191,43 +191,56 @@ for (const side of [1, -1]) {
     const car = start();
     const h0 = head(car);
     const { log } = drive([[time, { throttle: 1, steer: steerDuring, handbrake: true }]], 60, car);
-    return { turn: head(car) - h0, drift: log.every((p) => p.state === 'drift'), log, car, speed: Math.hypot(car.u, car.v) };
+    return { turn: head(car) - h0, drift: log.every((p) => p.state === 'drift'), log, car, speed: Math.hypot(car.u, car.v), ang: Math.abs(car.beta) };
   };
-  const tight = turnWith(1), mid = turnWith(0);
-  console.log(`Courbe en 1,5 s : vers l'intérieur ${deg(tight.turn).toFixed(0)}°, sans braquer ${deg(mid.turn).toFixed(0)}°`);
-  check(tight.turn > mid.turn * 1.3, 'braquer vers l\'intérieur resserre la courbe');
-  check(tight.drift && mid.drift && tight.car.dir === 1, 'le côté reste verrouillé tant qu\'on ne contre-braque pas');
-  check(Math.min(tight.speed, mid.speed) > TOP * 0.9, 'la vitesse est conservée pendant le dérapage');
-  // contre-braquage bref : le kart se redresse (angle nez / trajectoire divisé par 2 au moins), toujours en dérapage
-  const brief = start();
-  const ang0 = Math.abs(brief.beta);
-  drive([[0.2, { throttle: 1, steer: -1, handbrake: true }]], 60, brief);
-  console.log(`Contre-braquage 0,2 s : angle ${deg(ang0).toFixed(0)}° → ${deg(Math.abs(brief.beta)).toFixed(0)}°`);
-  check(Math.abs(brief.beta) < ang0 * 0.5 && brief.state === 'drift', 'un petit coup de contre-braquage remet le kart droit');
-  // contre-braquage tenu : fin du dérapage, kart droit
-  const held = turnWith(-1, 0.45);
-  const exitAt = held.log.findIndex((p) => p.events.includes('exit'));
-  drive([[0.3, { throttle: 1, handbrake: true }]], 60, held.car); // on lâche le volant
-  console.log(`Contre-braquage tenu : sortie après ${exitAt >= 0 ? (exitAt / 60).toFixed(2) : '—'} s, angle final ${deg(Math.abs(held.car.beta)).toFixed(1)}°`);
-  check(exitAt > 0 && exitAt / 60 < 0.5, 'contre-braquer franchement termine le dérapage');
-  check(Math.abs(held.car.beta) < 0.05, 'le kart est remis droit');
-  check(Math.hypot(held.car.u, held.car.v) > TOP * 0.85, 'sans perdre sa vitesse');
+  const tight = turnWith(1), mid = turnWith(0), wide = turnWith(-1);
+  console.log(`Courbe en 1,5 s : intérieur ${deg(tight.turn).toFixed(0)}° (kart ${deg(tight.ang).toFixed(0)}°), sans braquer ${deg(mid.turn).toFixed(0)}° (${deg(mid.ang).toFixed(0)}°), extérieur ${deg(wide.turn).toFixed(0)}° (${deg(wide.ang).toFixed(0)}°)`);
+  check(tight.turn > mid.turn * 1.3 && mid.turn > wide.turn * 2, 'intérieur = courbe serrée, extérieur = courbe large');
+  check(wide.turn > 0, 'vers l\'extérieur, la trajectoire tourne encore un peu du côté du dérapage');
+  check(tight.ang > mid.ang && wide.ang < 0.2, 'le kart s\'incline vers l\'intérieur et se remet presque droit vers l\'extérieur');
+  check(tight.drift && mid.drift && wide.drift && tight.car.dir === 1 && wide.car.dir === 1, 'le côté reste verrouillé, contre-braquer ne fait pas sortir du dérapage');
+  check(Math.min(tight.speed, mid.speed, wide.speed) > TOP * 0.9, 'la vitesse est conservée pendant le dérapage');
+  // la jauge monte plus vite vers l'intérieur
+  check(tight.car.gauge > mid.car.gauge && mid.car.gauge > wide.car.gauge, 'la jauge monte plus vite en braquant vers l\'intérieur');
+  // le kart prend son angle vite à l'entrée (pas de flottement)
+  const car = createCar(0);
+  const { log } = drive([[3, { throttle: 1 }], [0.25, { throttle: 1, steer: 1, handbrake: true }]], 60, car);
+  console.log(`Entrée : angle ${deg(Math.abs(car.beta)).toFixed(0)}° après 0,25 s`);
+  check(Math.abs(car.beta) > 0.3, 'à l\'entrée, le kart prend son angle en moins de 0,25 s');
+  // paliers : bleu en moins de 0,7 s vers l'intérieur
+  const t1 = log.length;
+  const more = drive([[2.5, { throttle: 1, steer: 1, handbrake: true }]], 60, car).log;
+  const at = (k) => { const i = more.findIndex((p) => p.tier >= k); return i < 0 ? 99 : (i + 1) / 60 + 0.25; };
+  console.log(`Paliers vers l'intérieur : bleu ${at(1).toFixed(2)} s, orange ${at(2).toFixed(2)} s, violet ${at(3).toFixed(2)} s`);
+  check(at(1) < 0.75 && at(2) < 1.5 && at(3) < 2.5, 'paliers atteints en des temps raisonnables vers l\'intérieur');
+  void t1;
 }
 
-// 12. Saut et choix du côté : il faut tourner pendant le petit saut ; relâcher = sortie immédiate
+// 12. Pas de saut : Espace + direction (dans n'importe quel ordre) ; relâcher = sortie immédiate ; réappuyer pour enchaîner
 {
-  const car = createCar(0);
-  const a = drive([[3, { throttle: 1 }], [0.6, { throttle: 1, handbrake: true }], [1, { throttle: 1, steer: 1, handbrake: true }]], 60, car).log;
-  check(a.filter((p) => p.events.includes('hop')).length === 1, 'appuyer sur Dérapage fait un petit saut');
-  check(!a.some((p) => p.events.includes('enter')), 'tourner trop tard après le saut ne lance pas de dérapage');
-  const b = drive([[3, { throttle: 1 }], [0.15, { throttle: 1, handbrake: true }], [0.5, { throttle: 1, steer: -1, handbrake: true }]]).log;
-  check(b.some((p) => p.events.includes('enter')) && b[b.length - 1].state === 'drift', 'choisir le côté pendant le saut lance le dérapage');
+  const a = drive([[3, { throttle: 1 }], [0.6, { throttle: 1, handbrake: true }], [1, { throttle: 1, steer: 1, handbrake: true }]]).log;
+  check(!a.some((p) => p.events.includes('hop')), 'aucun saut');
+  check(a.filter((p) => p.events.includes('enter')).length === 1 && a[a.length - 1].state === 'drift', 'Espace tenu puis tourner lance le dérapage');
+  const bc = createCar(0), b = drive([[3, { throttle: 1 }], [0.3, { throttle: 1, steer: -1 }], [0.5, { throttle: 1, steer: -1, handbrake: true }]], 60, bc).log;
+  check(b.some((p) => p.events.includes('enter')) && b[b.length - 1].state === 'drift' && bc.dir === -1, 'tourner puis appuyer sur Espace lance le dérapage du même côté');
+  const n = drive([[3, { throttle: 1 }], [1, { throttle: 1, handbrake: true }]]).log;
+  check(!n.some((p) => p.events.includes('enter')), 'Espace sans direction ne fait rien');
   const c = drive([[3, { throttle: 1 }], [1.5, { throttle: 1, steer: 1, handbrake: true }], [0.1, { throttle: 1, steer: 1 }]]).log;
   const rel = c.findIndex((p) => p.t > 4.5);
   check(c.slice(rel, rel + 2).some((p) => p.events.includes('exit')), 'relâcher le bouton termine le dérapage tout de suite');
   check(c.some((p) => p.boost > 0), 'avec un palier atteint, la sortie donne un mini-turbo');
-  const d = drive([[3, { throttle: 1 }], [0.5, { throttle: 1, steer: 1, handbrake: true }], [0.2, { throttle: 1 }]]).log;
+  const d = drive([[3, { throttle: 1 }], [0.3, { throttle: 1, steer: 1, handbrake: true }], [0.2, { throttle: 1 }]]).log;
   check(!d.some((p) => p.boost > 0), 'un dérapage trop court ne donne pas de turbo');
+  // freiner termine le dérapage ; garder Espace ne relance rien tant qu'on n'a pas réappuyé
+  const e = drive([[3, { throttle: 1 }], [0.5, { throttle: 1, steer: 1, handbrake: true }], [0.2, { brake: 1, steer: 1, handbrake: true }], [1, { throttle: 1, steer: 1, handbrake: true }]]).log;
+  check(e.filter((p) => p.events.includes('enter')).length === 1, 'après une sortie, il faut réappuyer sur Espace pour redéraper');
+  const fc = createCar(0), f = drive([[3, { throttle: 1 }], [0.5, { throttle: 1, steer: 1, handbrake: true }], [0.15, { throttle: 1 }], [0.5, { throttle: 1, steer: -1, handbrake: true }]], 60, fc).log;
+  check(f.filter((p) => p.events.includes('enter')).length === 2 && fc.dir === -1, 'relâcher puis réappuyer enchaîne un dérapage de l\'autre côté');
+  // hors de la route, la jauge ne monte pas
+  const g = createCar(0);
+  drive([[3, { throttle: 1 }]], 60, g);
+  for (let i = 0; i < 90; i++) stepCar(g, { throttle: 1, steer: 1, handbrake: true }, 1 / 60, { top: TOP, grip: 0.8 });
+  check(g.state === 'drift' && g.gauge === 0, 'hors de la route, la jauge ne monte pas');
 }
 
 console.log(failed ? `\n${failed} vérification(s) en échec` : '\nDérapage : tout est bon');
