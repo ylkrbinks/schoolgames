@@ -119,7 +119,7 @@ function makeMarks() {
 
 // ---------- son : crissement (bruit filtré) + petit « whoosh » des mini-turbos ----------
 function makeSound() {
-  let ctx = null, src = null, band = null, gain = null, master = null;
+  let ctx = null, src = null, band = null, gain = null, master = null, vol = 1, onReady = null;
   const start = () => {
     // déjà créé : on le relance (sur téléphone, seul un geste « relâché » autorise le son)
     if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
@@ -136,9 +136,10 @@ function makeSound() {
       src.buffer = buf; src.loop = true;
       band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 900; band.Q.value = 6;
       gain = ctx.createGain(); gain.gain.value = 0;
-      master = ctx.createGain(); master.gain.value = 0.5;
+      master = ctx.createGain(); master.gain.value = 0.5 * vol;
       src.connect(band).connect(gain).connect(master).connect(ctx.destination);
       src.start();
+      onReady?.(ctx);
     } catch { ctx = null; }
   };
   return {
@@ -192,6 +193,10 @@ function makeSound() {
       o.start(t); o.stop(t + 0.3);
     },
     mute() { if (gain && ctx) gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); },
+    // volume des effets (0..1) ; la musique (course/music.js) utilise le même contexte audio
+    setVolume(v) { vol = v; if (master) master.gain.setTargetAtTime(0.5 * vol, ctx.currentTime, 0.05); },
+    get ctx() { return ctx; },
+    set onReady(f) { onReady = f; if (ctx) f(ctx); },
     dispose() { try { src?.stop(); ctx?.close(); } catch { /* déjà fermé */ } ctx = null; },
   };
 }

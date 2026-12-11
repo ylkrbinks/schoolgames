@@ -1,0 +1,204 @@
+// Turbo : tests du serveur (server/games/course.js) avec une horloge simulée : node tests/turbo-server.test.mjs
+// Vote du circuit, pilotes de l'ordinateur qui bouclent la course, anti-triche (positions impossibles,
+// tours vraiment faits, flaque d'huile touchée de loin), fusée, pause en solo.
+import { CourseGame, LAPS } from '../server/games/course.js';
+import { TRACKS, buildTrack, S } from '../public/js/games/course/tracks.js';
+import { createBot, botStep } from '../public/js/games/course/bot.js';
+
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? '  ok   ' : '  ÉCHEC ') + msg); if (!cond) fails++; };
+
+// horloge simulée : Date.now() avance quand on le décide
+let clock = 1_000_000;
+Date.now = () => clock;
+
+function fakeRoom(ids, host = ids[0]) {
+  const sent = [], priv = [];
+  const room = {
+    hostId: host,
+    players: new Map(ids.map((id) => [id, { id }])),
+    nameOf: (id) => id.toUpperCase(),
+    lookOf: () => null,
+    gbroadcast: (m) => sent.push(m),
+    gsend: (id, m) => priv.push([id, m]),
+    endGame: (r) => { room.results = r; },
+  };
+  return { room, sent, priv };
+}
+const of = (arr, type) => arr.filter((m) => (m[1] || m).type === type).map((m) => m[1] || m);
+// fait avancer le jeu de ms millisecondes (sans les minuteries : on appelle update() à la main)
+function run(g, ms, each = null) {
+  for (let t = 0; t < ms; t += 50) {
+    clock += 50;
+    g.update();
+    if (each) each();
+  }
+}
+
+console.log('1. Vote du circuit');
+{
+  const { room, sent } = fakeRoom(['a', 'b', 'c']);
+  const g = new CourseGame(room, ['a', 'b', 'c']);
+  g.start();
+  ok(of(sent, 'vote').length === 1 && g.phase === 'vote', 'le vote commence');
+  ok(g.botCount === 3, `3 joueurs : 3 pilotes de l'ordinateur par défaut (${g.botCount})`);
+  g.onMessage('b', { a: 'bots', n: 0 });
+  ok(g.botCount === 3, "seul l'hôte choisit le nombre de pilotes de l'ordinateur");
+  g.onMessage('a', { a: 'bots', n: 99 });
+  ok(g.botCount === 5, 'nombre borné (8 karts au plus)');
+  g.onMessage('a', { a: 'bots', n: 2 });
+  g.onMessage('a', { a: 'vote', k: 4 });
+  g.onMessage('b', { a: 'vote', k: 4 });
+  g.onMessage('c', { a: 'vote', k: 99 });
+  ok(!('c' in g.votes), 'vote invalide ignoré');
+  g.onMessage('c', { a: 'vote', k: 1 });
+  ok(g.voteClosing, 'tout le monde a voté : le vote se termine');
+  g.closeVote();
+  clearInterval(g.tick);
+  ok(g.phase === 'race' && g.track === 4, `le circuit le plus demandé gagne (${g.track})`);
+  ok(g.bots.size === 2 && g.grid.length === 5, '2 pilotes de l\'ordinateur + 3 joueurs sur la grille');
+  ok(g.grid.slice(0, 2).every((id) => g.bots.has(id)), "l'ordinateur part devant");
+  const inits = room.players.size;
+  ok(inits === 3, 'chaque joueur reçoit le départ');
+  g.destroy();
+}
+
+console.log("2. L'ordinateur boucle la course (vraie physique)");
+{
+  const { room, sent } = fakeRoom(['a']);
+  const g = new CourseGame(room, ['a']);
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 0 });
+  g.closeVote();
+  clearInterval(g.tick);
+  ok(g.bots.size === 5, 'seul : 5 pilotes de l\'ordinateur');
+  const t0 = clock;
+  // le joueur reste sur la grille : l'élastique ralentit l'ordinateur, qui doit quand même finir
+  run(g, 330000, () => {});
+  const fin = of(sent, 'finish');
+  ok(fin.length === 5, `les 5 ont fini (${fin.length})`);
+  ok(fin.every((f) => f.best > 20000 && f.time > f.best * 3), `temps du tour crédibles (meilleur ${(Math.min(...fin.map((f) => f.best)) / 1000).toFixed(1)} s)`);
+  const cars = of(sent, 'cars').at(-1);
+  ok(cars && cars.c.length === 6 && cars.c.every((c) => c.length === 10), "l'état envoyé contient les 6 karts (position, vitesse, état)");
+  ok(!room.results, 'la course continue tant que le joueur n\'a pas fini');
+  void t0;
+  g.destroy();
+}
+
+console.log('3. Anti-triche : positions impossibles, tours vraiment faits');
+{
+  const { room, sent, priv } = fakeRoom(['a', 'b']);
+  const g = new CourseGame(room, ['a', 'b']);
+  g.botCount = 0;
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 0 });
+  g.onMessage('b', { a: 'vote', k: 0 });
+  g.closeVote();
+  clearInterval(g.tick);
+  const trk = g.trk;
+  const ha = g.humans.get('a');
+  clock = g.startAt + 100;
+  // téléportation au milieu du circuit : refusée, et le joueur est remis en place
+  const far = trk.pts.reduce((m, q) => (Math.hypot(q[0] - ha.x, q[1] - ha.y) > Math.hypot(m[0] - ha.x, m[1] - ha.y) ? q : m));
+  g.onMessage('a', { a: 'pos', x: far[0], y: far[1], ang: 0, z: 0 });
+  ok(Math.hypot(ha.x - far[0], ha.y - far[1]) > 1000, 'téléportation refusée');
+  ok(of(priv, 'fix').length === 1, 'le joueur est remis à sa dernière position connue');
+  // « Arrivé » sans avoir fait les tours : ignoré
+  g.onMessage('a', { a: 'finish', x: ha.x, y: ha.y, ang: ha.a, z: ha.z });
+  ok(of(sent, 'finish').length === 0, 'arrivée annoncée sans les tours : ignorée');
+  // retour à un point de contrôle derrière soi : accepté
+  const cpI = trk.cps[trk.cps.length - 1];
+  clock += 50;
+  g.onMessage('a', { a: 'pos', x: trk.pts[cpI][0], y: trk.pts[cpI][1], ang: 0, z: trk.h[cpI] });
+  ok(ha.idx === cpI || Math.abs(ha.idx - cpI) < 3, 'retour au dernier point de contrôle accepté');
+  // retour à un point de contrôle loin devant : refusé
+  const cpFar = trk.cps[3];
+  clock += 50;
+  g.onMessage('a', { a: 'pos', x: trk.pts[cpFar][0], y: trk.pts[cpFar][1], ang: 0, z: trk.h[cpFar] });
+  ok(Math.abs(ha.idx - cpFar) > 50, 'saut à un point de contrôle loin devant refusé');
+
+  // le joueur « b » roule vraiment (pilote automatique, 20 positions par seconde) : le serveur compte ses tours
+  const me = createBot(trk, g.grid.indexOf('b'), { skill: 1 });
+  const env = { racing: true, time: 0, others: [] };
+  let sim = 0;
+  const lapTimes = [];
+  for (let k = 0; k < 20 * 260 && !g.isFinished('b'); k++) {
+    for (let s = 0; s < 3; s++) { env.time = sim; botStep(me, trk, 1 / 60, env); sim += 1 / 60; }
+    clock += 50;
+    g.onMessage('b', { a: 'pos', x: me.x, y: me.y, ang: me.a, z: me.z, vx: me.vx, vy: me.vy, f: 8 });
+    if (g.humans.get('b').best && !lapTimes.includes(g.humans.get('b').best)) lapTimes.push(g.humans.get('b').best);
+  }
+  const fb = of(sent, 'finish').find((f) => f.id === 'b');
+  ok(!!fb, `le serveur voit « b » boucler ${LAPS} tours et décide de son arrivée`);
+  ok(fb && Math.abs(fb.time / 1000 - sim) < 1.5, `temps d'arrivée = temps roulé (${fb ? (fb.time / 1000).toFixed(1) : '?'} s / ${sim.toFixed(1)} s)`);
+  ok(g.humans.get('b').strikes === 0, 'aucune position honnête refusée');
+  ok(g.humans.get('a').lap < 1, '« a » n\'a fait aucun tour');
+  g.destroy();
+}
+
+console.log("4. Objets : huile touchée de loin, fusée, cadence");
+{
+  const { room, sent } = fakeRoom(['a']);
+  const g = new CourseGame(room, ['a']);
+  g.botCount = 1;
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 1 });
+  g.closeVote();
+  clearInterval(g.tick);
+  clock = g.startAt + 500;
+  const ha = g.humans.get('a');
+  g.onMessage('a', { a: 'oil', x: ha.x - 40, y: ha.y, z: ha.z });
+  const oil = of(sent, 'oil')[0];
+  ok(!!oil, 'flaque posée derrière soi');
+  g.onMessage('a', { a: 'oil', x: ha.x - 40, y: ha.y, z: ha.z });
+  ok(of(sent, 'oil').length === 1, 'deux flaques en moins de 0,5 s : refusé');
+  g.onMessage('a', { a: 'oil', x: ha.x + 5000, y: ha.y, z: ha.z });
+  ok(of(sent, 'oil').length === 1, 'flaque posée loin de son kart : refusé');
+  ha.x += 3000; // on est ailleurs
+  g.onMessage('a', { a: 'oilHit', id: oil.id });
+  ok(of(sent, 'oilGone').length === 0, 'flaque « touchée » de loin : refusé');
+  ha.x -= 3000;
+  g.onMessage('a', { a: 'oilHit', id: oil.id });
+  ok(of(sent, 'oilGone').length === 1, 'flaque touchée de près : acceptée');
+  // fusée vers l'avant : elle rattrape le pilote de l'ordinateur posé devant
+  const bot = [...g.bots.values()][0];
+  const trk = g.trk;
+  const i = (ha.idx + 30) % trk.N;
+  Object.assign(bot, { x: trk.pts[i][0], y: trk.pts[i][1], z: trk.h[i], vx: 0, vy: 0, spinT: 0, shieldT: 0 });
+  bot.phys.u = 0; bot.phys.v = 0;
+  g.onMessage('a', { a: 'rocket', dir: 1 });
+  ok(of(sent, 'rocket').length === 1, 'fusée lancée');
+  g.onMessage('a', { a: 'rocket', dir: 1 });
+  ok(of(sent, 'rocket').length === 1, 'deux fusées en moins d\'une seconde : refusé');
+  let hit = false;
+  for (let k = 0; k < 40 && !hit; k++) { clock += 50; g.rocketStep(); hit = of(sent, 'rocketGone').some((m) => m.hit === bot.id); }
+  ok(hit && bot.spinT > 0, 'la fusée touche le kart devant (tête-à-queue)');
+  g.destroy();
+}
+
+console.log('5. Pause en solo : le chronomètre et l\'ordinateur s\'arrêtent');
+{
+  const { room, priv } = fakeRoom(['a']);
+  const g = new CourseGame(room, ['a']);
+  g.botCount = 2;
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 2 });
+  g.closeVote();
+  clearInterval(g.tick);
+  clock = g.startAt + 3000;
+  run(g, 1000);
+  const b = [...g.bots.values()][0];
+  const before = [b.x, b.y], start0 = g.startAt;
+  g.onMessage('a', { a: 'pause', on: true });
+  run(g, 20000);
+  ok(b.x === before[0] && b.y === before[1], "l'ordinateur ne bouge plus pendant la pause");
+  g.onMessage('a', { a: 'pause', on: false });
+  ok(g.startAt - start0 === 20000, 'le départ est décalé de la durée de la pause');
+  ok(of(priv, 'resume').length === 1, 'le joueur est prévenu de la reprise');
+  run(g, 1000);
+  ok(b.x !== before[0] || b.y !== before[1], "l'ordinateur repart");
+  g.destroy();
+}
+
+console.log(fails ? `\n${fails} échec(s)` : '\nServeur du Turbo : tout est bon');
+process.exit(fails ? 1 : 0);

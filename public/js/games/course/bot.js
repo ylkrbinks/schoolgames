@@ -1,0 +1,224 @@
+// Turbo : pilotes de l'ordinateur. Calculés par le serveur avec exactement la même physique que les
+// joueurs (course/drift.js + course/ride.js), sans DOM. Le pilote vise un point devant lui sur sa
+// « file » (décalage latéral qui change de temps en temps), évite les caisses, freine avant les
+// virages serrés et prend parfois le raccourci.
+import { S, nearest } from './tracks.js';
+import { initRide, placeAt, probe, rideStep, respawn, onPad, CAR_R } from './ride.js';
+import { stepCar, worldVel, setWorldVel } from './drift.js';
+import { critterAt, CRATE_R, CRITTER_R } from './hazards.js';
+
+export const MAX_SPEED = 430; // mêmes valeurs que dans le jeu (course.js)
+export const GRASS_SPEED = 280;
+export const PAD_TURBO = 0.9;
+// Noms des pilotes de l'ordinateur (inventés)
+export const BOT_NAMES = ['Turbine', 'Biscotte', 'Zigzag', 'Pistache', 'Clafoutis', 'Sardine', 'Moustique', 'Praline'];
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Place sur la grille de départ (même formule pour les joueurs et l'ordinateur) : 2 karts par rang.
+export function gridSlot(track, slot) {
+  const row = Math.floor(slot / 2);
+  const side = slot % 2 === 0 ? 1 : -1;
+  return { i: (track.N - 3 - row * 3 + track.N) % track.N, lat: side * track.W * 0.45 };
+}
+
+// Tours et points de passage (le même calcul pour le jeu, le serveur et l'ordinateur).
+// s = { lap, cp1, cp2 } ; renvoie 1 si un tour vient d'être bouclé, -1 si la ligne est repassée à l'envers.
+export function lapStep(s, prev, idx, N) {
+  if (idx > N / 3 && idx < N / 2) s.cp1 = true;
+  if (idx > (2 * N) / 3 && s.cp1) s.cp2 = true;
+  if (prev > N * 0.85 && idx < N * 0.15) {
+    if (s.lap === -1 || (s.cp1 && s.cp2)) { s.lap += 1; s.cp1 = s.cp2 = false; return 1; }
+  } else if (prev < N * 0.15 && idx > N * 0.85) {
+    if (s.lap > -1) { s.lap -= 1; s.cp1 = s.cp2 = true; return -1; }
+  }
+  return 0;
+}
+
+// De quel côté de la route sont les caisses (pour les éviter) : [{ i, side }]
+export function crateLanes(track, hz) {
+  const out = [];
+  for (const c of hz.crates) {
+    if (out.some((o) => o.i === c.i)) continue;
+    const nr = nearest(track, c.x, c.y, c.i);
+    out.push({ i: c.i, side: nr.lat >= 0 ? 1 : -1 });
+  }
+  return out;
+}
+
+export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {}) {
+  const b = initRide({ x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0 });
+  const g = gridSlot(track, slot);
+  placeAt(b, track, g.i, g.lat);
+  b.cp = 0;
+  return Object.assign(b, {
+    keys: { up: false, down: false, steer: 0 },
+    skill, rnd, seed: rnd() * 10,
+    lane: g.lat * 0.6, laneGoal: g.lat * 0.4, laneT: 1 + rnd() * 2,
+    lap: -1, cp1: false, cp2: false,
+    boostT: 0, spinT: 0, spinA: 0, slowT: 0, shieldT: 0, flatT: 0, wobT: 0, megaT: 0,
+    gauge: 1, boostOK: true, straight: false,
+    stuck: 0, wrongT: 0, topMul: skill, useSc: false, scRoute: false, finished: false,
+    critCd: [],
+  });
+}
+
+// Pilote : choisit le volant, l'accélérateur et le frein.
+function pilot(b, track, env, dt) {
+  const N = track.N, sc = track.sc;
+  const sp = Math.hypot(b.vx, b.vy) * S;
+  let look = Math.round(4 + sp * 0.3);
+  // file : change de temps en temps ; à l'approche d'un groupe de caisses, on passe de l'autre côté
+  b.laneT -= dt;
+  if (b.laneT <= 0) { b.laneT = 2 + b.rnd() * 4; b.laneGoal = (b.rnd() * 2 - 1) * 0.35 * track.W; }
+  let goal = b.laneGoal;
+  for (const c of env.crateLanes || []) {
+    const ahead = (c.i - b.idx + N) % N;
+    if (ahead < 45 || ahead > N - 3) {
+      goal = -c.side * 0.5 * track.W;
+      if (ahead < 22 || ahead > N - 3) look = Math.min(look, 5); // tout près : on vise court pour ne pas couper le virage
+      break;
+    }
+  }
+  b.lane += clamp(goal - b.lane, -70 * dt, 70 * dt);
+  const before = sc ? (sc.from - b.idx + N) % N : 0, after = sc ? (b.idx - sc.from + N) % N : 0;
+  // il ne tente le raccourci qu'avec une charge de boost en réserve pour l'élan
+  if (b.useSc && !b.sc && before > 30 && before < 40 && b.gauge < 1) b.useSc = false;
+  const onSc = b.useSc && sc && (b.sc || before < 40 || after < 25);
+  b.scRoute = !!onSc;
+  const target = (k) => {
+    if (onSc) {
+      const i = b.sc ? b.scIdx : nearest(sc, b.x, b.y).i;
+      return i + k < sc.N ? sc.pts[i + k] : track.pts[(sc.to + (i + k - sc.N)) % N];
+    }
+    const j = (b.idx + k) % N;
+    const [px, py] = track.pts[j], [tx, ty] = track.tangents[j];
+    return [px - ty * b.lane, py + tx * b.lane];
+  };
+  const ang = ([tx, ty]) => wrapA(Math.atan2(ty - b.y, tx - b.x) - b.a);
+  const err = ang(target(look));
+  let steer = clamp(err * 2.4, -1, 1);
+  // malus « commandes inversées » : le pilote zigzague
+  if (b.wobT > 0) steer = clamp(steer + Math.sin(env.time * 5 + b.seed) * 0.7, -1, 1);
+  const far = ang(target(Math.round(look * 2.6)));
+  const brake = Math.abs(far) > 0.75 && sp > 15;
+  b.straight = Math.abs(far) < 0.25 && Math.abs(err) < 0.2;
+  b.keys.up = !brake;
+  b.keys.down = brake;
+  b.keys.steer = steer;
+}
+
+// Un pas de physique (dt = 1/60 s). env = { racing, time (s de course), others: [{ x, y, z }], hz, crateLanes }.
+// Renvoie les événements : ['lap', n], ['fall'], ['crate'], ['critter', k].
+export function botStep(b, track, dt, env) {
+  const ev = [];
+  const P = b.phys;
+  P.a = b.a;
+  setWorldVel(P, b.vx * S, b.vy * S);
+  probe(b, track);
+  if (env.racing) pilot(b, track, env, dt);
+  else { b.keys.up = b.keys.down = false; b.keys.steer = 0; }
+  const dirt = b.surf === 1;
+  if (env.racing && onPad(b, track)) b.boostT = Math.max(b.boostT, PAD_TURBO);
+  // jauge de boost (Maj pour les joueurs) : une charge toutes les 4 s, utilisée dans les lignes droites
+  if (env.racing) b.gauge = Math.min(3, b.gauge + dt / 4);
+  if (env.racing && b.boostOK && b.gauge >= 1 && b.straight && b.onRoad && !b.air && b.spinT <= 0 && b.boostT <= 0 && (b.rnd() < 0.02 || (b.scRoute && !b.sc))) { b.gauge -= 1; b.boostT = 1.3; }
+  const boosting = b.boostT > 0;
+  b.boostT = Math.max(0, b.boostT - dt);
+  b.megaT = Math.max(0, b.megaT - dt);
+  b.slowT = Math.max(0, b.slowT - dt);
+  b.shieldT = Math.max(0, b.shieldT - dt);
+  b.flatT = Math.max(0, b.flatT - dt);
+  b.wobT = Math.max(0, b.wobT - dt);
+  const spinning = b.spinT > 0;
+  if (spinning) {
+    b.spinT = Math.max(0, b.spinT - dt);
+    b.spinA += dt * 11 * Math.min(1, b.spinT * 3);
+    b.boostT = 0;
+    P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
+  } else b.spinA = 0;
+  // sur le raccourci, pleine vitesse (sinon le saut ne passe pas)
+  const mul = b.scRoute ? Math.max(1, b.topMul) : b.topMul;
+  const top = MAX_SPEED * mul * (boosting ? (b.megaT > 0 ? 1.35 : 1.25) : 1) * (b.slowT > 0 ? 0.65 : 1) * (b.flatT > 0 ? 0.72 : 1);
+  const max = (b.onRoad || boosting ? top : Math.min(GRASS_SPEED, top)) * (dirt ? 0.92 : 1);
+  const k = b.keys;
+  const steer = env.racing && !spinning ? k.steer : 0;
+  if (!b.air) {
+    const grip = (b.onRoad ? (dirt ? 0.85 : 1) : 0.8) * (1 + Math.min(0.25, Math.abs(b.bank) * 1.6));
+    stepCar(P, {
+      throttle: env.racing && (k.up || boosting) && !spinning ? 1 : 0,
+      brake: env.racing && k.down && !boosting && !spinning ? 1 : 0,
+      steer,
+      handbrake: false,
+    }, dt, { top: max * S, grip, accelMul: boosting ? 2 : 1, drag: spinning ? 2.6 : 0, noDrift: true });
+    P.events.length = 0;
+    b.a = P.a;
+    const [vx, vy] = worldVel(P);
+    b.vx = vx / S; b.vy = vy / S;
+  } else {
+    P.r *= Math.exp(-3 * dt);
+    P.a += (P.r + steer * 0.9) * dt;
+    b.a = P.a;
+  }
+  const prev = b.idx;
+  for (const [kk] of rideStep(b, track, dt)) if (kk === 'fall') { ev.push(['fall']); b.useSc = false; } // raté : il n'y retourne pas ce tour-ci
+  if (b.air) { P.u = (b.vx * Math.cos(b.a) + b.vy * Math.sin(b.a)) * S; P.v = 0; }
+
+  // les autres karts : on se pousse (chacun ne déplace que lui-même, comme dans le jeu)
+  for (const o of env.others || []) {
+    if (o === b || Math.abs((o.z || 0) - b.z) > 2.5) continue;
+    const dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy);
+    if (d > 0 && d < CAR_R * 2) {
+      const nx = dx / d, ny = dy / d;
+      b.x += nx * (CAR_R * 2 - d); b.y += ny * (CAR_R * 2 - d);
+      const into = b.vx * nx + b.vy * ny;
+      if (into < 0) { b.vx -= into * nx * 1.4; b.vy -= into * ny * 1.4; }
+    }
+  }
+
+  // obstacles : caisses (solides) et Bougons (tête-à-queue)
+  const hz = env.hz;
+  if (hz && env.racing && !b.air) {
+    for (const c of hz.crates) {
+      if (Math.abs(c.h - b.z) > 2.5) continue;
+      const dx = b.x - c.x, dy = b.y - c.y, d = Math.hypot(dx, dy), R = CRATE_R + CAR_R;
+      if (d >= R || d === 0) continue;
+      if (b.megaT > 0) continue;
+      const nx = dx / d, ny = dy / d;
+      b.x += nx * (R - d); b.y += ny * (R - d);
+      const into = b.vx * nx + b.vy * ny;
+      if (into < 0) { b.vx -= into * nx * 1.3; b.vy -= into * ny * 1.3; b.vx *= 0.7; b.vy *= 0.7; b.boostT = 0; ev.push(['crate']); }
+    }
+    hz.critters.forEach((c, i) => {
+      if ((b.critCd[i] || 0) > 0) { b.critCd[i] -= dt; return; }
+      const p = critterAt(track, c, env.time);
+      if (Math.abs(p.h - b.z) > 2.5 || Math.hypot(b.x - p.x, b.y - p.y) > CRITTER_R + CAR_R) return;
+      b.critCd[i] = 4;
+      if (b.megaT > 0) return;
+      if (b.shieldT > 0) { b.shieldT = 0; return; }
+      b.spinT = 1; b.vx *= 0.6; b.vy *= 0.6;
+      ev.push(['critter', i]);
+    });
+  }
+
+  // tours
+  if (lapStep(b, prev, b.idx, track.N) === 1) {
+    ev.push(['lap', b.lap]);
+    // à chaque tour, il décide s'il tentera le raccourci (seuls les bons pilotes, une fois sur deux)
+    b.useSc = !!track.sc && b.skill >= 0.94 && b.rnd() < 0.5;
+  }
+
+  // coincé, ou dans le mauvais sens depuis trop longtemps : retour au point de contrôle
+  if (env.racing) {
+    const sp = Math.hypot(b.vx, b.vy) * S;
+    b.stuck = sp < 1.5 && !spinning ? b.stuck + dt : 0;
+    const [tx, ty] = track.tangents[b.idx];
+    b.wrongT = b.vx * tx + b.vy * ty < -60 ? b.wrongT + dt : 0;
+    if (b.stuck > 2.5 || b.wrongT > 1.5) { respawn(b, track); b.stuck = 0; b.wrongT = 0; ev.push(['fall']); }
+  }
+  return ev;
+}
+
+// Progression (tours + fraction du tour), comme pour les joueurs
+export const progressOf = (s, N) => Math.max(0, s.lap + s.idx / N);

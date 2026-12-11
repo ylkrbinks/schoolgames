@@ -60,9 +60,13 @@ console.log('4. Serveur : la bombe ne se refile qu\'à un kart proche, en course
     gsend: () => {},
   };
   const g = new CourseGame(room, ['a', 'b', 'c']);
-  g.cars.set('a', [0, 0, 0, 0, 0]);
-  g.cars.set('b', [30, 0, 0, 0, 0]);
-  g.cars.set('c', [900, 0, 0, 0, 0]);
+  g.botCount = 0;
+  g.startRace(0);
+  clearInterval(g.tick);
+  g.startAt = Date.now() - 1000; // course lancée
+  sent.length = 0;
+  const put = (id, x, y) => Object.assign(g.humans.get(id), { x, y });
+  put('a', 0, 0); put('b', 30, 0); put('c', 900, 0);
   g.onMessage('a', { a: 'bomb', to: 'c', t: 4 });
   ok(sent.length === 0, 'kart trop loin : refusé');
   g.onMessage('a', { a: 'bomb', to: 'a', t: 4 });
@@ -73,6 +77,8 @@ console.log('4. Serveur : la bombe ne se refile qu\'à un kart proche, en course
   ok(sent.length === 1 && sent[0].to === 'b' && sent[0].t === 6, 'kart proche : relayé, temps borné à 6 s');
   g.onMessage('a', { a: 'bomb', to: 'b', t: 4 });
   ok(sent.length === 1, 'deux fois en moins d\'une seconde : refusé');
+  g.lastAct.clear();
+  g.botCount = 0;
   g.destroy();
 }
 

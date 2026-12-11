@@ -701,3 +701,54 @@ html.fps-on .game-bar { display: none; }
 html.turbo-on:fullscreen .game-bar { display: none; }
 html.turbo-on:fullscreen .game-course { height: 100vh; height: 100dvh; }
 html.fps-on .game-fps { height: 100vh; height: 100dvh; }
+
+/* Turbo : meilleur tour, aspiration, message de tour, spectateur, pause, vote du circuit */
+.t-info .best { font: 600 0.78rem var(--head, sans-serif); color: #c8ff3d; }
+.t-info .best:empty { display: none; }
+.t-pausebtn { pointer-events: auto; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(10, 11, 24, 0.72); color: #fff; cursor: pointer; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
+.t-pausebtn:hover { background: rgba(10, 11, 24, 0.9); color: #c8ff3d; }
+.t-rank .bot { margin-left: auto; font: 700 0.6rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.14); color: #cfd3ef; }
+.t-slip { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+  background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.0) 46px 47px),
+    linear-gradient(90deg, rgba(160, 225, 255, 0.35), transparent 18%, transparent 82%, rgba(160, 225, 255, 0.35)); }
+.t-slip.full { background: linear-gradient(90deg, rgba(200, 255, 61, 0.45), transparent 20%, transparent 80%, rgba(200, 255, 61, 0.45)); }
+.t-lapmsg { position: absolute; left: 50%; top: 34vh; transform: translate(-50%, 8px); text-align: center; opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
+.t-lapmsg.on { opacity: 1; transform: translate(-50%, 0); }
+.t-lapmsg b { display: inline-block; font-size: 1.5rem; font-weight: 700; background: rgba(10, 11, 24, 0.72); padding: 6px 18px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+.t-lapmsg small { display: block; margin-top: 6px; font: 700 0.95rem var(--head, sans-serif); color: #c8ff3d; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
+.t-lapmsg.gold b { background: #ffd23f; color: #2a1f00; }
+.t-spec { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: none; text-align: center; background: rgba(10, 11, 24, 0.75); padding: 8px 18px; border-radius: 16px; }
+.t-spec.on { display: grid; gap: 2px; }
+.t-spec b { font-size: 1.1rem; color: #ffd23f; }
+.t-spec span { font-size: 1rem; font-weight: 600; }
+.t-spec small { font-size: 0.78rem; color: #cfd3ef; }
+.t-btn { pointer-events: auto; border: 0; border-radius: 12px; padding: 10px 18px; font: 700 1rem var(--display); cursor: pointer; }
+.t-btn.primary { background: #c8ff3d; color: #111214; }
+.t-btn.primary:hover { filter: brightness(1.08); }
+.t-btn.ghost { background: transparent; color: #ff8d98; border: 2px solid rgba(255, 141, 152, 0.5); }
+.t-btn.ghost:hover { background: rgba(255, 77, 94, 0.12); }
+.t-pause, .t-vote { position: absolute; inset: 0; pointer-events: auto; display: grid; place-items: center; background: rgba(6, 7, 16, 0.62); backdrop-filter: blur(3px); z-index: 5; overflow: auto; padding: 16px; }
+.t-pause[hidden], .t-vote[hidden] { display: none; }
+.t-pause .card, .t-vote .card { background: #17181f; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 22px; padding: 22px 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+.t-pause .card { width: min(380px, 100%); display: grid; gap: 12px; }
+.t-pause h2, .t-vote h2 { margin: 0; font-size: 1.8rem; }
+.t-pause .note { margin: -6px 0 4px; color: #cfd3ef; font: 500 0.9rem var(--head, sans-serif); }
+.t-pause .row { display: grid; grid-template-columns: 1fr 1.1fr 56px; align-items: center; gap: 10px; font: 600 0.9rem var(--head, sans-serif); }
+.t-pause .row output { text-align: right; color: #c8ff3d; font-variant-numeric: tabular-nums; }
+.t-pause .row select { grid-column: 2 / 4; background: #24262f; color: #fff; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; padding: 6px 8px; font: 600 0.9rem var(--head, sans-serif); }
+.t-pause input[type='range'], .t-vote input[type='range'] { accent-color: #c8ff3d; width: 100%; }
+.t-vote .card { width: min(860px, 100%); display: grid; gap: 14px; }
+.t-vote .timer { margin: -8px 0 0; color: #cfd3ef; font: 600 0.95rem var(--head, sans-serif); }
+.t-vote .tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.t-vote .tv { position: relative; display: grid; gap: 4px; justify-items: center; padding: 10px 10px 12px; border-radius: 16px; border: 2px solid rgba(255, 255, 255, 0.08); background: #20222b; color: #fff; cursor: pointer; font-family: var(--display); transition: transform 0.12s, border-color 0.12s; }
+.t-vote .tv:hover { transform: translateY(-2px); border-color: rgba(200, 255, 61, 0.5); }
+.t-vote .tv.on { border-color: #c8ff3d; background: #283018; }
+.t-vote .tv img, .t-vote .tv .rnd { width: 100%; aspect-ratio: 200 / 130; border-radius: 10px; background: linear-gradient(160deg, #2c4a2a, #1b2b33); }
+.t-vote .tv .rnd { display: grid; place-items: center; font-size: 3.4rem; font-weight: 800; color: #c8ff3d; background: linear-gradient(160deg, #3a2a52, #1b2b33); }
+.t-vote .tv b { font-size: 1.05rem; }
+.t-vote .tv small { font: 600 0.75rem var(--head, sans-serif); color: #ffd23f; }
+.t-vote .tv .who { font: 600 0.72rem var(--head, sans-serif); color: #111214; background: #c8ff3d; border-radius: 99px; padding: 1px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-vote .bots { display: flex; align-items: center; gap: 12px; font: 600 0.95rem var(--head, sans-serif); color: #cfd3ef; }
+.t-vote .bots input { max-width: 240px; }
+.t-vote .bots output { color: #c8ff3d; font-weight: 700; min-width: 1.5ch; }
+@media (max-width: 600px) { .t-vote .tracks { grid-template-columns: repeat(2, 1fr); } .t-vote .card { padding: 16px; } }

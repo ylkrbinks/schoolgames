@@ -1,10 +1,14 @@
 // Turbo : course de karts en 3D, vue de derrière (1 à 8 joueurs), 3 tours.
 // Commandes : flèches ou ZQSD (Z/W = accélérer, S = freiner / reculer, Q/A et D = tourner),
 // Espace + direction = dérapage de ce côté (sans saut), puis gauche/droite resserrent ou élargissent
-// la courbe (jauge à 3 paliers, mini-turbo en relâchant) ; souris = regarder autour (sans changer la trajectoire) ; Maj = boost (3 charges qui se rechargent), E = objet, C = caméra, F3 = infos de conduite.
+// la courbe (jauge à 3 paliers, mini-turbo en relâchant) ; souris = regarder autour (sans changer la trajectoire) ; Maj = boost (3 charges qui se rechargent), E = objet (S + E : vers l'arrière), C = caméra, P / Échap = pause et réglages, F3 = infos de conduite.
+// Bonus de pilotage : départ turbo (accélérer juste avant « Partez ! »), aspiration (rester derrière un kart),
+// figure sur les tremplins (Espace juste après le décollage = petit turbo à l'atterrissage).
 // Sur téléphone : boutons à l'écran. Physique des pneus : course/drift.js (pas fixe de 1/60 s, affichage interpolé).
-// Chaque navigateur calcule la physique de sa voiture (en 2D, « unités ») et envoie sa position ;
-// le serveur (server/games/course.js) relaie les positions et gère l'arrivée.
+// Avant la course : vote du circuit (et nombre d'adversaires ordinateur, choisi par l'hôte).
+// Chaque navigateur calcule la physique de sa voiture (en 2D, « unités ») et envoie position + vitesse + état ;
+// le serveur (server/games/course.js) vérifie les positions, compte les tours, fait rouler l'ordinateur et
+// renvoie l'état de tous les karts ; ici, les autres karts sont affichés avec un léger retard (interpolation).
 import * as THREE from '../../vendor/three.min.js';
 import { S, buildCircuit, buildCar, nameTag, buildHazards } from './course/build.js';
 import { placeHazards, critterAt, CRATE_R, CRITTER_R } from './course/hazards.js';
@@ -14,6 +18,10 @@ import { TRACKS, buildTrack } from './course/tracks.js';
 import { CAR_R, initRide, placeAt, probe, rideStep, respawn, onPad } from './course/ride.js';
 import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
+import { gridSlot, lapStep } from './course/bot.js';
+import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
+import { createMusic } from './course/music.js';
+import { nearest } from './course/tracks.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -30,6 +38,16 @@ const BOOST_TIME = 1.3;
 const BOOST_SPEED = 1.25; // vitesse max × 1,25 pendant un boost
 // Dérapage : plus on le tient, plus le mini-turbo à la sortie est long (2 niveaux).
 const PAD_TURBO = 0.9; // plaques d'accélération sur la piste
+// Aspiration : rester 1,4 s juste derrière un autre kart (cône de 12°, 3 à 21 m) donne un petit turbo.
+const SLIP_TIME = 1.4;
+const SLIP_ANGLE = (12 * Math.PI) / 180;
+// Figure : Espace moins de 0,45 s après le décollage ; turbo de 0,9 s à l'atterrissage si l'on a volé 0,35 s.
+const TRICK_WINDOW = 0.45;
+const TRICK_AIR = 0.35;
+const TRICK_TIME = 0.5; // durée du tonneau
+// Réseau : les autres karts sont affichés 100 ms dans le passé (entre deux états reçus), au plus 300 ms d'avance prédite.
+const INTERP_MS = 100;
+const EXTRAP_MAX = 0.3;
 
 // Cubes surprise : on passe dedans pour tirer un objet au hasard (meilleurs objets pour les derniers).
 // Les objets « bad » sont des malus : ils s'appliquent tout seuls dès que la roulette s'arrête
@@ -40,6 +58,7 @@ const ITEMS = {
   mega: { name: 'Méga turbo', uses: 1, color: '#c8ff3d' },
   huile: { name: "Flaque d'huile", uses: 1, color: '#9b7bff' },
   eclair: { name: 'Éclair', uses: 1, color: '#ffd23f' },
+  fusee: { name: 'Fusée à confettis', uses: 1, color: '#ff6bd6' },
   bouclier: { name: 'Bouclier', uses: 1, color: '#4ade80' },
   inverse: { name: 'Commandes inversées', uses: 0, color: '#ff5fa2', bad: true },
   crevaison: { name: 'Pneu crevé', uses: 0, color: '#ff7a45', bad: true },
@@ -58,6 +77,7 @@ const ICON = {
   mega: '<path d="M24 2l5 12 13 1-10 8 4 13-12-7-12 7 4-13-10-8 13-1z" fill="#c8ff3d"/><path d="M24 30c2 4 6 6 6 10a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-4 0-6z" fill="#ff8a1f"/>',
   huile: '<path d="M24 5C20 14 11 21 11 30a13 13 0 0 0 26 0c0-9-9-16-13-25z" fill="#5b3bb8"/><ellipse cx="19" cy="29" rx="4" ry="6" fill="#a98bff" opacity=".7"/>',
   eclair: '<path d="M28 3L10 27h11l-4 18 20-26H26z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/>',
+  fusee: '<g transform="rotate(45 24 24)"><path d="M24 3c6 6 8 14 8 22v9H16v-9c0-8 2-16 8-22z" fill="#ff6bd6"/><circle cx="24" cy="18" r="4" fill="#bdf4ff" stroke="#fff" stroke-width="1.5"/><path d="M16 25l-6 10h6zM32 25l6 10h-6z" fill="#ffd23f"/><path d="M19 34h10l-2 7h-6z" fill="#ff8a1f"/></g><circle cx="7" cy="11" r="2.4" fill="#4ade80"/><rect x="37" y="36" width="5" height="4" fill="#6fd4ff" transform="rotate(20 39 38)"/><circle cx="41" cy="8" r="2" fill="#ffd23f"/><rect x="5" y="37" width="5" height="3" fill="#ff5fa2" transform="rotate(-25 7 38)"/>',
   bouclier: '<path d="M24 4l16 6v11c0 11-7 19-16 23C15 40 8 32 8 21V10z" fill="#2bb673"/><path d="M24 9l11 4v8c0 8-5 14-11 17z" fill="#7ff0b0"/>',
   inverse: '<path d="M8 16h24l-6-7M40 32H16l6 7" fill="none" stroke="#ff5fa2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="21" fill="none" stroke="#ff5fa2" stroke-width="2" opacity=".5"/>',
   crevaison: '<circle cx="24" cy="25" r="17" fill="#2a2a33"/><circle cx="24" cy="25" r="7" fill="#9aa0ad"/><path d="M8 37q16 8 32 0v5H8z" fill="#2a2a33"/><path d="M33 6l3 7-6 1 4 8" fill="none" stroke="#ff7a45" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -115,7 +135,8 @@ export default {
     const infoBox = el('div', 't-info');
     const lapTxt = el('div', 'lap', 'Tour 1/3');
     const timeTxt = el('div', 'time', '0:00.0');
-    infoBox.append(lapTxt, timeTxt);
+    const bestTxt = el('div', 'best', '');
+    infoBox.append(lapTxt, timeTxt, bestTxt);
     const tl = el('div', 't-tl');
     tl.append(posBox, infoBox);
     // haut droite : classement + mini-carte
@@ -165,7 +186,7 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Maj', 'Boost'], ['E', 'Objet'], ['R', 'Point de contrôle'], ['C', 'Caméra'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
+    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], ['E', 'Objet'], ['S + E', 'Objet derrière'], ['R', 'Point de contrôle'], ['C', 'Caméra'], ['P', 'Pause'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
     help.append(el('div', 'ttl', 'Commandes'));
     for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
@@ -184,7 +205,20 @@ export default {
       }
     }
     const touch = el('div', 't-touch');
-    hud.append(tl, tr, speedo, ink, big, help, itemBox, malus, flash, touch, debugBox);
+    // aspiration (traînées sur les côtés), message de tour, spectateur, bouton pause
+    const slipBox = el('div', 't-slip');
+    const lapMsg = el('div', 't-lapmsg');
+    const specBox = el('div', 't-spec');
+    const pauseBtn = el('button', 't-pausebtn');
+    pauseBtn.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="4" y="3" width="4.5" height="14" rx="1.5" fill="currentColor"/><rect x="11.5" y="3" width="4.5" height="14" rx="1.5" fill="currentColor"/></svg>';
+    pauseBtn.title = 'Pause et réglages (P)';
+    tl.append(pauseBtn);
+    // écrans par-dessus le jeu : vote du circuit, menu pause
+    const voteBox = el('div', 't-vote');
+    voteBox.hidden = true;
+    const pauseBox = el('div', 't-pause');
+    pauseBox.hidden = true;
+    hud.append(tl, tr, speedo, ink, slipBox, big, lapMsg, specBox, help, itemBox, malus, flash, touch, debugBox, voteBox, pauseBox);
     root.append(canvas, hud);
 
     // ---------- 3D ----------
@@ -197,7 +231,15 @@ export default {
     const camera = new THREE.PerspectiveCamera(68, 1, 0.1, 2600);
     let circuit = null;
     const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-    let camMode = 0; // 0 = derrière, 1 = plus loin, 2 = capot
+    // Réglages (menu pause), gardés dans le navigateur
+    const settings = { sens: 1, music: 0.5, sfx: 0.8, cam: 0 };
+    try { Object.assign(settings, JSON.parse(localStorage.getItem('turbo-settings') || '{}')); } catch { /* réglages illisibles */ }
+    const saveSettings = () => { try { localStorage.setItem('turbo-settings', JSON.stringify(settings)); } catch { /* stockage plein ou interdit */ } };
+    // Records par circuit : { nom: { lap, race } } (millisecondes)
+    let records = {};
+    try { records = JSON.parse(localStorage.getItem('turbo-records') || '{}') || {}; } catch { records = {}; }
+    const saveRecords = () => { try { localStorage.setItem('turbo-records', JSON.stringify(records)); } catch { /* stockage plein ou interdit */ } };
+    let camMode = [0, 1, 2].includes(settings.cam) ? settings.cam : 0; // 0 = derrière, 1 = plus loin, 2 = capot
 
     const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false, item: false, reset: false };
     let track = null, laps = 3, grid = [], names = {}, looks = {}, colors = {};
@@ -209,7 +251,8 @@ export default {
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
       gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
       item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false,
-      recent: [], invertT: 0, flatT: 0, inkT: 0, bombT: 0, bombGrace: 0, badK: null, badT: 0 };
+      recent: [], invertT: 0, flatT: 0, inkT: 0, bombT: 0, bombGrace: 0, badK: null, badT: 0,
+      lapStart: 0, best: 0, started: false, startHold: 0, stallT: 0, slipT: 0, trick: false, trickT: 0, trickWin: 0, airTime: 0, driftWas: false, raceRecord: false };
     initRide(me); // altitude, saut, raccourci, point de contrôle (course/ride.js)
     let prevX = 0, prevY = 0, prevA = 0, prevZ = 0; // état au pas précédent (affichage interpolé)
     let lastU = 0; // vitesse avant (m/s) à la fin du pas précédent
@@ -218,15 +261,29 @@ export default {
     const cubeT = []; // temps avant le retour de chaque cube
     const oils = new Map(); // id -> { x, y, mesh, t }
     let myCar = null;
-    const others = new Map(); // id -> { x, y, a, tx, ty, ta, p, car, tag, px, py, speed }
+    const others = new Map(); // id -> { x, y, a, z, buf (états reçus), f (état : dérapage, turbo…), p, car, tag }
     const finishedIds = new Map(); // id -> place
+    let bots = new Set(); // karts pilotés par l'ordinateur
+    // Horloge du serveur : écart estimé (ms) entre son temps et performance.now()
+    let clockOff = null;
+    const srvNow = () => performance.now() + (clockOff ?? 0);
+    const rockets = new Map(); // id -> { i, lat, dir, by, at, mesh }
+    const confetti = []; // explosions de confettis en cours
+    let paused = false, pauseAt = 0, pauseSrv = 0, menuOpen = false;
+    let music = null;
+    let spec = null, specT = 0; // spectateur après l'arrivée : kart suivi
+    let quality = 1, perfT = 0, perfN = 0, perfGood = 0; // qualité adaptative (résolution)
+    let voteState = null, voteTimer = 0, testVoted = false;
     let raf = 0, last = 0, acc = 0, sendTimer = 0, bigTimer = 0, bigText = '';
     let trackIndex = 0, hudTimer = 0;
 
     // ---------- commandes ----------
     const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', Enter: 'item', KeyR: 'reset' };
     const onKey = (down) => (e) => {
-      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; return; }
+      if (down && !e.repeat && track && (e.code === 'KeyP' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
+      if (menuOpen || !track) return;
+      if (down && !e.repeat && me.finished && spec !== null && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) { cycleSpec(e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1); return; }
+      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; settings.cam = camMode; saveSettings(); return; }
       if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
       if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
       if (down) driftFx?.sound.start(); // le son ne peut démarrer qu'après un geste du joueur
@@ -252,12 +309,13 @@ export default {
       const mx = e.movementX || 0, my = e.movementY || 0;
       // rien de nouveau, ou saut aberrant (à la capture de la souris, certains navigateurs envoient un gros écart)
       if ((!mx && !my) || Math.abs(mx) > 250 || Math.abs(my) > 250) return;
-      look.yaw = Math.max(-Math.PI, Math.min(Math.PI, look.yaw + mx * LOOK_SENS)); // souris à gauche = on regarde à gauche
-      look.pitch = Math.max(-0.35, Math.min(0.9, look.pitch + my * LOOK_SENS));
+      const sens = LOOK_SENS * settings.sens;
+      look.yaw = Math.max(-Math.PI, Math.min(Math.PI, look.yaw + mx * sens)); // souris à gauche = on regarde à gauche
+      look.pitch = Math.max(-0.35, Math.min(0.9, look.pitch + my * sens));
       look.idle = 0;
     };
     const onLookDown = (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || menuOpen) return;
       look.drag = true;
       if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
         try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* refusé */ }
@@ -286,10 +344,12 @@ export default {
     // ---------- taille ----------
     function resize() {
       const w = root.clientWidth, h = root.clientHeight;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      // qualité adaptative : la résolution baisse un peu si l'ordinateur n'arrive pas à suivre
+      const pr = Math.min(window.devicePixelRatio || 1, 1.5) * quality;
+      renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
-      driftFx?.smoke.setScale(h * Math.min(window.devicePixelRatio || 1, 1.5));
+      driftFx?.smoke.setScale(h * pr);
       camera.updateProjectionMatrix();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const ms = mini.clientWidth || 150;
@@ -301,11 +361,9 @@ export default {
 
     // ---------- départ ----------
     function placeOnGrid() {
-      const slot = Math.max(0, grid.indexOf(api.me));
-      const row = Math.floor(slot / 2);
-      const side = slot % 2 === 0 ? 1 : -1;
-      const i = (track.N - 3 - row * 3 + track.N) % track.N;
-      placeAt(me, track, i, side * track.W * 0.45);
+      // même placement que l'ordinateur (course/bot.js)
+      const g = gridSlot(track, Math.max(0, grid.indexOf(api.me)));
+      placeAt(me, track, g.i, g.lat);
       me.cp = 0;
       prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
       driftFx?.marks.clear();
@@ -314,6 +372,8 @@ export default {
       me.invertT = 0; me.flatT = 0; me.inkT = 0; me.bombT = 0; me.badK = null; me.badT = 0;
       me.lap = -1;
       me.cp1 = me.cp2 = false;
+      me.started = false; me.startHold = 0; me.stallT = 0; me.slipT = 0; me.trick = false; me.trickT = 0;
+      me.lapStart = 0; me.best = 0;
     }
 
     const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* non pris en charge */ } };
@@ -338,8 +398,27 @@ export default {
 
     // ---------- physique de ma voiture ----------
     function step(dt) {
-      const racing = Date.now() >= startAt && !me.finished;
+      const now = Date.now();
+      const racing = now >= startAt && !me.finished;
       const P = me.phys;
+      // Départ turbo : on retient quand Z a été enfoncé pendant le compte à rebours.
+      // 0,15 à 1 s avant « Partez ! » = turbo ; 1 à 1,6 s = petit turbo ; plus tôt = moteur calé.
+      if (!racing && !me.finished && now < startAt) {
+        if (keys.up && !me.startHold) me.startHold = now;
+        else if (!keys.up) me.startHold = 0;
+      }
+      if (racing && !me.started) {
+        me.started = true;
+        me.lapStart = startAt;
+        const lead = me.startHold ? (startAt - me.startHold) / 1000 : -1;
+        if (lead >= 0.15 && lead <= 1) { me.boostT = 1.2; showBig('Départ turbo !', 1000); driftFx?.sound.whoosh(3); vib(40); }
+        else if (lead > 1 && lead <= 1.6) { me.boostT = 0.5; showBig('Bon départ', 900); driftFx?.sound.whoosh(1); }
+        else if (lead > 1.6) { me.stallT = 0.7; showBig('Calé !', 900); }
+      }
+      me.stallT = Math.max(0, me.stallT - dt);
+      const driftPress = keys.drift && !me.driftWas;
+      me.driftWas = keys.drift;
+      me.trickT = Math.max(0, me.trickT - dt);
       me.respawnT = Math.max(0, (me.respawnT || 0) - dt);
       if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) { me.resetWas = true; backToCheckpoint('Retour au point de contrôle'); return; }
       me.resetWas = keys.reset;
@@ -354,7 +433,7 @@ export default {
       const onRoad = me.onRoad;
       const dirt = me.surf === 1;
 
-      const up = racing && keys.up, down = racing && keys.down;
+      const up = racing && keys.up && me.stallT <= 0, down = racing && keys.down;
 
       // Boost : une charge revient toutes les 4 s (plus vite si on est derrière).
       const catchUp = 1 + 0.15 * Math.max(0, me.rankPos - 1);
@@ -456,7 +535,15 @@ export default {
 
       // Déplacement, murs (piste et raccourci), relief, sauts, chutes, points de contrôle : voir course/ride.js
       const prev = me.idx;
+      const wasAir = me.air;
       const evs = rideStep(me, track, dt);
+      // Figure : Espace juste après le décollage d'un tremplin
+      if (!wasAir && me.air) { me.trickWin = TRICK_WINDOW; me.airTime = 0; me.trick = false; }
+      if (me.air) {
+        me.airTime += dt;
+        me.trickWin -= dt;
+        if (racing && driftPress && me.trickWin > 0 && !me.trick && me.spinT <= 0) { me.trick = true; me.trickT = TRICK_TIME; driftFx?.sound.chime(2); }
+      }
       for (const [k, v] of evs) {
         if (k === 'wall') {
           me.phys.r *= Math.exp(-10 * dt); // le mur casse la rotation (pas de toupie contre la paroi)
@@ -464,6 +551,10 @@ export default {
         } else if (k === 'land') {
           if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud?.(Math.min(1, v / 10)); }
           me.phys.r *= 0.5;
+          if (me.trick) {
+            if (racing && me.airTime >= TRICK_AIR) { me.boostT = Math.max(me.boostT, 0.9); showBig('Figure !', 800); driftFx?.sound.whoosh(2); }
+            me.trick = false;
+          }
         } else if (k === 'fall') {
           backToCheckpoint(track.sea || track.canal ? 'Plouf !' : 'Chute !');
           return;
@@ -488,35 +579,75 @@ export default {
         }
       }
 
-      if (racing) hazardStep(dt);
+      if (racing) { hazardStep(dt); if (!me.air) slipstreamStep(dt); }
 
-      // Progression : tours et points de passage.
-      const N = track.N;
-      if (me.idx > N / 3 && me.idx < N / 2) me.cp1 = true;
-      if (me.idx > (2 * N) / 3 && me.cp1) me.cp2 = true;
-      if (prev > N * 0.85 && me.idx < N * 0.15) {
-        // Ligne franchie en avant.
-        if (me.lap === -1 || (me.cp1 && me.cp2)) {
-          me.lap += 1;
-          me.cp1 = me.cp2 = false;
-          if (me.lap >= laps && !me.finished) {
-            me.finished = true;
-            me.finishTime = Date.now() - startAt;
-            api.send({ a: 'finish' });
-            showBig('Arrivé !');
-          } else if (me.lap > 0) {
-            showBig(me.lap === laps - 1 ? 'Dernier tour !' : `Tour ${me.lap + 1}`, 1500);
-          }
-        }
-      } else if (prev < N * 0.15 && me.idx > N * 0.85) {
-        // Ligne franchie à l'envers.
-        if (me.lap > -1) { me.lap -= 1; me.cp1 = me.cp2 = true; }
-      }
+      // Progression : tours et points de passage (même calcul que le serveur, course/bot.js).
+      if (lapStep(me, prev, me.idx, track.N) === 1) onMyLap();
 
       // Mauvais sens ?
       const [tx, ty] = track.tangents[me.idx];
       const along = me.vx * tx + me.vy * ty;
       me.wrongWay = racing && along < -80 ? me.wrongWay + dt : 0;
+    }
+
+    // Tour bouclé : temps du tour, meilleur tour, record du circuit, arrivée
+    function onMyLap() {
+      const now = Date.now();
+      const tname = TRACKS[trackIndex].name;
+      const rec = records[tname] || (records[tname] = {});
+      if (me.lap >= 1) {
+        const ms = now - me.lapStart;
+        me.lapStart = now;
+        const isBest = !me.best || ms < me.best;
+        if (isBest) me.best = ms;
+        const isRec = !rec.lap || ms < rec.lap;
+        if (isRec) { rec.lap = ms; saveRecords(); }
+        showLapMsg(`Tour ${me.lap} : ${fmtTime(ms)}`, isRec ? 'Nouveau record du tour !' : isBest && me.lap > 1 ? 'Meilleur tour' : '', isRec);
+      }
+      if (me.lap >= laps && !me.finished) {
+        me.finished = true;
+        me.finishTime = now - startAt;
+        if (!rec.race || me.finishTime < rec.race) { rec.race = me.finishTime; me.raceRecord = true; saveRecords(); }
+        api.send(posMsg('finish'));
+        showBig('Arrivé !', 3000);
+        specT = 3; // on regarde les autres au bout de 3 s
+        music?.setFast(false);
+      } else if (me.lap > 0) {
+        showBig(me.lap === laps - 1 ? 'Dernier tour !' : `Tour ${me.lap + 1}`, 1500);
+        if (me.lap === laps - 1) music?.setFast(true);
+      }
+    }
+    let lapMsgTimer = 0;
+    function showLapMsg(text, sub, gold) {
+      lapMsg.replaceChildren(el('b', null, text));
+      if (sub) lapMsg.append(el('small', null, sub));
+      lapMsg.className = 't-lapmsg on' + (gold ? ' gold' : '');
+      clearTimeout(lapMsgTimer);
+      lapMsgTimer = setTimeout(() => { lapMsg.className = 't-lapmsg'; }, 2600);
+    }
+
+    // Aspiration : juste derrière un autre kart (dans un cône étroit), à bonne vitesse
+    function slipstreamStep(dt) {
+      let inCone = false;
+      if (Math.hypot(me.vx, me.vy) > 250 && me.spinT <= 0) {
+        const c = Math.cos(me.a), sn = Math.sin(me.a), tan = Math.tan(SLIP_ANGLE);
+        for (const [id, o] of others) {
+          if (finishedIds.has(id) || Math.abs((o.z || 0) - me.z) > 3) continue;
+          const dx = o.x - me.x, dy = o.y - me.y;
+          const fwd = dx * c + dy * sn;
+          if (fwd < 40 || fwd > 320) continue;
+          if (Math.abs(-dx * sn + dy * c) > fwd * tan) continue;
+          inCone = true;
+          break;
+        }
+      }
+      me.slipT = inCone ? me.slipT + dt : Math.max(0, me.slipT - dt * 2);
+      if (me.slipT >= SLIP_TIME) {
+        me.slipT = 0;
+        me.boostT = Math.max(me.boostT, 1.1);
+        driftFx?.sound.whoosh(2);
+        showBig('Aspiration !', 800);
+      }
     }
 
     // ---------- cubes surprise et objets ----------
@@ -556,6 +687,7 @@ export default {
       else if (k === 'bouclier') me.shieldT = 10;
       else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45, z: me.z });
       else if (k === 'eclair') api.send({ a: 'zap' });
+      else if (k === 'fusee') { api.send({ a: 'rocket', dir: keys.down ? -1 : 1 }); driftFx?.sound.whoosh(2); }
       me.uses -= 1;
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
     }
@@ -607,6 +739,22 @@ export default {
           api.send({ a: 'oilHit', id });
           removeOil(id);
         }
+      }
+      rocketHitStep();
+    }
+    // Fusées : chaque navigateur vérifie si la sienne le touche (le serveur contrôle que c'est plausible)
+    function rocketHitStep() {
+      if (me.finished || me.respawnT > 0 || clockOff === null) return;
+      const now = srvNow();
+      for (const [id, r] of rockets) {
+        const t = (now - r.at) / 1000;
+        if (r.by === api.me && t < ROCKET.safe) continue;
+        const p = rocketAt(track, r, t);
+        if (!rocketHits(p, me.x, me.y, me.z)) continue;
+        api.send({ a: 'rocketHit', id });
+        burst(p.x * S, p.h, p.y * S);
+        removeRocket(id);
+        if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig('Confettis !', 1000); vib([60, 40, 60]); shake = Math.max(shake, 0.6); }
       }
     }
     function removeOil(id) {
@@ -688,6 +836,14 @@ export default {
       myCar = buildCar(myColor, Math.max(0, grid.indexOf(api.me)) + 1, { name: names[api.me] || '', look: looks[api.me] });
       circuit.scene.add(myCar.root);
       driftFx = createDriftFx(circuit.scene);
+      driftFx.sound.setVolume(settings.sfx);
+      // la musique utilise le contexte audio des effets (créé au premier geste du joueur)
+      driftFx.sound.onReady = (ctx) => {
+        if (music) return;
+        music = createMusic(ctx, ctx.destination);
+        music.setVolume(settings.music);
+        if (!paused) music.start(trackIndex);
+      };
       hz = placeHazards(track);
       hzMesh = buildHazards(circuit.scene, hz);
       crateT = hz.crates.map(() => 0);
@@ -709,12 +865,165 @@ export default {
       return o;
     }
 
+    // ---------- fusées et confettis ----------
+    let rocketParts = null;
+    function rocketMesh() {
+      if (!rocketParts) {
+        const body = new THREE.CylinderGeometry(0.2, 0.25, 1.0, 12); body.rotateX(Math.PI / 2);
+        const nose = new THREE.ConeGeometry(0.2, 0.45, 12); nose.rotateX(-Math.PI / 2); nose.translate(0, 0, -0.72);
+        const fin = new THREE.BoxGeometry(0.05, 0.34, 0.3); fin.translate(0, 0.28, 0.38);
+        const flame = new THREE.SphereGeometry(0.2, 10, 8); flame.translate(0, 0, 0.62);
+        const trail = new THREE.ConeGeometry(0.22, 2.2, 10, 1, true); trail.rotateX(Math.PI / 2); trail.translate(0, 0, 1.7);
+        rocketParts = {
+          geos: [body, nose, fin, flame, trail],
+          body, nose, fin, flame, trail,
+          glow: new THREE.MeshBasicMaterial({ color: 0xff9be8, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }),
+          pink: new THREE.MeshStandardMaterial({ color: 0xff6bd6, roughness: 0.4, emissive: 0x5a1048 }),
+          yellow: new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }),
+          fire: new THREE.MeshBasicMaterial({ color: 0xffa640 }),
+        };
+      }
+      const q = rocketParts, g = new THREE.Group();
+      g.add(new THREE.Mesh(q.body, q.pink), new THREE.Mesh(q.nose, q.yellow));
+      for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(q.fin, q.yellow); f.rotation.z = (k * Math.PI * 2) / 3; g.add(f); }
+      const fl = new THREE.Mesh(q.flame, q.fire);
+      g.add(fl, new THREE.Mesh(q.trail, q.glow));
+      g.userData.flame = fl;
+      g.scale.setScalar(1.7); // bien visible de loin
+      return g;
+    }
+    function addRocket(id, r) {
+      if (rockets.has(id) || !circuit) return;
+      const mesh = rocketMesh();
+      mesh.visible = false;
+      circuit.scene.add(mesh);
+      rockets.set(id, { i: r.i, lat: r.lat, dir: r.dir, by: r.by, at: r.at, mesh });
+    }
+    function removeRocket(id) {
+      const r = rockets.get(id);
+      if (!r) return;
+      circuit?.scene.remove(r.mesh);
+      rockets.delete(id);
+    }
+    function drawRockets() {
+      const now = paused ? pauseSrv : srvNow();
+      for (const [id, r] of rockets) {
+        const t = (now - r.at) / 1000;
+        const p = rocketAt(track, r, t);
+        if (t > (r.dir > 0 ? ROCKET.life : ROCKET.backLife)) { burst(p.x * S, p.h, p.y * S); removeRocket(id); continue; }
+        r.mesh.visible = t >= 0;
+        r.mesh.position.set(p.x * S, p.h + 0.45 + Math.sin(t * 18) * 0.06, p.y * S);
+        r.mesh.rotation.set(0, yawOf(p.a), t * 9, 'YXZ');
+        r.mesh.userData.flame.scale.setScalar(0.8 + Math.random() * 0.6);
+      }
+    }
+    // Explosion de confettis (petits carrés colorés qui retombent)
+    const CONF_COLORS = [0xff6bd6, 0xffd23f, 0x4ade80, 0x6fd4ff, 0xff8a1f, 0xb26bff].map((c) => new THREE.Color(c));
+    function burst(x, y, z) {
+      if (!circuit) return;
+      const n = 110, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) {
+        pos[k * 3] = x; pos[k * 3 + 1] = y + 0.4; pos[k * 3 + 2] = z;
+        const a = Math.random() * Math.PI * 2, up = 3 + Math.random() * 6, out = 2 + Math.random() * 5;
+        vel[k * 3] = Math.cos(a) * out; vel[k * 3 + 1] = up; vel[k * 3 + 2] = Math.sin(a) * out;
+        const c = CONF_COLORS[k % CONF_COLORS.length];
+        col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mat = new THREE.PointsMaterial({ size: 0.3, vertexColors: true, transparent: true, depthWrite: false });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      circuit.scene.add(pts);
+      confetti.push({ pts, vel, t: 0 });
+      if (Math.hypot(x - view.x * S, z - view.y * S) < 60) { driftFx?.sound.thud?.(0.5); driftFx?.sound.chime(3); }
+    }
+    function drawConfetti(dt) {
+      for (let k = confetti.length - 1; k >= 0; k--) {
+        const c = confetti[k];
+        c.t += dt;
+        const pos = c.pts.geometry.attributes.position.array, v = c.vel, drag = Math.exp(-1.8 * dt);
+        for (let i = 0; i < v.length; i += 3) {
+          v[i] *= drag; v[i + 2] *= drag; v[i + 1] = v[i + 1] * drag - 9 * dt;
+          pos[i] += v[i] * dt; pos[i + 1] += v[i + 1] * dt; pos[i + 2] += v[i + 2] * dt;
+        }
+        c.pts.geometry.attributes.position.needsUpdate = true;
+        c.pts.material.opacity = Math.max(0, 1 - c.t / 1.8);
+        if (c.t > 1.8) { circuit.scene.remove(c.pts); c.pts.geometry.dispose(); c.pts.material.dispose(); confetti.splice(k, 1); }
+      }
+    }
+
+    // ---------- autres karts : interpolation entre les états reçus ----------
+    // Chaque état a l'heure du serveur ; on affiche l'instant « maintenant − 100 ms », entre deux états
+    // (courbe de Hermite avec les vitesses), et l'on prédit au plus 300 ms si les états tardent.
+    const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    function sampleOther(o, rt) {
+      const b = o.buf, n = b.length;
+      if (!n) return;
+      if (rt >= b[n - 1].t) {
+        const L = b[n - 1], e = Math.min(EXTRAP_MAX, (rt - L.t) / 1000);
+        o.x = L.x + L.vx * e; o.y = L.y + L.vy * e; o.z = L.z; o.a = L.a; o.f = L.f; o.vx = L.vx; o.vy = L.vy;
+        return;
+      }
+      if (rt <= b[0].t) { const F = b[0]; o.x = F.x; o.y = F.y; o.z = F.z; o.a = F.a; o.f = F.f; o.vx = F.vx; o.vy = F.vy; return; }
+      let i = n - 2;
+      while (i > 0 && b[i].t > rt) i--;
+      const A = b[i], B = b[i + 1], u = (rt - A.t) / Math.max(1, B.t - A.t);
+      if (Math.hypot(B.x - A.x, B.y - A.y) > 300) { const C = u < 0.5 ? A : B; o.x = C.x; o.y = C.y; o.z = C.z; o.a = C.a; o.f = C.f; o.vx = C.vx; o.vy = C.vy; return; } // téléportation (retour au point de contrôle)
+      const T = (B.t - A.t) / 1000, u2 = u * u, u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+      o.x = h00 * A.x + h10 * T * A.vx + h01 * B.x + h11 * T * B.vx;
+      o.y = h00 * A.y + h10 * T * A.vy + h01 * B.y + h11 * T * B.vy;
+      o.z = A.z + (B.z - A.z) * u;
+      o.a = A.a + wrapA(B.a - A.a) * u;
+      o.vx = A.vx + (B.vx - A.vx) * u; o.vy = A.vy + (B.vy - A.vy) * u;
+      o.f = u < 0.5 ? A.f : B.f;
+    }
+    function drawOthers(dt) {
+      const rt = srvNow() - INTERP_MS;
+      for (const [id, o] of others) {
+        const a0 = o.a;
+        sampleOther(o, rt);
+        otherCar(id);
+        if (!o.car) continue;
+        const f = o.f || 0;
+        // tête-à-queue et figure (tonneau) visibles chez les autres
+        o.spinA = f & 32 ? (o.spinA || 0) + dt * 11 : 0;
+        if (f & 64) o.trickA = ((o.trickA || 0) + (dt * Math.PI * 2) / TRICK_TIME) % (Math.PI * 2);
+        else if (o.trickA) { o.trickA += (dt * Math.PI * 2) / TRICK_TIME; if (o.trickA >= Math.PI * 2) o.trickA = 0; }
+        o.car.root.visible = true;
+        o.car.root.position.set(o.x * S, o.z, o.y * S);
+        o.car.root.rotation.order = 'YXZ';
+        o.car.root.rotation.y = yawOf(o.a) + o.spinA;
+        o.car.root.rotation.z = o.trickA || 0;
+        const sp = Math.hypot(o.vx || 0, o.vy || 0) * S;
+        const turn = dt > 0 ? wrapA(o.a - a0) / dt : 0;
+        o.steerS = (o.steerS || 0) + (Math.max(-1, Math.min(1, -turn * 0.6)) - (o.steerS || 0)) * Math.min(1, dt * 10);
+        o.car.animate(sp, o.steerS, 0, 0, dt, { drift: f & 1 ? ((f >> 1) & 3) + 1 : 0, boost: !!(f & 8), shield: !!(f & 16) });
+      }
+    }
+
+    // ---------- spectateur (après l'arrivée) ----------
+    function cycleSpec(dir) {
+      const ids = [...others.keys()];
+      if (!ids.length) { spec = null; return; }
+      const i = ids.indexOf(spec);
+      spec = ids[(i + dir + ids.length) % ids.length];
+    }
+    function pickSpec() {
+      const ids = [...others.keys()];
+      spec = ids.find((id) => !finishedIds.has(id)) ?? ids[0] ?? null;
+    }
+
     function placeCamera(instant, dt = 0) {
       const P = me.phys;
       const speed = Math.hypot(me.vx, me.vy) * S;
       // En dérapage, la caméra suit surtout la trajectoire (pas le nez du kart) et se décale vers l'intérieur
       // du virage : on voit où l'on va, et le kart apparaît bien de travers.
-      const drifting = me.driftDir !== 0;
+      const target = spec !== null ? others.get(spec) : null;
+      const src = target || view;
+      const drifting = !target && me.driftDir !== 0;
       const yawTarget = drifting ? P.beta * 0.78 : 0;
       const sideTarget = drifting ? me.driftDir * Math.min(1, Math.abs(P.beta) / 0.7) * 0.9 : 0;
       const ks = instant ? 1 : 1 - Math.exp(-dt * 4);
@@ -726,12 +1035,13 @@ export default {
         const kr = instant ? 1 : 1 - Math.exp(-dt * 2.5);
         look.yaw -= look.yaw * kr; look.pitch -= look.pitch * kr;
       }
-      const ca = view.a + camYaw + look.yaw;
+      const ca = src.a + camYaw + look.yaw;
       const fx = Math.cos(ca), fz = Math.sin(ca);
-      const x = view.x * S, z = view.y * S;
+      const x = src.x * S, z = src.y * S;
       let back, up, ahead, lookUp;
       if (camMode === 2) { back = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
       else if (camMode === 1) { back = 8.5 + speed * 0.05; up = 3.6; ahead = 4; lookUp = 0.9; }
+      else if (target) { back = 7.5; up = 3; ahead = 4; lookUp = 0.9; } // spectateur : un peu plus haut et plus loin
       else { back = 4.6 + speed * 0.035; up = 1.9; ahead = 3; lookUp = 0.8; }
       // regarder vers le haut / le bas : la caméra tourne autour du kart (capot : on lève les yeux)
       if (camMode === 2) lookUp -= look.pitch * 6;
@@ -745,7 +1055,7 @@ export default {
       const k = instant || camMode === 2 || looking ? 1 : 1 - Math.exp(-dt * 7);
       camPos.x += (tx - camPos.x) * k;
       camPos.z += (tz - camPos.z) * k;
-      const cz = view.z; // altitude de la voiture (m)
+      const cz = src.z || 0; // altitude de la voiture (m)
       // en hauteur, la caméra suit plus vite (sauts, descentes) pour ne pas passer sous la route
       camPos.y += (cz + up - camPos.y) * (instant ? 1 : 1 - Math.exp(-dt * 10));
       if (camPos.y < cz + 0.6) camPos.y = cz + 0.6;
@@ -769,9 +1079,10 @@ export default {
       }
       camera.lookAt(camLook);
       // champ de vision : s'élargit avec la vitesse, encore plus en turbo
-      const fov = 66 + Math.min(12, speed * 0.32) + (me.boostT > 0 ? 7 : 0);
+      const fov = 66 + Math.min(12, speed * 0.32) + (me.boostT > 0 ? 7 : 0) + (me.slipT > 0.3 ? 2 : 0);
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
-      myCar.root.visible = camMode !== 2;
+      myCar.root.visible = camMode !== 2 || !!target;
+      if (target?.car) target.car.root.visible = camMode !== 2;
     }
 
     // Jauge de dérapage (à chaque image : elle doit être fluide)
@@ -866,9 +1177,13 @@ export default {
       posNum.textContent = String(pos);
       posSup.textContent = pos === 1 ? 'er' : 'e';
       posOf.textContent = `/${all.length}`;
-      const t = me.finished ? me.finishTime : now - startAt;
+      const t = me.finished ? me.finishTime : (paused ? pauseAt : now) - startAt;
       lapTxt.textContent = `Tour ${Math.min(laps, Math.max(1, me.lap + 1))}/${laps}`;
       timeTxt.textContent = fmtTime(t);
+      const rec = records[TRACKS[trackIndex].name];
+      bestTxt.textContent = me.best ? `Meilleur tour ${fmtTime(me.best)}` : rec?.lap ? `Record ${fmtTime(rec.lap)}` : '';
+      slipBox.style.opacity = me.slipT > 0 ? String(Math.min(1, 0.25 + me.slipT / SLIP_TIME)) : '0';
+      slipBox.classList.toggle('full', me.slipT > SLIP_TIME * 0.7);
       spNum.textContent = String(Math.round(Math.hypot(me.vx, me.vy) * S * 3.6));
       cells.forEach((c, i) => {
         const f = Math.max(0, Math.min(1, me.gauge - i));
@@ -886,7 +1201,7 @@ export default {
         itemName.textContent = k === 'bombe' && me.item === 'bombe' ? `Bombe ${Math.ceil(me.bombT)}` : ITEMS[k].name + (me.uses > 1 ? ` ×${me.uses}` : '');
         itemBox.className = 't-item has' + (ITEMS[k].bad ? ' bad' : '') + (k === 'bombe' && me.item === 'bombe' && me.bombT < 2.5 ? ' hot' : '');
         itemBox.style.setProperty('--c', ITEMS[k].color);
-      } else { itemBox.className = 't-item'; if (shownItem) { strip.innerHTML = ''; shownItem = null; } }
+      } else { itemBox.className = 't-item'; itemName.textContent = ''; if (shownItem) { strip.innerHTML = ''; shownItem = null; } }
       ink.classList.toggle('on', me.inkT > 0);
       ink.style.opacity = me.inkT > 0 ? String(Math.min(1, me.inkT / 1.2)) : '';
       malus.textContent = me.badT > 0 ? '' : me.invertT > 0 ? `⇄ Commandes inversées ${Math.ceil(me.invertT)}` : me.flatT > 0 ? `Pneu crevé ${Math.ceil(me.flatT)}` : '';
@@ -900,6 +1215,7 @@ export default {
         const dot = el('i');
         dot.style.background = colorOf(x.id);
         li.append(el('span', 'n', String(i + 1)), dot, el('span', 'nm', (names[x.id] || '?') + (finishedIds.has(x.id) ? ' ✓' : '')));
+        if (bots.has(x.id)) li.append(el('span', 'bot', 'ordi'));
         rank.append(li);
       });
 
@@ -909,18 +1225,23 @@ export default {
       if (now < startAt) {
         const s = Math.ceil((startAt - now) / 1000);
         text = s > 3 ? TRACKS[trackIndex].name : String(s);
-        if (s > 3) { sub = `${laps} tours`; cls = 'title'; } else cls = 'count';
+        if (s > 3) { sub = `${laps} tours`; cls = 'title'; } else { cls = 'count'; sub = 'Accélère juste avant « Partez ! » : départ turbo'; }
       } else if (now - startAt < 900 && !me.finished) {
-        text = 'Partez !';
+        text = bigText || 'Partez !';
         cls = 'go';
-      } else if (me.finished) {
+      } else if (me.finished && spec === null) {
         text = 'Arrivé !';
-        sub = me.place ? `${place(me.place)} en ${fmtTime(me.finishTime)}` : fmtTime(me.finishTime);
+        sub = (me.place ? `${place(me.place)} en ${fmtTime(me.finishTime)}` : fmtTime(me.finishTime)) + (me.raceRecord ? ' · Nouveau record !' : '');
         cls = 'title';
       } else if (me.wrongWay > 0.8) {
         text = 'Mauvais sens !';
         cls = 'warn';
       }
+      // spectateur : qui l'on regarde
+      if (me.finished && spec !== null) {
+        specBox.replaceChildren(el('b', null, `Arrivé ${me.place ? place(me.place) : ''} en ${fmtTime(me.finishTime)}${me.raceRecord ? ' · record !' : ''}`), el('span', null, `Tu regardes ${names[spec] || '?'}`), el('small', null, '← → pour changer de kart'));
+        specBox.className = 't-spec on';
+      } else specBox.className = 't-spec';
       big.className = 't-big ' + cls;
       big.replaceChildren();
       if (text) {
@@ -938,12 +1259,27 @@ export default {
       acc += dt;
       // Physique à pas fixe (1/60 s) ; au plus 6 pas par image (si l'onglet a gelé, on ne rattrape pas tout)
       let n = 0;
-      while (acc >= STEP_DT && n < 6) {
+      while (!paused && acc >= STEP_DT && n < 6) {
         prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
         step(STEP_DT);
         acc -= STEP_DT; n++;
       }
-      if (n === 6) acc = 0;
+      if (n === 6 || paused) acc = 0;
+      // qualité adaptative (pas en test : les captures gardent la même résolution)
+      if (!TEST && dt > 0) {
+        perfT += dt; perfN++;
+        if (perfT >= 2) {
+          const fps = perfN / perfT;
+          perfT = 0; perfN = 0;
+          if (fps < 45 && quality > 0.6) { quality = Math.max(0.6, quality - 0.15); perfGood = 0; resize(); }
+          else if (fps > 57 && quality < 1 && ++perfGood >= 3) { quality = Math.min(1, quality + 0.1); perfGood = 0; resize(); }
+        }
+      }
+      // spectateur, 3 s après l'arrivée
+      if (me.finished) {
+        if (specT > 0) { specT -= dt; if (specT <= 0) pickSpec(); }
+        else if (spec !== null && !others.has(spec)) pickSpec();
+      }
       // Affichage interpolé entre les deux derniers pas : mouvement fluide à 75, 120, 144 Hz…
       const al = acc / STEP_DT;
       let dA = me.a - prevA;
@@ -965,33 +1301,16 @@ export default {
       me.pitch += (pitchT - me.pitch) * Math.min(1, dt * (me.air ? 3 : 10));
       me.roll += (Math.atan(me.air ? 0 : me.bank) - me.roll) * Math.min(1, dt * 8);
       myCar.root.rotation.x = me.pitch;
-      myCar.root.rotation.z = me.roll;
+      myCar.root.rotation.z = me.roll + (me.trickT > 0 ? (1 - me.trickT / TRICK_TIME) * Math.PI * 2 : 0);
       myCar.animate(P.u, me.steer, me.slip, me.accel, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0 });
       // fumée, traces, crissement : selon l'angle de dérive des roues arrière
       const slide = Math.min(1, Math.max(Math.abs(P.slipR) - 0.08, me.driftDir ? Math.abs(P.beta) : 0) * 1.6);
       driftFx.update({ x: view.x * S, y: view.z, z: view.y * S, air: me.air, a: view.a, vx: me.vx * S, vz: me.vy * S, speed: Math.hypot(P.u, P.v), slide: me.spinT > 0 ? 0.6 : slide }, dt);
 
-      // les autres (interpolées)
-      const k = Math.min(1, dt * 12);
-      for (const [id, o] of others) {
-        const ox = o.x, oy = o.y;
-        o.x += (o.tx - o.x) * k;
-        o.y += (o.ty - o.y) * k;
-        o.z += ((o.tz || 0) - o.z) * k;
-        let da = o.ta - o.a;
-        da = Math.atan2(Math.sin(da), Math.cos(da));
-        o.a += da * k;
-        otherCar(id);
-        if (o.car) {
-          o.car.root.position.set(o.x * S, o.z, o.y * S);
-          o.car.root.rotation.y = yawOf(o.a);
-          const sp = dt > 0 ? (Math.hypot(o.x - ox, o.y - oy) / dt) * S : 0;
-          let slide = 0;
-          if (sp > 8) { slide = Math.atan2(o.y - oy, o.x - ox) - o.a; slide = Math.abs(Math.atan2(Math.sin(slide), Math.cos(slide))); }
-          o.slideS = (o.slideS || 0) + ((slide > 0.3 && slide < 1.4 ? 1 : 0) - (o.slideS || 0)) * Math.min(1, dt * 6);
-          o.car.animate(sp, Math.max(-1, Math.min(1, -da * 8)), 0, 0, dt, { drift: o.slideS > 0.5 ? 1 : 0 });
-        }
-      }
+      // les autres karts (interpolés), fusées, confettis
+      drawOthers(dt);
+      drawRockets();
+      drawConfetti(dt);
 
       placeCamera(false, dt);
       // tests seulement (?fpstest) : caméra libre pour les captures vues du ciel
@@ -1007,20 +1326,193 @@ export default {
     }
     raf = requestAnimationFrame(frame);
 
+    // État envoyé 20 fois par seconde : position, vitesse (pour l'interpolation chez les autres) et
+    // drapeaux d'état : 1 dérapage, 2-4 palier, 8 turbo, 16 bouclier, 32 tête-à-queue, 64 figure, 128 méga, 256 aspiration.
+    function myFlags() {
+      return (me.driftDir ? 1 | (Math.min(3, me.phys.tier) << 1) : 0) | (me.boostT > 0 ? 8 : 0) | (me.shieldT > 0 ? 16 : 0)
+        | (me.spinT > 0 ? 32 : 0) | (me.trickT > 0 ? 64 : 0) | (me.megaT > 0 ? 128 : 0) | (me.slipT > 0.3 ? 256 : 0);
+    }
+    function posMsg(a = 'pos') {
+      return { a, x: Math.round(me.x * 10) / 10, y: Math.round(me.y * 10) / 10, ang: Math.round(me.a * 1000) / 1000, p: Math.round(progress() * 1000) / 1000, z: Math.round(me.z * 10) / 10, vx: Math.round(me.vx), vy: Math.round(me.vy), f: myFlags() };
+    }
     sendTimer = setInterval(() => {
-      if (track) api.send({ a: 'pos', x: me.x, y: me.y, ang: me.a, p: progress(), z: Math.round(me.z * 10) / 10 });
-    }, 1000 / 15);
+      if (track && !paused) api.send(posMsg());
+    }, 50);
 
-    if (TEST) window.__turbo = { me, keys, others, oils, look, camera, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    // ---------- pause et réglages ----------
+    const solo = () => grid.filter((id) => !bots.has(id)).length <= 1;
+    function slider(label, min, max, stepV, value, fmt, onInput) {
+      const row = el('label', 'row');
+      const out = el('output', null, fmt(value));
+      const inp = el('input');
+      Object.assign(inp, { type: 'range', min, max, step: stepV, value });
+      inp.addEventListener('input', () => { const v = Number(inp.value); out.textContent = fmt(v); onInput(v); });
+      row.append(el('span', null, label), inp, out);
+      return row;
+    }
+    const pct = (v) => `${Math.round(v * 100)} %`;
+    function buildPauseMenu() {
+      const card = el('div', 'card');
+      const note = el('p', 'note');
+      const resume = el('button', 't-btn primary', 'Reprendre');
+      resume.addEventListener('click', () => closeMenu());
+      const camSel = el('select');
+      ['Derrière', 'Plus loin', 'Capot'].forEach((t, i) => { const o = el('option', null, t); o.value = String(i); camSel.append(o); });
+      camSel.value = String(camMode);
+      camSel.addEventListener('change', () => { camMode = Number(camSel.value); settings.cam = camMode; saveSettings(); });
+      const camRow = el('label', 'row');
+      camRow.append(el('span', null, 'Caméra'), camSel);
+      const quit = el('button', 't-btn ghost', 'Quitter la partie');
+      quit.addEventListener('click', () => api.leave());
+      card.append(
+        el('h2', null, 'Pause'), note, resume,
+        slider('Sensibilité souris', 0.3, 2, 0.05, settings.sens, (v) => `× ${v.toFixed(2)}`, (v) => { settings.sens = v; saveSettings(); }),
+        slider('Musique', 0, 1, 0.05, settings.music, pct, (v) => { settings.music = v; music?.setVolume(v); saveSettings(); }),
+        slider('Effets sonores', 0, 1, 0.05, settings.sfx, pct, (v) => { settings.sfx = v; driftFx?.sound.setVolume(v); saveSettings(); }),
+        camRow, quit,
+      );
+      pauseBox.append(card);
+      pauseBox.addEventListener('pointerdown', (e) => { if (e.target === pauseBox) closeMenu(); });
+      return { note, camSel };
+    }
+    const pauseUi = buildPauseMenu();
+    function openMenu() {
+      if (menuOpen) return;
+      menuOpen = true;
+      blur();
+      look.drag = false;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      pauseUi.camSel.value = String(camMode);
+      const stop = solo() && !me.finished;
+      pauseUi.note.textContent = stop ? 'La course est arrêtée.' : 'La course continue pendant que tu règles !';
+      pauseBox.hidden = false;
+      if (stop) {
+        paused = true;
+        pauseAt = Date.now();
+        pauseSrv = srvNow();
+        api.send({ a: 'pause', on: true });
+        music?.stop();
+        driftFx?.sound.mute();
+      }
+    }
+    function closeMenu() {
+      if (!menuOpen) return;
+      menuOpen = false;
+      pauseBox.hidden = true;
+      if (paused) {
+        // le chronomètre reprend où il était (le serveur confirme avec « resume »)
+        const delta = Date.now() - pauseAt;
+        startAt += delta;
+        me.lapStart += delta;
+        const dS = srvNow() - pauseSrv;
+        for (const r of rockets.values()) r.at += dS;
+        paused = false;
+        api.send({ a: 'pause', on: false });
+        music?.start(trackIndex);
+      }
+    }
+    const togglePause = () => (menuOpen ? closeMenu() : openMenu());
+    pauseBtn.addEventListener('click', () => togglePause());
+
+    // ---------- vote du circuit ----------
+    const thumbs = new Map();
+    function trackThumb(k) {
+      if (thumbs.has(k)) return thumbs.get(k);
+      const t = buildTrack(TRACKS[k]);
+      const c = document.createElement('canvas');
+      c.width = 200; c.height = 130;
+      const g = c.getContext('2d'), b = t.box, pad = 14;
+      const sc = Math.min((c.width - pad * 2) / (b.maxX - b.minX), (c.height - pad * 2) / (b.maxY - b.minY));
+      const ox = (c.width - (b.maxX - b.minX) * sc) / 2 - b.minX * sc, oy = (c.height - (b.maxY - b.minY) * sc) / 2 - b.minY * sc;
+      g.setTransform(sc, 0, 0, sc, ox, oy);
+      g.lineJoin = 'round';
+      g.beginPath();
+      t.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.closePath();
+      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 16 / sc; g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 9 / sc; g.stroke();
+      if (t.sc) {
+        g.beginPath();
+        t.sc.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.setLineDash([10 / sc, 8 / sc]); g.strokeStyle = '#ffd678'; g.lineWidth = 5 / sc; g.stroke(); g.setLineDash([]);
+      }
+      g.fillStyle = '#c8ff3d';
+      g.beginPath(); g.arc(t.pts[0][0], t.pts[0][1], 7 / sc, 0, 7); g.fill();
+      const url = c.toDataURL();
+      thumbs.set(k, url);
+      return url;
+    }
+    function renderVote() {
+      const v = voteState;
+      if (!v) return;
+      const mine = v.votes?.[api.me];
+      const card = el('div', 'card');
+      const timer = el('p', 'timer');
+      card.append(el('h2', null, 'Choisis le circuit'), timer);
+      const list = el('div', 'tracks');
+      const who = (k) => Object.entries(v.votes || {}).filter(([, kk]) => kk === k).map(([id]) => v.names?.[id] || '?');
+      const addCard = (k, title, art, recTxt) => {
+        const b = el('button', 'tv' + (mine === k ? ' on' : ''));
+        b.append(art, el('b', null, title));
+        if (recTxt) b.append(el('small', null, recTxt));
+        const w = who(k);
+        if (w.length) b.append(el('span', 'who', w.join(', ')));
+        b.addEventListener('click', () => api.send({ a: 'vote', k }));
+        list.append(b);
+      };
+      TRACKS.forEach((T, k) => {
+        const img = el('img');
+        img.src = trackThumb(k);
+        img.alt = '';
+        const rec = records[T.name];
+        addCard(k, T.name, img, rec?.lap ? `Record : ${fmtTime(rec.lap)}` : '');
+      });
+      addCard(-1, 'Au hasard', el('div', 'rnd', '?'), '');
+      card.append(list);
+      // adversaires ordinateur (l'hôte choisit)
+      const botRow = el('div', 'bots');
+      if (v.host === api.me && v.maxBots > 0) {
+        const out = el('output', null, String(v.bots));
+        const inp = el('input');
+        Object.assign(inp, { type: 'range', min: 0, max: v.maxBots, step: 1, value: v.bots });
+        inp.addEventListener('input', () => { out.textContent = inp.value; });
+        inp.addEventListener('change', () => api.send({ a: 'bots', n: Number(inp.value) }));
+        botRow.append(el('span', null, 'Adversaires ordinateur'), inp, out);
+      } else botRow.append(el('span', null, v.bots ? `Adversaires ordinateur : ${v.bots}` : "Pas d'adversaire ordinateur"));
+      card.append(botRow);
+      voteBox.replaceChildren(card);
+      const tick = () => {
+        const left = Math.max(0, Math.ceil((v.endsIn - (Date.now() - v.recvAt)) / 1000));
+        timer.textContent = mine === undefined ? `Vote : ${left} s` : `Vote enregistré · départ dans ${left} s au plus`;
+      };
+      tick();
+      clearInterval(voteTimer);
+      voteTimer = setInterval(tick, 250);
+    }
+
+    if (TEST) window.__turbo = { me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
 
     return {
       onMessage(d) {
-        if (d.type === 'init') {
+        if (d.type === 'vote') {
+          voteState = { ...d, recvAt: Date.now() };
+          voteBox.hidden = false;
+          // en test seulement : ?track=N vote tout seul, ?bots=N règle l'ordinateur
+          if (TEST && !testVoted) {
+            testVoted = true;
+            const q = new URLSearchParams(location.search);
+            if (q.has('bots') && d.host === api.me) api.send({ a: 'bots', n: Number(q.get('bots')) });
+            if (q.has('track')) api.send({ a: 'vote', k: Number(q.get('track')) % TRACKS.length });
+          }
+          renderVote();
+        } else if (d.type === 'init') {
           const first = !track;
-          // (en test seulement : ?track=N force le circuit affiché)
-          const forced = TEST ? new URLSearchParams(location.search).get('track') : null;
-          trackIndex = forced !== null ? Number(forced) % TRACKS.length : d.track;
+          voteBox.hidden = true;
+          clearInterval(voteTimer);
+          trackIndex = d.track;
           track = buildTrack(TRACKS[trackIndex]);
+          bots = new Set(d.bots || []);
+          if (d.srvT != null) clockOff = d.srvT - performance.now();
           laps = d.laps;
           grid = d.grid;
           names = d.names;
@@ -1040,27 +1532,60 @@ export default {
             respawn(me, track);
             me.cp1 = me.idx > track.N / 3;
             me.cp2 = me.idx > (2 * track.N) / 3;
+            me.started = true;
+            me.lapStart = Date.now();
             prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
           } else {
             placeOnGrid();
           }
-          if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); }
+          if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); specT = 1; }
           if (first) setupWorld();
+          else if (music && !paused) music.start(trackIndex);
           for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
+          for (const r of d.rockets || []) addRocket(r.id, r);
         } else if (d.type === 'cars') {
+          // horloge du serveur : on garde l'écart le plus favorable (le paquet le moins retardé),
+          // on suit lentement les dérives, et l'on repart de zéro après un gros saut
+          const off = d.t - performance.now();
+          if (clockOff === null || Math.abs(off - clockOff) > 1000) clockOff = off;
+          else clockOff += (off - clockOff) * (off > clockOff ? 0.3 : 0.02);
           const seen = new Set();
-          for (const [id, x, y, a, p, z = 0] of d.c) {
+          for (const [id, x, y, a, p, z = 0, vx = 0, vy = 0, f = 0, ts = d.t] of d.c) {
             if (id === api.me) continue;
             seen.add(id);
             let o = others.get(id);
-            if (!o) { o = { x, y, a, z }; others.set(id, o); }
-            if (Math.hypot(o.x - x, o.y - y) > 400) { o.x = x; o.y = y; o.a = a; o.z = z; }
-            o.tx = x; o.ty = y; o.ta = a; o.tz = z; o.p = p;
+            if (!o) { o = { x, y, a, z, vx, vy, f, buf: [] }; others.set(id, o); }
+            o.p = p;
+            const L = o.buf[o.buf.length - 1];
+            if (!L || ts > L.t) {
+              o.buf.push({ t: ts, x, y, a, z, vx, vy, f });
+              if (o.buf.length > 24) o.buf.shift();
+            } else if (ts === L.t) L.f = f;
           }
           for (const [id, o] of others) {
             if (seen.has(id)) continue;
             if (o.car) { circuit.scene.remove(o.car.root); o.car.dispose(); o.tag.material.map.dispose(); o.tag.material.dispose(); }
             others.delete(id);
+          }
+        } else if (d.type === 'fix') {
+          // le serveur a refusé un déplacement impossible : retour à la dernière position acceptée
+          me.x = d.x; me.y = d.y; me.a = d.a; me.z = d.z || 0;
+          me.vx = me.vy = 0; me.vz = 0; me.air = false; me.gPrev = me.z; me.sc = false;
+          me.phys.u = 0; me.phys.v = 0; me.phys.a = me.a; lastU = 0;
+          me.idx = nearest(track, me.x, me.y).i;
+          prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+        } else if (d.type === 'resume') {
+          const ns = Date.now() + d.startIn;
+          me.lapStart += ns - startAt;
+          startAt = ns;
+        } else if (d.type === 'rocket') {
+          addRocket(d.id, d);
+        } else if (d.type === 'rocketGone') {
+          const r = rockets.get(d.id);
+          if (r) {
+            const p = rocketAt(track, r, (srvNow() - r.at) / 1000);
+            burst(p.x * S, p.h, p.y * S);
+            removeRocket(d.id);
           }
         } else if (d.type === 'oil') {
           addOil(d.id, d.x, d.y, d.by, d.z || 0);
@@ -1089,8 +1614,8 @@ export default {
           if (d.id === api.me) {
             me.place = d.place;
             me.finishTime = d.time;
-          } else {
-            api.toast(`${d.name} a fini ${place(d.place)} !`);
+          } else if (!d.bot || d.place === 1) {
+            api.toast(`${d.name}${d.bot ? ' (ordi)' : ''} a fini ${place(d.place)} !`);
           }
         }
       },
@@ -1101,7 +1626,13 @@ export default {
         document.documentElement.classList.remove('turbo-on');
         if (document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
         clearInterval(sendTimer);
+        clearInterval(voteTimer);
         clearTimeout(bigTimer);
+        clearTimeout(lapMsgTimer);
+        music?.dispose();
+        for (const id of [...rockets.keys()]) removeRocket(id);
+        for (const c of confetti) { c.pts.geometry.dispose(); c.pts.material.dispose(); }
+        if (rocketParts) { for (const g of rocketParts.geos) g.dispose(); rocketParts.pink.dispose(); rocketParts.yellow.dispose(); rocketParts.fire.dispose(); rocketParts.glow.dispose(); }
         ro.disconnect();
         window.removeEventListener('keydown', kd);
         window.removeEventListener('keyup', ku);
