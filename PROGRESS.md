@@ -19,9 +19,10 @@ dans cette même session). À annuler quand tout est terminé.
 | B — Station : nouveau style | non fait (garde son rendu actuel, voir problèmes ouverts) |
 | B — revue indépendante (sous-agent) | faite, 6 points sur 7 corrigés |
 | C1 — drift | fait |
-| C2 — circuit 1 | à faire |
-| C2 — circuit 2 | à faire |
-| C2 — circuit 3 | à faire |
+| C2 — plan des sections | fait (voir plus bas) |
+| C2 — Côte ensoleillée | en cours |
+| C2 — Canyon du coucher de soleil | à faire |
+| C2 — Ville de nuit néon | à faire |
 | Revue finale | à faire |
 
 ## A — souris de l'Arène : fait
@@ -200,10 +201,73 @@ Pilote automatique dans le vrai jeu (navigateur), un tour complet :
 | 3 | avec drift | 0 | 19 | 79 km/h |
 | 3 | sans drift | 0 | 7 | 77 km/h |
 
+### Revue indépendante de C1 (sous-agent) : corrigée
+1. **Marche arrière instable** (forces des pneus inversées en recul : le kart finissait de travers) : la marche arrière
+   utilise maintenant le modèle « suit ses roues », stable. Nouveau test : recul droit et braqué, jamais > 3° de dérive.
+2. **Vitesse max 13 % trop basse** (25 m/s au lieu de 28,7) : la résistance au roulement ne freine plus quand on
+   accélère. Nouveau test : la vitesse max est atteinte à ± 2 %.
+3. **Coup de lacet après un choc en dérapage** : un changement de vitesse venu d'un mur ou d'un autre kart remet à zéro
+   la mesure de rotation de la trajectoire. Nouveau test (lacet maxi 2,6 rad/s au lieu de ~5,8).
+4. **Crissement bloqué si l'onglet est caché** : le son est coupé quand l'onglet passe en arrière-plan.
+5. **Pas de son sur téléphone** : le son démarre aussi au relâcher du doigt, et se relance s'il était suspendu.
+6. **Garde-fou NaN incomplet** : remet aussi la rotation de trajectoire, la jauge et les dérives. Test étendu.
+7. **Tête-à-queue (huile) affiché comme un dérapage** : pas d'entrée en dérapage pendant un tête-à-queue forcé. Test.
+8. Marche arrière : le volant agit de nouveau comme sur une vraie voiture (le nez part à l'opposé). Test.
+9. Relâcher S en marche arrière arrêtait net le kart : il roule maintenant jusqu'à l'arrêt.
+10. Caméra en dérapage : elle se décale bien vers l'intérieur du virage (signe corrigé).
+11. Pas de son ni de vibration de mini-turbo après l'arrivée (aucun turbo n'est donné).
+12. Les autres joueurs font maintenant des étincelles quand ils glissent (angle entre leur nez et leur trajectoire).
+Pilote automatique après correctifs : circuit 1, un tour, 97 km/h de moyenne, aucune erreur.
+
 ### À valider à la main
 - Le ressenti : est-ce trop facile / trop glissant ? (réglages dans `TUNING`, en haut de `drift.js`).
 - Le son du crissement (volume, hauteur) et la vibration sur un vrai téléphone.
 - La caméra en drift (décalage, tremblement) : pas trop gênante ?
+
+## C2 — 3 nouveaux circuits : plan des sections (écrit avant le code)
+
+Principe technique (même architecture réseau : chaque navigateur calcule sa voiture, le serveur relaie) :
+- La physique reste en 2D pour la conduite (modèle de pneus de C1) ; on ajoute une **hauteur** : chaque point du tracé
+  a une altitude, un dévers (route penchée) et un type de sol. La voiture a une altitude et une vitesse verticale :
+  elle suit le sol, décolle si le sol se dérobe (bosse, tremplin), retombe sous la gravité.
+- Pente : la gravité freine en montée et pousse en descente. Dévers : la route penchée tient mieux en virage.
+- Sol : asphalte, terre (tient et accélère moins), herbe / sable hors piste (ralentit, comme avant).
+- Bords : mur visible, mur invisible (falaise, immeubles), ou **vide** (zone de danger : on tombe).
+- Chute ou vide : retour au **dernier point de contrôle** (touche R aussi, bouton ↺ sur téléphone).
+- Raccourci : un second ruban, plus étroit, qui quitte la piste et la rejoint ; le mur s'ouvre à ses deux bouts.
+- Ponts en « 8 » : la piste se croise elle-même à deux hauteurs ; la recherche du point le plus proche reste
+  autour de la position précédente, donc pas de confusion entre le dessus et le dessous.
+- Lisibilité : vibreurs, bandes rouges et blanches aux zones de danger, panneaux (danger, saut, raccourci),
+  portiques de points de contrôle qui s'allument, ligne de départ, plaques de boost avec flèches qui défilent.
+
+### Circuit 4 — Côte ensoleillée (facile : large, beaucoup de dégagement)
+1. Départ : longue ligne droite rapide, 2 plaques de boost.
+2. Grand virage à droite relevé (dévers) qui monte vers la falaise.
+3. Bosse avec tremplin et zone d'atterrissage balisée (jaune et noir).
+4. Route de corniche au-dessus de la mer (murs côté mer), pont sur une crique.
+5. Tunnel à travers le cap.
+6. Épingle à gauche en descente, puis S rapide vers la ligne.
+7. Raccourci risqué : une jetée étroite sans barrière au-dessus de l'eau qui coupe la baie (tomber = retour au point de contrôle).
+
+### Circuit 5 — Canyon du coucher de soleil (moyen : plus étroit, terre, circuit en 8)
+1. Départ sur le plat du canyon, ligne droite.
+2. Section en terre battue (adhérence plus faible), S entre les rochers.
+3. Montée vers le pont : la piste passe **au-dessus d'elle-même** (circuit en 8).
+4. Grand virage relevé, puis tunnel dans la roche.
+5. Saut par-dessus un lit de rivière à sec (zone d'atterrissage).
+6. Épingle serrée, descente sous le pont, retour à la ligne.
+7. Raccourci risqué : tremplin au-dessus d'une ravine (trop lent = chute).
+
+### Circuit 6 — Ville de nuit néon (difficile : étroit, peu de dégagement, épingles et chicanes)
+1. Départ sur une avenue éclairée, ligne droite avec boost.
+2. Chicane serrée (S), puis épingle à droite.
+3. Bretelle qui monte : **passage supérieur** au-dessus de l'avenue (circuit en 8).
+4. Virage relevé rapide, tunnel sous un immeuble.
+5. Tremplin en haut d'une rampe de parking, atterrissage balisé.
+6. Deuxième épingle, chicane finale, ligne.
+7. Raccourci risqué : ruelle étroite avec un saut au-dessus d'un canal.
+
+Les 3 circuits actuels restent (6 au total, le serveur tire au sort parmi les 6).
 
 ## Décisions prises à ta place
 

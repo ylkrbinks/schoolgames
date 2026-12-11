@@ -254,6 +254,7 @@ export default {
       gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
       item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0) };
     let prevX = 0, prevY = 0, prevA = 0; // état au pas précédent (affichage interpolé)
+    let lastU = 0; // vitesse avant (m/s) à la fin du pas précédent
     const view = { x: 0, y: 0, a: 0 }; // position affichée (interpolée)
     let driftFx = null, shake = 0, camSide = 0, camYaw = 0, debugOn = false;
     const cubeT = []; // temps avant le retour de chaque cube
@@ -281,12 +282,15 @@ export default {
     window.addEventListener('keydown', kd);
     window.addEventListener('keyup', ku);
     window.addEventListener('blur', blur);
+    const onVis = () => { if (document.hidden) { blur(); driftFx?.sound.mute(); } };
+    document.addEventListener('visibilitychange', onVis);
 
     function touchBtn(label, key, cls = '') {
       const b = el('button', cls, label);
       const set = (v) => (e) => { e.preventDefault(); keys[key] = v; b.classList.toggle('on', v); if (v) driftFx?.sound.start(); };
       b.addEventListener('pointerdown', set(true));
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, set(false));
+      b.addEventListener('pointerup', () => driftFx?.sound.start());
       return b;
     }
     const gl = el('div', 'grp'), gr = el('div', 'grp');
@@ -344,7 +348,7 @@ export default {
       // la vitesse a pu changer hors de la physique (mur, autre kart, reprise) : on repart de vx, vy
       P.a = me.a;
       setWorldVel(P, me.vx * S, me.vy * S);
-      if (P.u < 0 && !(racing && keys.down)) P.u = 0; // un choc ne fait jamais reculer : seul le frein le fait
+      if (P.u < 0 && lastU >= 0 && !(racing && keys.down)) P.u = 0; // un choc ne fait jamais reculer : seul le frein le fait
 
       const near = nearest(track, me.x, me.y, me.idx);
       const onRoad = near.dist <= W + 14; // les vibreurs comptent comme la route
@@ -399,11 +403,13 @@ export default {
         grip: onRoad ? 1 : 0.8, // l'herbe tient moins
         accelMul: boosting ? 2 : 1,
         drag: spinning ? 2.6 : me.finished ? 2 : 0,
+        noDrift: spinning,
       });
-      for (const ev of P.events) driftEvent(ev);
+      for (const ev of P.events) driftEvent(ev, racing);
       if (P.boostOut) { if (racing) me.boostT = Math.max(me.boostT, P.boostOut); P.boostOut = 0; }
-      me.driftDir = P.state === 'drift' ? P.dir : 0;
+      me.driftDir = P.state === 'drift' && !spinning ? P.dir : 0;
       me.a = P.a;
+      lastU = P.u;
 
       // Aide à la conduite : hors de la route, si on ne braque pas vers elle, le kart se remet doucement dans l'axe.
       if (racing && !onRoad && !spinning && !me.driftDir && P.u / S > 60) {
@@ -562,10 +568,10 @@ export default {
       return me.driftDir ? me.phys.tier : 0;
     }
     // Retour du dérapage : son, vibration (téléphone), petit flash de couleur
-    function driftEvent(ev) {
+    function driftEvent(ev, racing) {
       const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* non pris en charge */ } };
       if (ev === 'tier') { driftFx?.sound.chime(me.phys.tier); vib(18); }
-      else if (ev === 'exit' && me.phys.boostOut) { driftFx?.sound.whoosh(TUNING.tierBoost.indexOf(me.phys.boostOut) + 1 || 1); vib([25, 30, 25]); shake = Math.max(shake, 0.35); }
+      else if (ev === 'exit' && me.phys.boostOut && racing) { driftFx?.sound.whoosh(TUNING.tierBoost.indexOf(me.phys.boostOut) + 1 || 1); vib([25, 30, 25]); shake = Math.max(shake, 0.35); }
       else if (ev === 'spin') vib(60);
     }
 
@@ -605,7 +611,7 @@ export default {
       // vers l'intérieur du virage : on voit où l'on va et l'angle du kart.
       const drifting = me.driftDir !== 0;
       const yawTarget = drifting ? P.beta * 0.55 : 0;
-      const sideTarget = drifting ? -me.driftDir * Math.min(1, Math.abs(P.beta) / 0.7) * 0.9 : 0;
+      const sideTarget = drifting ? me.driftDir * Math.min(1, Math.abs(P.beta) / 0.7) * 0.9 : 0;
       const ks = instant ? 1 : 1 - Math.exp(-dt * 4);
       camYaw += (yawTarget - camYaw) * ks;
       camSide += (sideTarget - camSide) * ks;
@@ -830,7 +836,10 @@ export default {
           o.car.root.position.set(o.x * S, 0, o.y * S);
           o.car.root.rotation.y = yawOf(o.a);
           const sp = dt > 0 ? (Math.hypot(o.x - ox, o.y - oy) / dt) * S : 0;
-          o.car.animate(sp, Math.max(-1, Math.min(1, -da * 8)), 0, 0, dt);
+          let slide = 0;
+          if (sp > 8) { slide = Math.atan2(o.y - oy, o.x - ox) - o.a; slide = Math.abs(Math.atan2(Math.sin(slide), Math.cos(slide))); }
+          o.slideS = (o.slideS || 0) + ((slide > 0.3 && slide < 1.4 ? 1 : 0) - (o.slideS || 0)) * Math.min(1, dt * 6);
+          o.car.animate(sp, Math.max(-1, Math.min(1, -da * 8)), 0, 0, dt, { drift: o.slideS > 0.5 ? 1 : 0 });
         }
       }
 
@@ -925,6 +934,7 @@ export default {
         window.removeEventListener('keydown', kd);
         window.removeEventListener('keyup', ku);
         window.removeEventListener('blur', blur);
+        document.removeEventListener('visibilitychange', onVis);
         for (const o of others.values()) o.car?.dispose();
         myCar?.dispose();
         driftFx?.dispose();

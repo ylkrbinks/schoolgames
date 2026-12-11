@@ -115,7 +115,7 @@ function subStep(c, input, dt, env, T) {
   // Volant : angle maxi qui diminue avec la vitesse
   const k = clamp(speed / top, 0, 1);
   const steerMax = T.steerLow + (T.steerHigh - T.steerLow) * Math.sqrt(k);
-  const want = steerIn * steerMax * (c.u < -0.5 ? -1 : 1);
+  const want = steerIn * steerMax;
   c.delta += clamp(want - c.delta, -T.steerRate * dt, T.steerRate * dt);
 
   // Adhérence arrière visée : coup de frein à main, frein à main tenu en dérapage, virage serré à haute vitesse
@@ -129,32 +129,32 @@ function subStep(c, input, dt, env, T) {
 
   // Force longitudinale (assistée) : gaz, frein, marche arrière
   let ax = 0;
-  if (thr > 0) ax += T.accel * (env.accelMul ?? 1) * thr * Math.max(0, 1 - Math.max(0, c.u) / (top * 1.15));
+  if (thr > 0 && c.u < top) ax += T.accel * (env.accelMul ?? 1) * thr * Math.max(0, 1 - Math.max(0, c.u) / (top * 1.15));
   if (brk > 0) {
     if (c.u > 0.4) ax -= T.brake * brk;
     else if (c.u > -T.reverseSpeed) ax -= T.accel * 0.5 * brk; // à l'arrêt : marche arrière
   }
   if (hb && c.u > 0 && c.hbT < T.kickTime) ax -= T.handbrakeDrag;
   if (c.u > top) ax -= (c.u - top) * 2.5; // au-dessus de la vitesse max (après un turbo) : retour doux
-  ax -= c.u * (T.rolling + (env.drag || 0) + (thr > 0 || brk > 0 ? 0 : T.coast));
+  ax -= c.u * ((thr > 0 ? 0 : T.rolling) + (env.drag || 0) + (thr > 0 || brk > 0 ? 0 : T.coast));
 
   const Fzf = m * T.g * T.cgRear / L, Fzr = m * T.g * T.cgFront / L;
   // Part de l'adhérence arrière déjà prise par l'accélération (cercle d'adhérence)
   const used = clamp(Math.abs(ax * m) / (T.rear.mu * Fzr * surf) * 0.45, 0, 0.9);
   const rearCap = Math.sqrt(1 - used * used);
 
-  if (Math.abs(c.u) < T.lowSpeed && !drifting) {
-    // Basse vitesse : le kart suit ses roues (pas de dérive), aucune instabilité possible
+  if ((Math.abs(c.u) < T.lowSpeed || c.u < -0.5) && !drifting) {
+    // Basse vitesse et marche arrière : le kart suit ses roues (pas de dérive), aucune instabilité possible
     c.u += ax * dt;
     c.v *= Math.exp(-12 * dt);
     c.r = (c.u * Math.tan(c.delta)) / L;
     c.slipF = c.slipR = 0;
   } else {
-    const us = Math.max(Math.abs(c.u), 1.5) * Math.sign(c.u || 1);
-    c.slipF = Math.atan2(c.v + T.cgFront * c.r, Math.abs(us)) - c.delta * Math.sign(us);
-    c.slipR = Math.atan2(c.v - T.cgRear * c.r, Math.abs(us));
-    const Fyf = -tyreCurve(c.slipF, T.front) * Fzf * surf * Math.sign(us);
-    const Fyr = -tyreCurve(c.slipR, T.rear) * Fzr * surf * c.rearGrip * rearCap * Math.sign(us);
+    const us = Math.max(Math.abs(c.u), 1.5);
+    c.slipF = Math.atan2(c.v + T.cgFront * c.r, us) - c.delta;
+    c.slipR = Math.atan2(c.v - T.cgRear * c.r, us);
+    const Fyf = -tyreCurve(c.slipF, T.front) * Fzf * surf;
+    const Fyr = -tyreCurve(c.slipR, T.rear) * Fzr * surf * c.rearGrip * rearCap;
     const cd = Math.cos(c.delta), sd = Math.sin(c.delta);
     const du = ax - (Fyf * sd) / m + c.v * c.r;
     const dv = (Fyf * cd + Fyr) / m - c.u * c.r;
@@ -208,7 +208,7 @@ function subStep(c, input, dt, env, T) {
   c.stateT += dt;
   if (c.state === 'grip' || c.state === 'recover') {
     const ready = c.state === 'grip' || c.stateT > 0.3;
-    if (ready && c.u > T.driftMinSpeed && (ang > T.driftEnter || (hb && Math.abs(steerIn) > 0.3))) {
+    if (ready && !env.noDrift && c.u > T.driftMinSpeed && (ang > T.driftEnter || (hb && Math.abs(steerIn) > 0.3))) {
       c.state = 'drift';
       c.dir = ang > 0.08 ? -Math.sign(c.beta) : Math.sign(steerIn || c.r || 1);
       c.stateT = 0; c.gauge = 0; c.tier = 0; c.peak = 0; c.exitT = 0;
@@ -240,9 +240,10 @@ function subStep(c, input, dt, env, T) {
   }
 
   // Garde-fous : une valeur invalide (division par zéro…) remet l'état précédent, à l'arrêt en lacet
-  if (!Number.isFinite(c.a + c.u + c.v + c.r + c.delta + c.rearGrip)) {
+  if (!Number.isFinite(c.a + c.u + c.v + c.r + c.delta + c.rearGrip + c.vRot + c.gauge)) {
     c.a = Number.isFinite(prev.a) ? prev.a : 0; c.u = Number.isFinite(prev.u) ? prev.u : 0;
     c.v = 0; c.r = 0; c.delta = 0; c.rearGrip = 1; c.state = 'grip'; c.dir = 0;
+    c.vRot = 0; c.vh = undefined; c.slipF = c.slipR = 0; c.beta = 0; c.gauge = 0; c.tier = 0; c.stateT = 0;
   }
 }
 
@@ -254,6 +255,8 @@ export function worldVel(c) {
 // Reprend la vitesse du monde (après un choc contre un mur, une voiture…)
 export function setWorldVel(c, vx, vy) {
   const fx = Math.cos(c.a), fy = Math.sin(c.a);
-  c.u = vx * fx + vy * fy;
-  c.v = -vx * fy + vy * fx;
+  const u = vx * fx + vy * fy, v = -vx * fy + vy * fx;
+  if (Math.abs(u - c.u) + Math.abs(v - c.v) > 0.05) { c.vh = undefined; c.vRot = c.r; }
+  c.u = u;
+  c.v = v;
 }

@@ -1,5 +1,5 @@
 // Tests sans navigateur du modèle de pneus et du dérapage (public/js/games/course/drift.js) : node tests/drift.test.mjs
-import { createCar, stepCar, worldVel, tyreCurve, TUNING } from '../public/js/games/course/drift.js';
+import { createCar, stepCar, worldVel, setWorldVel, tyreCurve, TUNING } from '../public/js/games/course/drift.js';
 
 const TOP = 28.7; // m/s : vitesse max du jeu (430 unités × 1/15)
 let failed = 0;
@@ -120,10 +120,62 @@ for (const side of [1, -1]) {
   check(Number.isFinite(car.u + car.v + car.r + car.a), 'un pas de 5 s ne donne pas de NaN');
   car.v = NaN;
   stepCar(car, { throttle: 1 }, 1 / 60, { top: TOP });
-  check(Number.isFinite(car.u + car.v + car.r + car.a), 'une vitesse invalide est remise à une valeur sûre');
+  check(Number.isFinite(car.u + car.v + car.r + car.a + car.vRot), 'une vitesse invalide est remise à une valeur sûre (rotation de la vitesse comprise)');
+  // après la remise à zéro, on peut de nouveau déraper normalement
+  const ok = drive([[3, { throttle: 1 }], [1.5, { throttle: 1, steer: 1, handbrake: true }]], 60, car).log;
+  check(ok.filter((p) => p.events.includes('enter')).length === 1 && ok[ok.length - 1].state === 'drift', 'après une valeur invalide, le dérapage fonctionne encore (une seule entrée)');
   const still = createCar(0);
   stepCar(still, { throttle: 0, brake: 0 }, 1 / 60, { top: TOP });
   check(still.u === 0 && still.state === 'grip', 'à l\'arrêt, sans commande, rien ne bouge');
+}
+
+// 7. Vitesse de pointe : la vitesse max du jeu est bien atteinte, sans la dépasser
+{
+  const { log } = drive([[8, { throttle: 1 }]]);
+  const top = log[log.length - 1].u;
+  console.log(`Vitesse de pointe : ${top.toFixed(2)} m/s (max du jeu ${TOP})`);
+  check(top > TOP * 0.98 && top < TOP * 1.02, 'la vitesse max est atteinte (± 2 %)');
+}
+
+// 8. Marche arrière : stable, braquage comme une vraie voiture, jamais au-delà de la vitesse de recul
+{
+  for (const steer of [0, 1, -1]) {
+    const car = createCar(0.7); // cap quelconque : le jeu repasse par setWorldVel à chaque pas
+    let maxSlip = 0, maxSpeed = 0, spun = false;
+    for (let i = 0; i < 300; i++) {
+      const [vx, vy] = worldVel(car);
+      setWorldVel(car, vx, vy);
+      stepCar(car, { brake: 1, steer }, 1 / 60, { top: TOP });
+      if (car.events.includes('spin')) spun = true;
+      if (i > 60) { maxSlip = Math.max(maxSlip, Math.abs(car.beta)); maxSpeed = Math.max(maxSpeed, Math.hypot(car.u, car.v)); }
+    }
+    const turn = car.a - 0.7;
+    check(!spun && deg(maxSlip) < 3 && maxSpeed <= TUNING.reverseSpeed + 0.01, `marche arrière (volant ${steer}) : stable (dérive ${deg(maxSlip).toFixed(1)}°, ${maxSpeed.toFixed(1)} m/s)`);
+    if (steer) check(Math.sign(turn) === -steer, `marche arrière (volant ${steer}) : le nez part du côté opposé au volant, comme une vraie voiture`);
+  }
+}
+
+// 9. Choc en plein dérapage (vitesse changée hors du modèle) : pas de coup de lacet
+{
+  const car = createCar(0);
+  drive([[3, { throttle: 1 }], [1.2, { throttle: 1, steer: 1, handbrake: true }]], 60, car);
+  const [vx, vy] = worldVel(car);
+  const c = Math.cos(0.6), s = Math.sin(0.6);
+  setWorldVel(car, vx * c - vy * s, vx * s + vy * c); // la vitesse tourne de 0,6 rad (mur)
+  let peak = 0;
+  for (let i = 0; i < 30; i++) { stepCar(car, { throttle: 1, steer: 1, handbrake: true }, 1 / 60, { top: TOP }); peak = Math.max(peak, Math.abs(car.r)); }
+  console.log(`Choc pendant le dérapage : lacet maxi ${peak.toFixed(2)} rad/s`);
+  check(peak < 3.5, 'un choc ne donne pas de coup de lacet brutal (< 3,5 rad/s)');
+}
+
+// 10. Tête-à-queue forcé (huile) : pas d'entrée en dérapage
+{
+  const car = createCar(0);
+  drive([[3, { throttle: 1 }]], 60, car);
+  car.r = 4;
+  let entered = false;
+  for (let i = 0; i < 60; i++) { stepCar(car, {}, 1 / 60, { top: TOP, noDrift: true }); if (car.events.includes('enter')) entered = true; }
+  check(!entered, 'pendant un tête-à-queue forcé, le dérapage ne démarre pas');
 }
 
 console.log(failed ? `\n${failed} vérification(s) en échec` : '\nDérapage : tout est bon');

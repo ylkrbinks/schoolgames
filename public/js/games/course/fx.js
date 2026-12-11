@@ -121,7 +121,8 @@ function makeMarks() {
 function makeSound() {
   let ctx = null, src = null, band = null, gain = null, master = null;
   const start = () => {
-    if (ctx) return;
+    // déjà créé : on le relance (sur téléphone, seul un geste « relâché » autorise le son)
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try {
