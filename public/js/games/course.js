@@ -382,6 +382,8 @@ export default {
         } else if (k === 'fall') {
           backToCheckpoint(track.sea || track.canal ? 'Plouf !' : 'Chute !');
           return;
+        } else if (k === 'cp') {
+          circuit?.setCheckpoint?.(v);
         }
       }
       if (me.air) { P.u = (me.vx * Math.cos(me.a) + me.vy * Math.sin(me.a)) * S; P.v = 0; }
@@ -799,7 +801,10 @@ export default {
       }
 
       placeCamera(false, dt);
-      circuit.followSun(view.x * S, view.y * S, dt);
+      // tests seulement (?fpstest) : caméra libre pour les captures vues du ciel
+      const ov = TEST && window.__turbo?.camOverride;
+      if (ov) { camera.position.set(ov[0], ov[1], ov[2]); camera.lookAt(ov[3], ov[4], ov[5]); }
+      circuit.followSun(view.x * S, view.y * S, dt, view.z || 0);
       renderer.render(circuit.scene, camera);
       updateDriftGauge();
       if (debugOn) updateDebug(dt);
