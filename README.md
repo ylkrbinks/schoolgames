@@ -61,6 +61,16 @@ Lance le vrai serveur, puis une course sur chaque circuit avec 3 testeurs + 3 or
 
 **2. Pilote automatique dans le jeu** : ajoute `?diag` à l'adresse (par exemple `http://localhost:3000/?diag&bots=5`, ou l'adresse du site en ligne), crée une partie et lance Turbo. Le vote se fait tout seul, ton kart roule seul (départ turbo, dérapages, boosts, objets, figures, pause, vue spectateur) et un petit panneau en bas à gauche montre les mesures en direct. À l'arrivée, un bulletin s'affiche : mécaniques vérifiées une par une, fluidité de l'image (images par seconde, saccades, longues tâches), fluidité des autres karts, dynamisme ; bouton « Copier le rapport ». C'est le seul moyen de mesurer la vraie fluidité, sur ta machine et ta carte graphique.
 
+## Pilotage de Turbo : banc de mesure et réglages
+
+```bash
+npm run feel
+```
+
+Banc sans navigateur (quelques secondes) : même physique que le jeu, pas fixe de 1/60 s. Mesure la réponse de la direction à 8, 16 et 24 m/s, l'accélération, les à-coups (slalom, herbe, mini-turbo), l'entrée et la sortie de dérapage, le contre-braquage (35° → moins de 8°), le déterminisme (10 fois la même course, 30/60/144 images/s) et les temps au tour. Options : `--preset "Glissant"`, `--set steerFall=14,alignD=9` (essayer un réglage), `--quick` (sans les circuits), `--json fichier.json`. Les cibles sont vérifiées par `tests/pilotage.test.mjs`.
+
+En jeu, **F4** ouvre le panneau de réglage du pilotage : 3 préréglages (« Équilibré » par défaut, « Arcade nerveux », « Glissant »), des curseurs (montée et retour du volant, courbe, limites, fondus du dérapage, contre-braquage assisté, rappel, amortissements, lissage du sol) et une lecture en direct (vitesse, dérive, lacet, à-coup, état). Les réglages restent dans le navigateur et ne touchent que ta voiture. **F3** affiche les infos de conduite détaillées.
+
 ## Comment c'est organisé
 
 ```
@@ -84,6 +94,7 @@ public/
   config.js       adresse du serveur si le site est hébergé ailleurs
 tools/
   diag-turbo.mjs  bots testeurs de Turbo (npm run diag)
+  feel-turbo.mjs  banc de mesure du pilotage de Turbo (npm run feel)
 ```
 
 - Le serveur fait foi pour les cartes et la bombe, donc impossible de tricher en modifiant la page.

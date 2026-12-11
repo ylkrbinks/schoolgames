@@ -6,6 +6,7 @@ import { S, nearest } from './tracks.js';
 import { initRide, placeAt, probe, rideStep, respawn, onPad, CAR_R } from './ride.js';
 import { stepCar, worldVel, setWorldVel } from './drift.js';
 import { critterAt, CRATE_R, CRITTER_R } from './hazards.js';
+import { kartBoost, kartSurface, kartPush } from './kart.js';
 
 export const MAX_SPEED = 430; // mêmes valeurs que dans le jeu (course.js)
 export const GRASS_SPEED = 280;
@@ -140,7 +141,8 @@ export function botStep(b, track, dt, env) {
   } else b.spinA = 0;
   // sur le raccourci, pleine vitesse (sinon le saut ne passe pas)
   const mul = b.scRoute ? Math.max(1, b.topMul) : b.topMul;
-  const top = MAX_SPEED * mul * (boosting ? (b.megaT > 0 ? 1.35 : 1.25) : 1) * (b.slowT > 0 ? 0.65 : 1) * (b.flatT > 0 ? 0.72 : 1);
+  const bk = kartBoost(b.boostS || (b.boostS = {}), boosting, dt); // turbo progressif, comme le joueur
+  const top = MAX_SPEED * mul * (1 + ((b.megaT > 0 ? 1.35 : 1.25) - 1) * bk) * (b.slowT > 0 ? 0.65 : 1) * (b.flatT > 0 ? 0.72 : 1);
   const max = (b.onRoad || boosting ? top : Math.min(GRASS_SPEED, top)) * (dirt ? 0.92 : 1);
   const k = b.keys;
   const steer = env.racing && !spinning ? k.steer : 0;
@@ -151,7 +153,7 @@ export function botStep(b, track, dt, env) {
       brake: env.racing && k.down && !boosting && !spinning ? 1 : 0,
       steer,
       handbrake: false,
-    }, dt, { top: max * S, grip, accelMul: boosting ? 2 : 1, drag: spinning ? 2.6 : 0, noDrift: true });
+    }, dt, { ...kartSurface(b, grip, max * S, dt), accelMul: 1 + bk, drag: spinning ? 2.6 : 0, noDrift: true });
     P.events.length = 0;
     b.a = P.a;
     const [vx, vy] = worldVel(P);
@@ -166,16 +168,7 @@ export function botStep(b, track, dt, env) {
   if (b.air) { P.u = (b.vx * Math.cos(b.a) + b.vy * Math.sin(b.a)) * S; P.v = 0; }
 
   // les autres karts : on se pousse (chacun ne déplace que lui-même, comme dans le jeu)
-  for (const o of env.others || []) {
-    if (o === b || Math.abs((o.z || 0) - b.z) > 2.5) continue;
-    const dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy);
-    if (d > 0 && d < CAR_R * 2) {
-      const nx = dx / d, ny = dy / d;
-      b.x += nx * (CAR_R * 2 - d); b.y += ny * (CAR_R * 2 - d);
-      const into = b.vx * nx + b.vy * ny;
-      if (into < 0) { b.vx -= into * nx * 1.4; b.vy -= into * ny * 1.4; }
-    }
-  }
+  kartPush(b, env.others || [], dt);
 
   // obstacles : caisses (solides) et Bougons (tête-à-queue)
   const hz = env.hz;

@@ -442,6 +442,21 @@ input:focus { border-color: var(--accent); }
 .t-drift.lv1 { color: #47b6ff; } .t-drift.lv2 { color: #ff8a1f; } .t-drift.lv3 { color: #c79bff; }
 .t-drift.lv3 i b { box-shadow: 0 0 8px #b26bff; }
 .t-debug { position: absolute; left: 14px; top: 96px; margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(10, 11, 24, 0.78); color: #d8ffe0; font: 500 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
+.t-tune { position: absolute; right: 12px; top: 62px; bottom: 118px; width: min(330px, calc(100% - 24px)); overflow: auto; display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: 14px; background: rgba(10, 11, 24, 0.94); color: #eef; pointer-events: auto; z-index: 4; font-size: 0.78rem; }
+.t-tune[hidden] { display: none; }
+.t-tune .hd { display: flex; justify-content: space-between; align-items: baseline; }
+.t-tune .hd b { font: 700 0.95rem var(--head, sans-serif); color: #c8ff3d; letter-spacing: 0.04em; }
+.t-tune .hd small { opacity: 0.6; }
+.t-tune .pres { display: flex; gap: 6px; flex-wrap: wrap; }
+.t-tune button { border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.06); color: inherit; border-radius: 8px; padding: 4px 9px; font: 600 0.74rem inherit; cursor: pointer; }
+.t-tune .pres button.on { background: #c8ff3d; color: #111; border-color: #c8ff3d; }
+.t-tune .live { margin: 0; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: #d8ffe0; font: 500 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; }
+.t-tune .list { display: grid; gap: 4px; }
+.t-tune .row { display: grid; grid-template-columns: 1fr 96px 38px; align-items: center; gap: 6px; margin: 0; font-size: 0.76rem; font-weight: 500; color: inherit; }
+.t-tune .row .k { opacity: 0.85; }
+.t-tune .row .v { text-align: right; font-variant-numeric: tabular-nums; }
+.t-tune input[type=range] { width: 100%; padding: 0; margin: 0; height: 16px; border: 0; background: none; box-shadow: none; accent-color: #c8ff3d; }
+.t-tune .reset { justify-self: start; }
 .t-keys { position: absolute; left: 10px; bottom: 10px; background: rgba(10, 11, 24, 0.6); border-radius: 9px; padding: 6px 8px; display: grid; gap: 2px; font-size: 0.68rem; font-weight: 500; transition: transform 0.25s, opacity 0.25s; transform-origin: left bottom; }
 .t-keys .ttl { font: 700 0.64rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #c8ff3d; margin-bottom: 1px; }
 .t-keys .row { display: flex; align-items: center; gap: 6px; }

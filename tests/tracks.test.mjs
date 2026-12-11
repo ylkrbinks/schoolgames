@@ -57,7 +57,8 @@ function pilot(me, track, keys, useSc) {
   keys.right = err > 0.03; keys.left = err < -0.03;
   // freine si la route tourne fort un peu plus loin
   const far = ang(target(Math.round(look * 2.6)));
-  keys.down = Math.abs(far) > 0.75 && sp > 15;
+  // vers un raccourci (tremplin à franchir), on ne freine pas : le test veut la pleine vitesse
+  keys.down = !(onSc && (me.sc || before < 25)) && Math.abs(far) > 0.75 && sp > 15;
   keys.up = !keys.down;
 }
 
