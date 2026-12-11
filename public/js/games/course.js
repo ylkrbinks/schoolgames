@@ -249,7 +249,7 @@ export default {
     const saveRecords = () => { try { localStorage.setItem('turbo-records', JSON.stringify(records)); } catch { /* stockage plein ou interdit */ } };
     let camMode = [0, 1, 2].includes(settings.cam) ? settings.cam : 0; // 0 = derrière, 1 = plus loin, 2 = capot
     // Réglage du pilotage (F4) : préréglage + retouches, gardés dans le navigateur (ma voiture seulement)
-    applyPreset(PRESETS[settings.preset] ? settings.preset : 'Équilibré');
+    applyPreset(PRESETS[settings.preset] ? settings.preset : 'Dynamique');
     for (const [k, v] of Object.entries(settings.tune || {})) if (typeof TUNING[k] === 'number' && Number.isFinite(v)) TUNING[k] = v;
 
     const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false, item: false, reset: false };
@@ -1083,7 +1083,7 @@ export default {
       head.append(el('b', null, 'Pilotage'), el('small', null, 'F4 pour fermer'));
       const pres = el('div', 'pres');
       for (const name of Object.keys(PRESETS)) {
-        const b = el('button', (settings.preset || 'Équilibré') === name && !Object.keys(settings.tune || {}).length ? 'on' : '', name);
+        const b = el('button', (settings.preset || 'Dynamique') === name && !Object.keys(settings.tune || {}).length ? 'on' : '', name);
         b.type = 'button';
         b.onclick = () => { settings.preset = name; settings.tune = {}; applyPreset(name); saveSettings(); buildTune(); };
         pres.append(b);
@@ -1111,7 +1111,7 @@ export default {
       }
       const reset = el('button', 'reset', 'Revenir au préréglage');
       reset.type = 'button';
-      reset.onclick = () => { settings.tune = {}; applyPreset(settings.preset || 'Équilibré'); saveSettings(); buildTune(); };
+      reset.onclick = () => { settings.tune = {}; applyPreset(settings.preset || 'Dynamique'); saveSettings(); buildTune(); };
       tuneLive = el('pre', 'live', '');
       tuneBox.append(head, pres, tuneLive, list, reset);
     }

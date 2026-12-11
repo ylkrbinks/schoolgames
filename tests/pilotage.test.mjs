@@ -58,7 +58,7 @@ function flat(R, name, strict) {
 }
 
 const R = bench([]);
-flat(R, 'Préréglage « Équilibré » (par défaut)', true);
+flat(R, 'Préréglage « Dynamique » (par défaut)', true);
 console.log('\nCircuits');
 for (const t of R.tracks) {
   const ref = BOT_BEFORE[t.track];
@@ -66,7 +66,7 @@ for (const t of R.tracks) {
   check(Math.abs(dev) <= 5, `${t.track} : tour de l'ordinateur ${f(t.bot, 2)} s (avant ${f(ref, 2)} s, ${dev >= 0 ? '+' : ''}${f(dev, 1)} %)`);
   check(t.falls === 0 && t.yawAccMax < 150, `${t.track} : pilote clavier ${f(t.lap, 2)} s, ${t.falls} chute(s), lacet max ${f(t.yawAccMax)} rad/s²`);
 }
-for (const p of ['Arcade nerveux', 'Glissant']) flat(bench(['--preset', p, '--quick']), `Préréglage « ${p} »`, false);
+for (const p of ['Équilibré', 'Arcade nerveux', 'Glissant']) flat(bench(['--preset', p, '--quick']), `Préréglage « ${p} »`, false);
 
 console.log(failed ? `\n${failed} vérification(s) en échec` : '\nPilotage : tout est bon');
 process.exit(failed ? 1 : 0);

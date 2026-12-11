@@ -38,20 +38,20 @@ export const TUNING = {
   // Courbe des pneus (formule magique simplifiée : D·sin(C·atan(B·α − E·(B·α − atan(B·α))))).
   // Adhérence « arcade » (μ ≈ 4) : les karts tiennent des virages bien plus serrés qu'une vraie voiture.
   // Pic large (≈ 12°) et chute douce ensuite (moins de 1 % par degré) : pas de « falaise ».
-  front: { mu: 3.6, B: 8.0, C: 1.45, E: -0.4 },
-  rear: { mu: 4.4, B: 6.5, C: 1.5, E: -0.5 }, // arrière plus accrocheur : sous-vireur, donc stable
-  relax: 0.3, // m : longueur de relaxation des pneus (la force latérale s'établit sur cette distance)
+  front: { mu: 3.75, B: 8.0, C: 1.45, E: -0.4 },
+  rear: { mu: 4.55, B: 6.5, C: 1.5, E: -0.5 }, // arrière plus accrocheur : sous-vireur, donc stable
+  relax: 0.285, // m : longueur de relaxation des pneus (la force latérale s'établit sur cette distance)
   // Direction : grand angle à basse vitesse, plus petit à haute vitesse (sinon tout part en toupie)
   vRef: 28.7, // m/s : vitesse de référence (vitesse max du jeu, sans turbo ni herbe)
   steerLow: 0.55, // rad à l'arrêt
-  steerHigh: 0.21, // rad à pleine vitesse (l'avant reste près du pic d'adhérence)
-  slipPeak: 0.2, // rad (≈ 11,5°) : dérive avant maxi demandée en vitesse (pic de la courbe du pneu avant)
+  steerHigh: 0.22, // rad à pleine vitesse (l'avant reste près du pic d'adhérence)
+  slipPeak: 0.21, // rad (≈ 11,5°) : dérive avant maxi demandée en vitesse (pic de la courbe du pneu avant)
   steerLock: 0.75, // rad : angle maxi des roues, aide au contre-braquage comprise
-  steerRiseLow: 10, // /s : montée du volant (pleine course) à basse vitesse…
-  steerRiseHigh: 8, // … et à pleine vitesse
-  steerFall: 10, // /s : retour au centre (un peu plus rapide que la montée)
-  steerExpo: 0.2, // courbe de réponse : 0 = linéaire ; plus haut = plus doux au centre
-  wheelRate: 8, // rad/s : vitesse maxi des roues
+  steerRiseLow: 11.5, // /s : montée du volant (pleine course) à basse vitesse…
+  steerRiseHigh: 8.5, // … et à pleine vitesse
+  steerFall: 12, // /s : retour au centre (un peu plus rapide que la montée)
+  steerExpo: 0.15, // courbe de réponse : 0 = linéaire ; plus haut = plus doux au centre
+  wheelRate: 9.5, // rad/s : vitesse maxi des roues
   // Moteur et freins (assistés : sensation arcade, pas une simulation de transmission)
   accel: 26, // m/s² à bas régime
   brake: 40, // m/s²
@@ -60,20 +60,20 @@ export const TUNING = {
   overTopMax: 7, // … sans freiner plus fort que ça (m/s²)
   rolling: 0.25, // frottement au roulage (1/s)
   coast: 0.45, // frein moteur sans gaz (1/s)
-  pedalRise: 11, // /s : enfoncement des pédales (≈ 0,09 s)
+  pedalRise: 13, // /s : enfoncement des pédales (≈ 0,09 s)
   pedalFall: 16, // /s : relâchement
   brakeGripMax: 0.6, // part maxi de l'adhérence arrière prise par le frein (l'arrière ne décroche pas au freinage)
   // Garde-fous : variation maximale à chaque pas (hors chocs, qui passent par setWorldVel)
   yawAccMax: 38, // rad/s² : accélération de lacet
   betaRateMax: 4.5, // rad/s : vitesse de variation de l'angle de dérive
   // Glisse involontaire (hors dérapage voulu) : contre-braquage assisté et couple de rappel amorti
-  csAssist: 0.85, // 0..1 : part du braquage qui suit la direction réelle du mouvement
+  csAssist: 0.9, // 0..1 : part du braquage qui suit la direction réelle du mouvement
   csLo: 0.12, // rad (≈ 7°) : l'aide commence ici…
   csHi: 0.26, // … et est complète ici (≈ 15°)
-  alignK: 16, // 1/s² : rappel vers l'axe du mouvement
-  alignD: 7, // 1/s : amortissement (pas de serpentage)
-  pathDamp: 30, // 1/s : à haute vitesse, le lacet ne dépasse pas ce que la trajectoire suit
-  yawDamp: 4, // 1/s : amortisseur de lacet toujours actif (réponse sans dépassement à haute vitesse)
+  alignK: 19, // 1/s² : rappel vers l'axe du mouvement
+  alignD: 7.75, // 1/s : amortissement (pas de serpentage)
+  pathDamp: 28, // 1/s : à haute vitesse, le lacet ne dépasse pas ce que la trajectoire suit
+  yawDamp: 3.75, // 1/s : amortisseur de lacet toujours actif (réponse sans dépassement à haute vitesse)
   slideMem: 0.35, // s : l'aide reste un moment après la glisse (évite le coup de raquette de l'autre côté)
   // Dérapage (arcade)
   driftMinSpeed: 9, // m/s
@@ -83,10 +83,10 @@ export const TUNING = {
   targetMin: 0.1, // angle du kart par rapport à sa trajectoire vers l'extérieur (≈ 6° : presque droit)…
   targetMid: 0.42, // … sans braquer (≈ 24°)…
   targetMax: 0.68, // … et vers l'intérieur (≈ 39°)
-  angleRate: 2.6, // rad/s : vitesse maxi de changement de cet angle
+  angleRate: 2.7, // rad/s : vitesse maxi de changement de cet angle
   driftGain: 7, // 1/s : rapidité avec laquelle l'angle rejoint sa cible
-  driftIn: 0.21, // s : entrée (la rotation et l'angle montent en douceur sur cette durée)
-  driftOut: 0.26, // s : sortie (l'angle revient à zéro sur à peu près cette durée)
+  driftIn: 0.195, // s : entrée (la rotation et l'angle montent en douceur sur cette durée)
+  driftOut: 0.23, // s : sortie (l'angle revient à zéro sur à peu près cette durée)
   driftKick: 0.5, // m/s : petit écart latéral vers l'extérieur à l'entrée (arrondi)
   driftYawMax: 3.1, // rad/s : lacet maxi pendant l'entrée et la sortie (≈ 3° par pas de 1/60 s)
   driftSteerLag: 12, // 1/s : douceur du volant pendant le dérapage
@@ -97,15 +97,21 @@ export const TUNING = {
   // Jauge (secondes de dérapage « pondérées ») et mini-turbos
   tiers: [0.75, 1.6, 2.7], // ≈ 0,6 / 1,2 / 2 s en braquant vers l'intérieur
   tierBoost: [0.5, 0.95, 1.45], // secondes de turbo à la sortie
-  groundW: 12, // rad/s : raideur du ressort qui suit le sol (tangage/roulis affichés) ; plus bas = plus doux
+  groundW: 13.5, // rad/s : raideur du ressort qui suit le sol (tangage/roulis affichés) ; plus bas = plus doux
   lowSpeed: 3, // m/s : en dessous, modèle cinématique (pas de dérive), mélangé en douceur autour de ce seuil
   subStep: 1 / 240, // pas interne maximal (s) : même résultat à 30, 60 ou 144 images/s
 };
 
-// Réglages de base (« Équilibré ») et préréglages. Le panneau de réglage (F4 dans le jeu) modifie TUNING en direct.
+// Réglages de base (« Dynamique » : à mi-chemin entre « Équilibré » et « Arcade nerveux ») et préréglages. Le panneau de réglage (F4 dans le jeu) modifie TUNING en direct.
 const BASE = JSON.parse(JSON.stringify(TUNING));
 export const PRESETS = {
-  'Équilibré': {},
+  'Dynamique': {},
+  'Équilibré': {
+    steerRiseLow: 10, steerRiseHigh: 8, steerFall: 10, steerExpo: 0.2, wheelRate: 8, relax: 0.3,
+    front: { mu: 3.6 }, rear: { mu: 4.4 }, steerHigh: 0.21, pedalRise: 11,
+    csAssist: 0.85, alignK: 16, alignD: 7, driftIn: 0.21, driftOut: 0.26, angleRate: 2.6,
+    pathDamp: 30, yawDamp: 4, slipPeak: 0.2, groundW: 12,
+  },
   'Arcade nerveux': {
     steerRiseLow: 13, steerRiseHigh: 9, steerFall: 14, steerExpo: 0.1, wheelRate: 11, relax: 0.27,
     front: { mu: 3.9 }, rear: { mu: 4.7 }, steerHigh: 0.23, pedalRise: 15,

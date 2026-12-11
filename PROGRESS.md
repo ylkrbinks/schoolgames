@@ -485,3 +485,7 @@ Tests après corrections :
 - Test des raccourcis (`tests/tracks.test.mjs`) : le pilote du test ne freine plus juste avant le tremplin (il
   décollait à 18 m/s au lieu de ~28 ; l'ancien modèle passait de justesse). Le cas « au ralenti » tombe toujours.
 - Tableau AVANT/APRÈS : dans le message de livraison.
+
+## Turbo — réglage par défaut « Dynamique » (en attente du OK)
+- Nouveau préréglage par défaut, à mi-chemin entre « Équilibré » et « Arcade nerveux » ; « Équilibré » reste disponible dans F4.
+- Toutes les cibles du banc restent tenues (direction 133/133/100 ms, contre-braquage 217/267/300 ms, 0 oscillation) ; tous les tests passent.
