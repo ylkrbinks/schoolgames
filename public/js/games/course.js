@@ -1,7 +1,7 @@
 // Turbo : course de karts en 3D, vue de derrière (1 à 8 joueurs), 3 tours.
 // Commandes : flèches ou ZQSD (Z/W = accélérer, S = freiner / reculer, Q/A et D = tourner),
-// Espace = frein à main : en tournant, l'arrière décroche et le kart dérape (jauge à 3 paliers, mini-turbo
-// à la sortie) ; Maj = boost (3 charges qui se rechargent), E = objet, C = caméra, F3 = infos de conduite.
+// Espace = dérapage : petit saut, on choisit le côté en tournant, puis gauche/droite resserrent ou élargissent
+// la courbe (jauge à 3 paliers, mini-turbo en relâchant) ; souris = regarder autour (sans changer la trajectoire) ; Maj = boost (3 charges qui se rechargent), E = objet, C = caméra, F3 = infos de conduite.
 // Sur téléphone : boutons à l'écran. Physique des pneus : course/drift.js (pas fixe de 1/60 s, affichage interpolé).
 // Chaque navigateur calcule la physique de sa voiture (en 2D, « unités ») et envoie sa position ;
 // le serveur (server/games/course.js) relaie les positions et gère l'arrivée.
@@ -11,6 +11,7 @@ import { TUNING, createCar, stepCar, worldVel, setWorldVel } from './course/drif
 import { createDriftFx } from './course/fx.js';
 import { TRACKS, buildTrack } from './course/tracks.js';
 import { CAR_R, initRide, placeAt, probe, rideStep, respawn, onPad } from './course/ride.js';
+import { JACKET_COLORS } from './fps/skins.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -134,7 +135,7 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner / reculer'], ['Q D ← →', 'Tourner'], ['Espace', 'Frein à main : déraper en tournant'], ['Maj', 'Boost (3 charges)'], ['E', 'Utiliser l\'objet'], ['R', 'Retour au point de contrôle'], ['C', 'Caméra'], ['F3', 'Infos de conduite'], ['H', 'Cacher cette aide']];
+    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner / reculer'], ['Q D ← →', 'Tourner'], ['Espace', 'Dérapage : sauter + tourner, ← → règlent la courbe, relâcher = turbo'], ['Maj', 'Boost (3 charges)'], ['E', 'Utiliser l\'objet'], ['R', 'Retour au point de contrôle'], ['C', 'Caméra'], ['Souris', 'Regarder autour (clic, Échap)'], ['F3', 'Infos de conduite'], ['H', 'Cacher cette aide']];
     help.append(el('div', 'ttl', 'Commandes'));
     for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     let helpOn = true;
@@ -156,7 +157,11 @@ export default {
     let camMode = 0; // 0 = derrière, 1 = plus loin, 2 = capot
 
     const keys = { up: false, down: false, left: false, right: false, drift: false, boost: false, item: false, reset: false };
-    let track = null, laps = 3, grid = [], names = {};
+    let track = null, laps = 3, grid = [], names = {}, looks = {}, colors = {};
+    // couleur d'un joueur : celle de son personnage (écran Personnage), comme dans l'Arène
+    const colorOf = (id) => (colors[id] != null && JACKET_COLORS[colors[id]] != null
+      ? '#' + JACKET_COLORS[colors[id]].toString(16).padStart(6, '0')
+      : COLORS[Math.max(0, grid.indexOf(id)) % 8]);
     let startAt = 0;
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
       gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
@@ -191,6 +196,33 @@ export default {
     window.addEventListener('keydown', kd);
     window.addEventListener('keyup', ku);
     window.addEventListener('blur', blur);
+
+    // ---------- souris : regarder autour du kart (ne change JAMAIS la trajectoire) ----------
+    // Clic sur l'écran = souris capturée (Échap pour la libérer) ; sans capture, on peut aussi
+    // regarder en faisant glisser avec le bouton enfoncé. La caméra revient seule derrière le kart.
+    const look = { yaw: 0, pitch: 0, idle: 9, drag: false };
+    const LOOK_SENS = 0.0042;
+    const onLookMove = (e) => {
+      const locked = document.pointerLockElement === canvas;
+      if (!locked && !look.drag) return;
+      const mx = e.movementX || 0, my = e.movementY || 0;
+      // rien de nouveau, ou saut aberrant (à la capture de la souris, certains navigateurs envoient un gros écart)
+      if ((!mx && !my) || Math.abs(mx) > 250 || Math.abs(my) > 250) return;
+      look.yaw = Math.max(-Math.PI, Math.min(Math.PI, look.yaw - mx * LOOK_SENS));
+      look.pitch = Math.max(-0.35, Math.min(0.9, look.pitch + my * LOOK_SENS));
+      look.idle = 0;
+    };
+    const onLookDown = (e) => {
+      if (e.button !== 0) return;
+      look.drag = true;
+      if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
+        try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* refusé */ }
+      }
+    };
+    const onLookUp = () => { look.drag = false; };
+    canvas.addEventListener('mousedown', onLookDown);
+    window.addEventListener('mouseup', onLookUp);
+    document.addEventListener('mousemove', onLookMove);
     const onVis = () => { if (document.hidden) { blur(); driftFx?.sound.mute(); } };
     document.addEventListener('visibilitychange', onVis);
 
@@ -517,8 +549,8 @@ export default {
     // ---------- monde 3D ----------
     function setupWorld() {
       circuit = buildCircuit(track, renderer, trackIndex + 1, TRACKS[trackIndex].theme);
-      const myColor = COLORS[Math.max(0, grid.indexOf(api.me)) % 8];
-      myCar = buildCar(myColor, Math.max(0, grid.indexOf(api.me)) + 1);
+      const myColor = colorOf(api.me);
+      myCar = buildCar(myColor, Math.max(0, grid.indexOf(api.me)) + 1, { name: names[api.me] || '', look: looks[api.me] });
       circuit.scene.add(myCar.root);
       driftFx = createDriftFx(circuit.scene);
       view.x = prevX = me.x; view.y = prevY = me.y; view.a = prevA = me.a; view.z = prevZ = me.z;
@@ -529,8 +561,8 @@ export default {
     function otherCar(id) {
       let o = others.get(id);
       if (o.car || !circuit) return o;
-      const color = COLORS[Math.max(0, grid.indexOf(id)) % 8];
-      o.car = buildCar(color, Math.max(0, grid.indexOf(id)) + 1);
+      const color = colorOf(id);
+      o.car = buildCar(color, Math.max(0, grid.indexOf(id)) + 1, { name: names[id] || '', look: looks[id] });
       o.tag = nameTag(names[id] || '?', color);
       o.tag.position.y = 2.1;
       o.car.root.add(o.tag);
@@ -549,16 +581,29 @@ export default {
       const ks = instant ? 1 : 1 - Math.exp(-dt * 4);
       camYaw += (yawTarget - camYaw) * ks;
       camSide += (sideTarget - camSide) * ks;
-      const ca = view.a + camYaw;
+      // regard à la souris : après 1,2 s sans bouger, la caméra revient doucement derrière le kart
+      look.idle += dt;
+      if (look.idle > 1.2 && !look.drag) {
+        const kr = instant ? 1 : 1 - Math.exp(-dt * 2.5);
+        look.yaw -= look.yaw * kr; look.pitch -= look.pitch * kr;
+      }
+      const ca = view.a + camYaw + look.yaw;
       const fx = Math.cos(ca), fz = Math.sin(ca);
       const x = view.x * S, z = view.y * S;
       let back, up, ahead, lookUp;
       if (camMode === 2) { back = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
       else if (camMode === 1) { back = 8.5 + speed * 0.05; up = 3.6; ahead = 4; lookUp = 0.9; }
       else { back = 4.6 + speed * 0.035; up = 1.9; ahead = 3; lookUp = 0.8; }
-      const side = camMode === 2 ? 0 : camSide;
+      // regarder vers le haut / le bas : la caméra tourne autour du kart (capot : on lève les yeux)
+      if (camMode === 2) lookUp -= look.pitch * 6;
+      else if (look.pitch) {
+        const dist = Math.hypot(back, up), el = Math.max(0.08, Math.min(1.35, Math.atan2(up, back) + look.pitch));
+        back = dist * Math.cos(el); up = dist * Math.sin(el);
+      }
+      const looking = Math.abs(look.yaw) > 0.05;
+      const side = camMode === 2 || looking ? 0 : camSide;
       const tx = x - fx * back - fz * side, tz = z - fz * back + fx * side;
-      const k = instant || camMode === 2 ? 1 : 1 - Math.exp(-dt * 7);
+      const k = instant || camMode === 2 || looking ? 1 : 1 - Math.exp(-dt * 7);
       camPos.x += (tx - camPos.x) * k;
       camPos.z += (tz - camPos.z) * k;
       const cz = view.z; // altitude de la voiture (m)
@@ -569,7 +614,9 @@ export default {
       // la caméra ne s'éloigne jamais trop (rattrapage dans les virages)
       const dx = camPos.x - x, dz = camPos.z - z, d = Math.hypot(dx, dz);
       if (camMode !== 2 && d > back * 1.35) { camPos.x = x + (dx / d) * back * 1.35; camPos.z = z + (dz / d) * back * 1.35; }
-      camLook.set(x + fx * ahead, cz + lookUp, z + fz * ahead);
+      // en regardant autour, on vise le kart lui-même (pas un point devant lui)
+      const aim = camMode === 2 ? ahead : ahead * Math.max(0, Math.cos(look.yaw));
+      camLook.set(x + fx * aim, cz + lookUp, z + fz * aim);
       camera.position.copy(camPos);
       // légère secousse : glisse, choc contre un mur, mini-turbo
       shake = Math.max(0, shake - dt * 2.5);
@@ -655,10 +702,10 @@ export default {
       const [sx, sy] = p[0];
       c.beginPath(); c.arc(sx, sy, 4 / s * (w / 150), 0, 7); c.fill();
       for (const [id, o] of others) {
-        c.fillStyle = COLORS[Math.max(0, grid.indexOf(id)) % 8];
+        c.fillStyle = colorOf(id);
         c.beginPath(); c.arc(o.x, o.y, 6 / s * (w / 150), 0, 7); c.fill();
       }
-      c.fillStyle = COLORS[Math.max(0, grid.indexOf(api.me)) % 8];
+      c.fillStyle = colorOf(api.me);
       c.strokeStyle = '#fff';
       c.lineWidth = 2.5 / s * (w / 150);
       c.beginPath(); c.arc(me.x, me.y, 8 / s * (w / 150), 0, 7); c.fill(); c.stroke();
@@ -707,7 +754,7 @@ export default {
       all.forEach((x, i) => {
         const li = el('li', x.id === api.me ? 'me' : '');
         const dot = el('i');
-        dot.style.background = COLORS[Math.max(0, grid.indexOf(x.id)) % 8];
+        dot.style.background = colorOf(x.id);
         li.append(el('span', 'n', String(i + 1)), dot, el('span', 'nm', (names[x.id] || '?') + (finishedIds.has(x.id) ? ' ✓' : '')));
         rank.append(li);
       });
@@ -765,7 +812,9 @@ export default {
 
       // ma voiture
       const P = me.phys;
-      myCar.root.position.set(view.x * S, view.z, view.y * S);
+      // petit saut à l'appui sur Dérapage (affichage seulement)
+      const hop = P.hopT < TUNING.hopTime && !me.air ? Math.sin(Math.PI * P.hopT / TUNING.hopTime) * 0.32 : 0;
+      myCar.root.position.set(view.x * S, view.z + hop, view.y * S);
       myCar.root.rotation.order = 'YXZ';
       myCar.root.rotation.y = yawOf(view.a) + me.spinA;
       // tangage (pente, saut) et roulis (dévers) du kart
@@ -819,7 +868,7 @@ export default {
       if (track) api.send({ a: 'pos', x: me.x, y: me.y, ang: me.a, p: progress(), z: Math.round(me.z * 10) / 10 });
     }, 1000 / 15);
 
-    if (TEST) window.__turbo = { me, keys, others, oils, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    if (TEST) window.__turbo = { me, keys, others, oils, look, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
 
     return {
       onMessage(d) {
@@ -832,6 +881,8 @@ export default {
           laps = d.laps;
           grid = d.grid;
           names = d.names;
+          looks = d.looks || {};
+          colors = d.colors || {};
           startAt = Date.now() + d.startIn;
           for (const f of d.finished) finishedIds.set(f.id, finishedIds.size + 1);
           if (d.me) {
@@ -898,6 +949,10 @@ export default {
         window.removeEventListener('keydown', kd);
         window.removeEventListener('keyup', ku);
         window.removeEventListener('blur', blur);
+        canvas.removeEventListener('mousedown', onLookDown);
+        window.removeEventListener('mouseup', onLookUp);
+        document.removeEventListener('mousemove', onLookMove);
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
         document.removeEventListener('visibilitychange', onVis);
         for (const o of others.values()) o.car?.dispose();
         myCar?.dispose();

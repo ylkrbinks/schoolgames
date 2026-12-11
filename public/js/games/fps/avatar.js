@@ -1,14 +1,16 @@
 // Arène : le personnage des adversaires.
 // Style cubique soigné : tête carrée avec visage, coiffure (cheveux, casquette ou bonnet), veste aux couleurs
 // de l'équipe, baskets ; arêtes adoucies. Lisible de loin, proche de la taille de la hitbox.
-// Apparence choisie dans l'écran Personnage (skins.js) : peau, coiffe, tenue, gants, motif.
-// Sans choix : teint et pantalon selon le pseudo, coiffe selon la classe.
+// Apparence choisie dans l'écran Personnage (skins.js) : peau, cheveux, yeux, coiffe, tenue, gants, motif.
+// Sans choix : teint, cheveux et pantalon selon le pseudo, coiffe selon la classe.
+// Le même personnage conduit les karts de Turbo (cheveux, coiffes, motifs : attire.js).
 // Les pieds sont en y = 0, le personnage regarde vers -z (comme la caméra).
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry } from '../../../vendor/three-addons.js';
 import { CLASSES } from './shared.js';
 import { BUILDERS } from './guns.js';
-import { PART, sanitizeLook } from './skins.js';
+import { sanitizeLook, lookStyle } from './skins.js';
+import { buildHair, buildHat as buildHatParts, buildMotif as buildMotifParts } from './attire.js';
 
 export const TEAM_COLORS = [0xff4d5e, 0x4c8bff];
 // Chacun pour soi : une couleur par joueur.
@@ -50,9 +52,6 @@ function beam(mat, w, a, b, d = w) {
   m.castShadow = true;
   return m;
 }
-const SKINS = [0xf6d0b0, 0xebb58e, 0xd49a6c, 0xa86f48, 0x7a4a2c];
-const PANTS = [0x2c3444, 0x3e4b5e, 0x4a4036, 0x24272e];
-const hash = (str) => { let h = 2166136261; for (const c of String(str)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
 
 // Dimensions (m) : jambes 0,25 x 0,65 x 0,25 · torse 0,60 x 0,70 x 0,35 · tête 0,50 · bras 0,18 x 0,60 x 0,18.
 const LEG = 0.65, TORSO = 0.7, HEAD = 0.5;
@@ -64,14 +63,14 @@ export function createAvatar(color, name, lookIn) {
   const body = new THREE.Group(); // tout le corps (caché quand il vole en morceaux)
   root.add(body);
 
-  const h = hash(name);
-  const pick = (arr, k) => arr[(h >>> k) % arr.length];
   const teamCol = new THREE.Color(color);
   const std = (c, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
   const team = std(teamCol, 0.65);
   const teamDark = std(teamCol.clone().multiplyScalar(0.55), 0.75);
-  const skin = std(pick(SKINS, 0), 0.75);
-  const pants = std(pick(PANTS, 8), 0.9);
+  const skin = std(0xf6d0b0, 0.75);
+  const pants = std(0x3e4b5e, 0.9);
+  const hairMat = std(0x4a2f1f, 0.85);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x15171c });
   const shoes = std(0x17191e, 0.7);
   const stripe = std(0xf2f3f6, 0.6);
   const glove = std(0x1d2027, 0.7);
@@ -82,7 +81,8 @@ export function createAvatar(color, name, lookIn) {
   const gold = new THREE.MeshStandardMaterial({ color: 0xffc23d, roughness: 0.3, metalness: 0.35, emissive: 0x6a4300, emissiveIntensity: 0.35 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x19cfff, roughness: 0.15, metalness: 0.3, emissive: 0x0a4a66, emissiveIntensity: 0.5 });
   const face = new THREE.MeshBasicMaterial({ color: 0x15171c });
-  const mats = [team, teamDark, skin, pants, shoes, stripe, glove, white, dark, olive, tan, gold, glass, face];
+  const mats = [team, teamDark, skin, pants, shoes, stripe, glove, white, dark, olive, tan, gold, glass, face, hairMat, eyeMat];
+  const attireMats = { team, teamDark, white, dark, olive, tan, gold, glass, hair: hairMat };
   let look = sanitizeLook(lookIn);
 
   const box = (parent, w, hh, d, mat, x, y, z, r = 0.02) => {
@@ -127,7 +127,7 @@ export function createAvatar(color, name, lookIn) {
   box(head, HEAD, HEAD, HEAD, skin, 0, HEAD / 2 + 0.01, 0, 0.04);
   // Visage plat et minimaliste (vers -z) : deux yeux, une bouche.
   const fz = -HEAD / 2 - 0.002;
-  for (const x of [-0.1, 0.1]) box(head, 0.07, 0.1, 0.01, face, x, 0.29, fz, 0);
+  for (const x of [-0.1, 0.1]) box(head, 0.07, 0.1, 0.01, eyeMat, x, 0.29, fz, 0);
   box(head, 0.14, 0.03, 0.01, face, 0, 0.15, fz, 0);
   // Accessoire selon la classe (posé sur la tête)
   const acc = new THREE.Group();
@@ -137,56 +137,17 @@ export function createAvatar(color, name, lookIn) {
     cls = c;
     buildHat();
   }
+  // Cheveux (selon la coiffe : sous un chapeau, seuls la nuque et les tempes dépassent)
+  const hairG = new THREE.Group();
+  head.add(hairG);
   function buildHat() {
-    const chosen = PART.coiffe.items[look.coiffe]?.hat ?? 'auto';
+    const chosen = lookStyle(look, name).hat;
     const hat = chosen !== 'auto' ? chosen : cls === 2 ? 'bush' : cls === 1 ? 'bandana' : 'helmet';
     if (hat === hatShown) return;
     hatShown = hat;
-    for (const m of [...acc.children]) { acc.remove(m); m.geometry.dispose(); }
-    const top = HEAD + 0.01;
-    if (hat === 'none') return;
-    if (hat === 'cap') {
-      // Casquette aux couleurs de la veste, visière vers l'avant
-      box(acc, 0.54, 0.14, 0.54, team, 0, top + 0.02, 0, 0.05);
-      box(acc, 0.5, 0.03, 0.26, teamDark, 0, top - 0.04, -0.36, 0.012);
-      box(acc, 0.06, 0.03, 0.06, white, 0, top + 0.1, 0, 0.01);
-    } else if (hat === 'beanie') {
-      // Bonnet à revers + pompon
-      box(acc, 0.54, 0.2, 0.54, team, 0, top + 0.03, 0, 0.06);
-      box(acc, 0.56, 0.08, 0.56, teamDark, 0, top - 0.08, 0, 0.02);
-      box(acc, 0.14, 0.12, 0.14, white, 0, top + 0.18, 0, 0.05);
-    } else if (hat === 'mask') {
-      // Masque de ninja : bandeau sur le front + bas du visage couvert, les yeux restent visibles
-      box(acc, 0.53, 0.1, 0.53, dark, 0, top - 0.09, 0, 0.012);
-      box(acc, 0.53, 0.2, 0.53, dark, 0, top - 0.4, 0, 0.012);
-      box(acc, 0.08, 0.2, 0.04, dark, 0.05, top - 0.17, 0.28, 0.01).rotation.z = 0.35;
-    } else if (hat === 'pilot') {
-      // Casque de pilote : coque blanche, visière bleue
-      box(acc, 0.58, 0.2, 0.58, white, 0, top + 0.02, 0, 0.07);
-      box(acc, 0.6, 0.1, 0.6, white, 0, top - 0.12, 0.02, 0.03);
-      box(acc, 0.48, 0.13, 0.03, glass, 0, top - 0.17, -0.3, 0.012);
-      box(acc, 0.06, 0.06, 0.5, team, 0, top + 0.13, 0, 0.012);
-    } else if (hat === 'crown') {
-      // Couronne dorée
-      box(acc, 0.53, 0.1, 0.53, gold, 0, top + 0.03, 0, 0.012);
-      for (const [x, z] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2], [0, -0.2], [0, 0.2], [-0.2, 0], [0.2, 0]]) box(acc, 0.08, 0.12, 0.08, gold, x, top + 0.13, z, 0.01);
-      box(acc, 0.07, 0.07, 0.02, glass, 0, top + 0.03, -0.272, 0.008);
-    } else if (hat === 'bush') {
-      // Sniper : chapeau de brousse à large bord
-      box(acc, 0.76, 0.04, 0.76, tan, 0, top - 0.02, 0, 0.015);
-      box(acc, 0.5, 0.16, 0.5, tan, 0, top + 0.06, 0, 0.03);
-      box(acc, 0.52, 0.05, 0.52, olive, 0, top + 0.01, 0, 0.012);
-    } else if (hat === 'bandana') {
-      // Bandana : bandeau aux couleurs de l'équipe, nœud derrière
-      box(acc, 0.52, 0.08, 0.52, team, 0, top - 0.11, 0, 0.012);
-      box(acc, 0.1, 0.18, 0.04, team, 0.06, top - 0.2, 0.28, 0.01).rotation.z = 0.3;
-      box(acc, 0.1, 0.16, 0.04, team, -0.06, top - 0.21, 0.28, 0.01).rotation.z = -0.4;
-    } else {
-      // Fusil d'assaut : casque
-      box(acc, 0.56, 0.16, 0.56, olive, 0, top + 0.04, 0, 0.05);
-      box(acc, 0.6, 0.05, 0.6, olive, 0, top - 0.03, 0.01, 0.015);
-      box(acc, 0.16, 0.08, 0.03, dark, 0, top + 0.02, -0.29, 0.01); // support de lunettes
-    }
+    for (const g of [acc, hairG]) for (const m of [...g.children]) { g.remove(m); m.geometry.dispose(); }
+    buildHair(hairG, hat, attireMats, box);
+    buildHatParts(acc, hat, attireMats, box);
   }
   buildHat();
 
@@ -245,60 +206,27 @@ export function createAvatar(color, name, lookIn) {
   // ---------- apparence ----------
   function buildMotif() {
     for (const m of [...motif.children]) { motif.remove(m); m.geometry.dispose(); }
-    const kind = PART.motif.items[look.motif]?.motif ?? 'badge';
-    const z = -0.177; // devant de la veste
-    if (kind === 'badge') {
-      box(motif, 0.14, 0.14, 0.02, white, -0.15, TORSO - 0.22, z, 0.01);
-      box(motif, 0.08, 0.08, 0.022, teamDark, -0.15, TORSO - 0.22, z - 0.001, 0.008);
-    } else if (kind === 'stripes') {
-      for (const x of [-0.09, 0.09]) box(motif, 0.06, TORSO - 0.2, 0.02, white, x, TORSO / 2 + 0.02, z, 0.008);
-    } else if (kind === 'sash') {
-      // Cartouchière en diagonale, avec des cartouches dorées
-      const s = box(motif, 0.1, 0.86, 0.03, dark, 0, TORSO / 2 + 0.03, z, 0.01);
-      s.rotation.z = 0.72;
-      for (let i = -2; i <= 2; i++) {
-        const b = box(motif, 0.075, 0.045, 0.03, gold, -i * 0.11 * Math.sin(0.72), TORSO / 2 + 0.03 + i * 0.11 * Math.cos(0.72), z - 0.012, 0.008);
-        b.rotation.z = 0.72;
-      }
-    } else if (kind === 'chevron') {
-      for (let i = 0; i < 3; i++) {
-        const y = TORSO - 0.2 - i * 0.1;
-        box(motif, 0.2, 0.045, 0.02, white, -0.075, y, z, 0.008).rotation.z = -0.5;
-        box(motif, 0.2, 0.045, 0.02, white, 0.075, y, z, 0.008).rotation.z = 0.5;
-      }
-    } else if (kind === 'camo') {
-      // Taches sombres et claires, devant et sur les côtés
-      const spots = [[-0.18, 0.5, 0.16, 0.1], [0.12, 0.58, 0.2, 0.08], [0.02, 0.32, 0.14, 0.12], [-0.12, 0.18, 0.18, 0.08], [0.2, 0.22, 0.12, 0.12], [-0.02, 0.44, 0.1, 0.06]];
-      spots.forEach(([x, y, w, hh], i) => box(motif, w, hh, 0.02, i % 2 ? olive : dark, x, y, z, 0.008));
-      for (const sx of [-1, 1]) {
-        box(motif, 0.02, 0.12, 0.14, dark, sx * 0.302, 0.45, -0.05, 0.008);
-        box(motif, 0.02, 0.1, 0.12, olive, sx * 0.302, 0.22, 0.07, 0.008);
-      }
-    } else if (kind === 'bolt') {
-      // Éclair doré en trois traits
-      box(motif, 0.08, 0.24, 0.02, gold, 0.05, 0.52, z, 0.008).rotation.z = -0.45;
-      box(motif, 0.16, 0.05, 0.02, gold, 0.0, 0.4, z, 0.008);
-      box(motif, 0.08, 0.24, 0.02, gold, -0.05, 0.28, z, 0.008).rotation.z = -0.45;
-    }
+    buildMotifParts(motif, lookStyle(look, name).motif, attireMats, box, TORSO);
   }
   function applyLook() {
-    const peau = PART.peau.items[look.peau];
-    skin.color.setHex(peau ? peau.color : pick(SKINS, 0));
+    const st = lookStyle(look, name);
+    skin.color.setHex(st.skin);
     // Pas de reflets d'environnement : on garde un métal léger (sinon il paraît sombre et verdâtre)
-    skin.metalness = (peau?.metal ?? 0) * 0.4;
-    skin.roughness = peau?.metal ? 0.3 : 0.75;
-    const t = PART.tenue.items[look.tenue];
-    pants.color.setHex(t ? t.pants : pick(PANTS, 8));
-    shoes.color.setHex(t ? t.shoes : 0x17191e);
-    stripe.color.setHex(t?.stripe ?? 0xf2f3f6);
-    stripe.emissive.setHex(t?.glow ? t.stripe : 0x000000);
-    stripe.emissiveIntensity = t?.glow ? 0.8 : 0;
-    legs.forEach((hip) => hip.traverse((o) => { if (o.userData.stripe) o.visible = !!t?.stripe; }));
-    const g = PART.gants.items[look.gants];
-    const gc = g?.glove;
-    glove.color.copy(gc === 'team' ? teamDark.color : gc == null ? skin.color : new THREE.Color(gc));
-    glove.metalness = gc == null ? skin.metalness : (g.metal ?? 0) * 0.4;
-    glove.roughness = gc == null ? skin.roughness : g.metal ? 0.3 : 0.7;
+    skin.metalness = st.skinMetal * 0.4;
+    skin.roughness = st.skinMetal ? 0.3 : 0.75;
+    hairMat.color.setHex(st.hair);
+    eyeMat.color.setHex(st.eyes);
+    pants.color.setHex(st.pants);
+    shoes.color.setHex(st.shoes);
+    stripe.color.setHex(st.stripe ?? 0xf2f3f6);
+    stripe.emissive.setHex(st.stripeGlow ? st.stripe : 0x000000);
+    stripe.emissiveIntensity = st.stripeGlow ? 0.8 : 0;
+    legs.forEach((hip) => hip.traverse((o) => { if (o.userData.stripe) o.visible = st.stripe != null; }));
+    const gc = st.glove;
+    glove.color.copy(gc === 'team' ? teamDark.color : gc === 'skin' ? skin.color : new THREE.Color(gc));
+    glove.metalness = gc === 'skin' ? skin.metalness : st.gloveMetal * 0.4;
+    glove.roughness = gc === 'skin' ? skin.roughness : st.gloveMetal ? 0.3 : 0.7;
+    hatShown = ''; // la coiffe peut changer : on la reconstruit
     buildHat();
     buildMotif();
   }
@@ -314,7 +242,7 @@ export function createAvatar(color, name, lookIn) {
   function burst() {
     body.updateMatrixWorld(true);
     const parts = [];
-    body.traverse((o) => { if (o.isMesh && !o.parent.userData.gun && !o.userData.gun && o.material !== face) parts.push(o); });
+    body.traverse((o) => { if (o.isMesh && !o.parent.userData.gun && !o.userData.gun && o.material !== face && o.material !== eyeMat) parts.push(o); });
     const p = new THREE.Vector3();
     for (let i = 0; i < 26; i++) {
       const src = parts[(i * 7) % parts.length];

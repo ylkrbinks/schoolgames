@@ -7,6 +7,21 @@ si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main
 Reprise automatique : tâche planifiée « Reprise nuit Arène + voiture » (tous les jours vers 3h30 heure de Paris,
 dans cette même session). Supprimée en fin de nuit : tout est terminé.
 
+## Matin (11/12) — Turbo : kart, souris, drift arcade, même personnage
+
+- **Kart et pilote redessinés** dans le style de l'Arène (formes à facettes, contour sombre).
+- **Souris = regarder autour** du kart (clic pour capturer, Échap pour libérer, ou glisser bouton enfoncé) ; la
+  caméra revient seule derrière le kart après 1,2 s. Elle ne touche jamais la trajectoire (vérifié : même trajet avec
+  ou sans souris). Les événements souris vides ou aberrants sont ignorés.
+- **Drift arcade** (`course/drift.js`) : Espace = petit saut ; le côté se choisit pendant le saut puis reste
+  verrouillé ; gauche/droite resserrent ou élargissent la courbe (en 1,5 s : 123° / 79° / 45°) sans sortir du
+  dérapage ; vitesse conservée ; jauge bleu, orange, violet, mini-turbo en relâchant Espace. Nouveaux tests 11 et 12.
+- **Même personnage partout** : le pilote est construit avec les mêmes règles et pièces que l'Arène
+  (`fps/skins.js` → `lookStyle`, nouveau `fps/attire.js` pour cheveux, coiffes, motifs). Nouveaux onglets
+  **Cheveux** et **Yeux** dans l'écran Personnage. Le serveur Turbo envoie l'apparence et la couleur de chacun
+  (kart + veste = couleur choisie, ou la première libre).
+- Tests : `node tests/run.mjs` tout passe ; tours de bot complets sur les circuits 0 et 4.
+
 ## Bilan de la nuit (à lire en premier)
 
 Tout est fait sur la branche `auto/nuit-arene-voiture`, poussée sur GitHub. **Rien n'a été déployé**, `main` n'a pas

@@ -30,7 +30,7 @@ function setup() {
 // color : couleur de la veste (nombre 0xRRGGBB). Renvoie l'adresse d'une image PNG.
 export function portrait(look, color, name = 'Joueur') {
   const l = sanitizeLook(look);
-  const k = JSON.stringify(l) + color;
+  const k = JSON.stringify(l) + color + '|' + name; // teint et cheveux « automatiques » viennent du pseudo
   if (cache.has(k)) return cache.get(k);
   if (!renderer) setup();
   const av = createAvatar(color, name, l);

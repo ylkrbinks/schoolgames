@@ -3,6 +3,8 @@
 // le serveur la relaie aux autres 15 fois par seconde et gère départ / arrivée / classement.
 
 export const TRACK_COUNT = 6; // doit correspondre à la liste des circuits dans public/js/games/course/tracks.js
+import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
+
 const LAPS = 3;
 const TICK_MS = 1000 / 15;
 const COUNTDOWN_MS = 4000;
@@ -22,6 +24,19 @@ export class CourseGame {
     this.over = false;
     this.oils = new Map(); // flaques d'huile posées : id -> [x, y, altitude]
     this.oilSeq = 0;
+    // Même personnage que dans l'Arène : apparence de l'écran Personnage, et sa couleur (kart + veste)
+    // si personne ne l'a déjà prise, sinon la première libre.
+    this.looks = {};
+    this.colors = {};
+    const taken = new Set();
+    this.playerIds.forEach((id, i) => {
+      const look = sanitizeLook(room.lookOf?.(id));
+      let color = look.couleur;
+      if (taken.has(color)) color = [...JACKET_COLORS.keys()].find((c) => !taken.has(c)) ?? i % JACKET_COLORS.length;
+      taken.add(color);
+      this.looks[id] = look;
+      this.colors[id] = color;
+    });
   }
 
   start() {
@@ -38,6 +53,8 @@ export class CourseGame {
       laps: LAPS,
       grid: this.playerIds,
       names: Object.fromEntries(this.playerIds.map((p) => [p, this.room.nameOf(p)])),
+      looks: this.looks,
+      colors: this.colors,
       startIn: this.startAt - Date.now(),
       me: this.cars.get(id) || null,
       finished: this.finished.map((f) => ({ id: f.id, time: f.time })),

@@ -30,7 +30,7 @@ body.chr-open .home, body.chr-open #hero3d { visibility: hidden; }
 
 /* --- panneau de droite --- */
 .chr-side { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; align-self: center; padding: var(--sp-4); }
-.chr-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+.chr-tabs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); width: 100%; }
 .chr-tabs .tab { flex-direction: column; justify-content: center; gap: 0.25em; padding: 0.55em 0.2em; font-size: 0.82em; }
 .chr-tabs .tab .ico { width: 1.6em; height: 1.6em; }
 .chr-grid {

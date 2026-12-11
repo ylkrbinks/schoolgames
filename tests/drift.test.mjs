@@ -178,5 +178,40 @@ for (const side of [1, -1]) {
   check(!entered, 'pendant un tête-à-queue forcé, le dérapage ne démarre pas');
 }
 
+// 11. Contrôle pendant le dérapage (arcade) : côté verrouillé ; vers l'intérieur = courbe serrée,
+//     vers l'extérieur = courbe large, mais on tourne toujours du côté du dérapage
+{
+  const turnWith = (steerDuring) => {
+    const car = createCar(0);
+    drive([[3, { throttle: 1 }], [0.3, { throttle: 1, steer: 1, handbrake: true }]], 60, car);
+    const h0 = car.a + Math.atan2(car.v, car.u);
+    const { log } = drive([[1.5, { throttle: 1, steer: steerDuring, handbrake: true }]], 60, car);
+    const h1 = car.a + Math.atan2(car.v, car.u);
+    return { turn: h1 - h0, drift: log.every((p) => p.state === 'drift'), dir: car.dir, speed: Math.hypot(car.u, car.v) };
+  };
+  const tight = turnWith(1), mid = turnWith(0), wide = turnWith(-1);
+  console.log(`Courbe en 1,5 s : vers l'intérieur ${deg(tight.turn).toFixed(0)}°, sans braquer ${deg(mid.turn).toFixed(0)}°, vers l'extérieur ${deg(wide.turn).toFixed(0)}°`);
+  check(tight.turn > mid.turn * 1.3 && mid.turn > wide.turn * 1.5, 'braquer vers l\'intérieur resserre, vers l\'extérieur élargit');
+  check(wide.turn > 0.2, 'en braquant vers l\'extérieur, on tourne encore du côté du dérapage');
+  check(tight.drift && mid.drift && wide.drift && wide.dir === 1, 'le côté reste verrouillé, on ne sort pas du dérapage en contre-braquant');
+  check(Math.min(tight.speed, mid.speed, wide.speed) > TOP * 0.9, 'la vitesse est conservée pendant le dérapage');
+}
+
+// 12. Saut et choix du côté : il faut tourner pendant le petit saut ; relâcher = sortie immédiate
+{
+  const car = createCar(0);
+  const a = drive([[3, { throttle: 1 }], [0.6, { throttle: 1, handbrake: true }], [1, { throttle: 1, steer: 1, handbrake: true }]], 60, car).log;
+  check(a.filter((p) => p.events.includes('hop')).length === 1, 'appuyer sur Dérapage fait un petit saut');
+  check(!a.some((p) => p.events.includes('enter')), 'tourner trop tard après le saut ne lance pas de dérapage');
+  const b = drive([[3, { throttle: 1 }], [0.15, { throttle: 1, handbrake: true }], [0.5, { throttle: 1, steer: -1, handbrake: true }]]).log;
+  check(b.some((p) => p.events.includes('enter')) && b[b.length - 1].state === 'drift', 'choisir le côté pendant le saut lance le dérapage');
+  const c = drive([[3, { throttle: 1 }], [1.5, { throttle: 1, steer: 1, handbrake: true }], [0.1, { throttle: 1, steer: 1 }]]).log;
+  const rel = c.findIndex((p) => p.t > 4.5);
+  check(c.slice(rel, rel + 2).some((p) => p.events.includes('exit')), 'relâcher le bouton termine le dérapage tout de suite');
+  check(c.some((p) => p.boost > 0), 'avec un palier atteint, la sortie donne un mini-turbo');
+  const d = drive([[3, { throttle: 1 }], [0.5, { throttle: 1, steer: 1, handbrake: true }], [0.2, { throttle: 1 }]]).log;
+  check(!d.some((p) => p.boost > 0), 'un dérapage trop court ne donne pas de turbo');
+}
+
 console.log(failed ? `\n${failed} vérification(s) en échec` : '\nDérapage : tout est bon');
 process.exit(failed ? 1 : 0);
