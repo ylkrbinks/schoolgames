@@ -7,6 +7,16 @@ si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main
 Reprise automatique : tâche planifiée « Reprise nuit Arène + voiture » (tous les jours vers 3h30 heure de Paris,
 dans cette même session). Supprimée en fin de nuit : tout est terminé.
 
+## Nuit (11/12) — Turbo : corrections de l'audit
+
+- Ordis côté serveur (`course/bot.js`), nombre réglé par l'hôte, élastique léger, badge « ordi ».
+- Réseau : vitesse dans les messages, interpolation Hermite + extrapolation 0,3 s, horloge synchronisée.
+- Anti-triche serveur : vitesse et tours impossibles refusés, kart remis en place (`fix`).
+- Départ turbo / calé, aspiration, figure sur rampe, Fusée à confettis (`course/rocket.js`, avant ou arrière).
+- Vote du circuit, chrono par tour, meilleur tour, records locaux, musique procédurale (`course/music.js`),
+  menu pause avec réglages, vue spectateur, qualité adaptative.
+- Tests : `tests/turbo-server.test.mjs` (nouveau) ; `node tests/run.mjs` tout passe.
+
 ## Soir (11/12) — Turbo : drift façon jeu de kart, sans saut
 
 - Plus de saut : Espace + direction (dans n'importe quel ordre) lance le dérapage ; on réappuie pour le suivant.
