@@ -664,3 +664,32 @@ détail d'un testeur non arrivé).
 #### Reste à faire
 - Menu Commandes complet (#9), caméra anti-décor (#13), mesure des images/s réelles (#16 reste) : hors périmètre.
 - Dépassements encore au-dessus de la cible : à juger avec de vrais joueurs (les pilotes de test ont tous le même niveau).
+
+## Turbo — déploiement en production (12/12/2026)
+
+### 1. Avant-vol : réussi
+- `git status` propre sur `auto/turbo-correctifs` (`d7b8717`).
+- `npm test` : tous les tests passent (397 « ok », 0 échec), dont `tests/pilotage.test.mjs`.
+- `npm run feel` : identique au bilan. Déterminisme 0,00 m (30/60/144 img/s), lacet 90 % 133/133/100 ms,
+  contre-braquage 217/267/300 ms sans oscillation.
+- `npm run diag` (6 circuits) : 65 OK, 5 à surveiller, 1 problème (dépassements au Canyon Cuivré, déjà connu).
+  Testeurs arrivés 3/3 partout, 0 joueur honnête corrigé, 0 kart coincé, 0 erreur serveur.
+  Tricheur rapide retenu à 918 / 693 unités/s.
+- Démarrage à froid : `npm ci` puis `PORT=4719 npm start` dans un clone neuf. `/health` → 200 `ok`, page et
+  fichiers du jeu → 200. Le port vient de `PORT` (`server/index.js`), comme Render l'attend.
+- Serveur de test du port 3123 arrêté ; fichiers temporaires de la session supprimés.
+
+### 2. Sauvegarde et retour arrière
+- `main` avant : `a7c604f626fe6b962695896d18ce533f5c4ccdbf`.
+- Tag `pre-deploy-20261212` créé en local. Le proxy git de la session refuse de pousser les tags (HTTP 403).
+  Une branche `backup/pre-deploy-20261212` sur le même commit est donc poussée sur GitHub à la place.
+- Retour arrière (sans force) : voir la commande sous « 3. Fusion ».
+
+### 3. Fusion
+- `git merge --no-ff auto/turbo-correctifs` dans `main` : commit de fusion `c0909f2`, aucun conflit.
+  Code identique à la branche testée (même arbre que `d7b8717`). `npm test` relancé sur `main` : tout passe.
+- Retour arrière prêt à l'emploi :
+  ```bash
+  git checkout main && git pull && git revert -m 1 c0909f2 --no-edit && git push origin main
+  ```
+  Puis « Manual Deploy » sur Render.
