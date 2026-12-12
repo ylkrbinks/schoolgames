@@ -2,7 +2,7 @@
 // Chances de tirage selon la place : [en tête, au milieu, derniers]. Tous les objets peuvent tomber
 // à toutes les places ; les malus tombent surtout sur ceux qui mènent (≈ 19 % en tête, 8 % derniers).
 export const ITEM_ODDS = {
-  turbo: [3, 3, 2], triple: [1, 2, 3], mega: [0.5, 1, 2.5], huile: [3, 2, 1], eclair: [0.5, 1, 2], bouclier: [2, 2, 1], fusee: [2, 2, 1.5],
+  turbo: [3, 3, 2], triple: [1, 2, 3], mega: [0.5, 1, 1.5], huile: [3, 2, 1], eclair: [0.3, 0.8, 1.2], bouclier: [2, 2, 1], fusee: [2, 2, 1.5],
   encre: [1.5, 1, 0.5], bombe: [1, 1, 0.5],
 };
 // Le même objet revient moins souvent : chances × 0,2 pour le dernier tiré, × 0,5 pour l'avant-dernier.

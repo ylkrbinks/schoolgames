@@ -7,6 +7,7 @@
 import { TRACKS, buildTrack, locate, scProgress } from '../../public/js/games/course/tracks.js';
 import { placeHazards } from '../../public/js/games/course/hazards.js';
 import { pickItem } from '../../public/js/games/course/items.js';
+import { rubber } from '../../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
 import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES } from '../../public/js/games/course/bot.js';
 import { sanitizeLook, JACKET_COLORS, PARTS } from '../../public/js/games/fps/skins.js';
@@ -223,14 +224,15 @@ export class CourseGame {
     this.broadcastCars();
   }
 
-  // Élastique : l'ordinateur ralentit s'il est loin devant le meilleur joueur, accélère s'il est loin derrière.
+  // Élastique : l'ordinateur ralentit s'il est devant le meilleur joueur, accélère s'il est derrière,
+  // proportionnellement à l'écart (voir catchup.js ; avant : des marches qui donnaient des à-coups).
   rubberBand() {
     let lead = -Infinity;
     for (const id of this.humans.keys()) if (this.room.players.has(id) && !this.isFinished(id)) lead = Math.max(lead, this.progress(id));
     for (const b of this.bots.values()) {
       if (b.finished || lead === -Infinity) { b.topMul = b.skill; b.boostOK = true; continue; }
       const d = Math.max(0, b.lap + b.idx / this.trk.N) - lead;
-      b.topMul = b.skill * (d > 0.25 ? 0.86 : d > 0.08 ? 0.94 : d < -0.4 ? 1.08 : d < -0.12 ? 1.04 : 1);
+      b.topMul = b.skill * rubber(d);
       b.boostOK = d < 0.15;
     }
   }

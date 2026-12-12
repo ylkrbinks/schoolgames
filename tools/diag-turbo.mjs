@@ -19,6 +19,7 @@ import { placeHazards } from '../public/js/games/course/hazards.js';
 import { createBot, botStep, crateLanes } from '../public/js/games/course/bot.js';
 import { respawn } from '../public/js/games/course/ride.js';
 import { pickItem } from '../public/js/games/course/items.js';
+import { topBonus } from '../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../public/js/games/course/rocket.js';
 import { INTERP_MS, createClock, pushSample, sampleOther } from '../public/js/games/course/net.js';
 
@@ -221,6 +222,8 @@ class Tester extends Client {
     if (!b || this.offline) return;
     const racing = t >= this.startAt && !this.st.finished;
     const others = [...this.others.values()].filter((o) => o.buf.length);
+    // comme un joueur : bonus de vitesse max selon la place (rattrapage, catchup.js)
+    if (racing) { const p = this.progress(); let ahead = 0; for (const o of this.others.values()) if ((o.p || 0) > p) ahead++; b.topMul = b.skill * (1 + topBonus(1 + ahead)); }
     const ev = botStep(b, this.trk, STEP, { racing, time: Math.max(0, (t - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes });
     this.hist.push([t, b.x, b.y]);
     if (this.hist.length > 900) this.hist.splice(0, 300);
@@ -381,7 +384,7 @@ class Room {
   constructor(k, track) {
     this.k = k; this.track = track;
     this.testers = []; this.finishes = new Map(); this.used = {}; this.offline = new Set();
-    this.order = []; this.overtakes = 0; this.fieldT = 0; this.boostF = 0; this.flagN = 0; this.spinIn = new Map(); this.spinsAll = 0;
+    this.order = []; this.overtakes = 0; this.held = 0; this.pairs = new Map(); this.fieldT = 0; this.boostF = 0; this.flagN = 0; this.spinIn = new Map(); this.spinsAll = 0;
     this.gaps = [];
   }
   // suivi de tout le peloton (vu par le premier testeur) : dépassements, écarts, turbos, tête-à-queue
@@ -403,6 +406,16 @@ class Room {
         for (let j = i + 1; j < ord.length; j++) {
           const a = before.get(ord[i]), b = before.get(ord[j]);
           if (a !== undefined && b !== undefined && a > b) this.overtakes++;
+        }
+      }
+      // dépassements « tenus » : la nouvelle position tient au moins 2 s (les échanges en duel serré comptent une fois)
+      for (let i = 0; i < ord.length; i++) {
+        for (let j = i + 1; j < ord.length; j++) {
+          const key = ord[i] < ord[j] ? ord[i] + '|' + ord[j] : ord[j] + '|' + ord[i];
+          const s = this.pairs.get(key);
+          if (!s) { this.pairs.set(key, { ahead: ord[i], since: t, pending: false, last: ord[i] }); continue; }
+          if (s.ahead !== ord[i]) { s.ahead = ord[i]; s.since = t; s.pending = true; }
+          else if (s.pending && t - s.since >= 2000) { s.pending = false; if (s.last !== s.ahead) this.held++; s.last = s.ahead; }
         }
       }
       this.order = ord;
@@ -652,6 +665,8 @@ function report(rooms, cheatRes, meta) {
     dyn.push(['info', `${name} : temps au tour`, laps.length ? `moyen ${fmtS(mean(laps))} · meilleur ${fmtS(Math.min(...laps))}` : '—']);
     dyn.push([st(spread < 25000, spread < 45000), `${name} : écart premier → dernier à l'arrivée`, fmtS(spread)]);
     dyn.push([st(r.overtakes / raceMin >= 2, r.overtakes / raceMin >= 0.7), `${name} : dépassements`, `${r.overtakes} (${(r.overtakes / raceMin).toFixed(1).replace('.', ',')}/min)`]);
+    const hm = r.held / raceMin; // cible de l'audit : 5 à 15 par minute
+    dyn.push([st(hm >= 5 && hm <= 15, hm >= 2 && hm <= 25), `${name} : dépassements tenus 2 s (cible 5–15/min)`, `${r.held} (${hm.toFixed(1).replace('.', ',')}/min)`]);
     dyn.push(['info', `${name} : vitesse des testeurs`, `moyenne ${Math.round(mean(speeds) * KMH)} km/h · pointe ${Math.round(pct(speeds, 99) * KMH)} km/h`]);
     dyn.push([st(boostPct > 8 && boostPct < 45, boostPct > 4), `${name} : temps passé en turbo`, `${boostPct.toFixed(0)} %`]);
     dyn.push(['info', `${name} : tête-à-queue (tout le peloton) · écart moyen 1er → dernier pendant la course`, `${r.spinsAll} · ${Math.round(mean(r.gaps) / 15)} m`]);

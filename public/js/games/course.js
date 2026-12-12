@@ -19,6 +19,7 @@ import { TRACKS, buildTrack } from './course/tracks.js';
 import { CAR_R, initRide, placeAt, respawn, onPad } from './course/ride.js';
 import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
+import { topBonus, rechargeMul } from './course/catchup.js';
 import { gridSlot, lapStep } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
@@ -496,7 +497,7 @@ export default {
       const up = racing && keys.up && me.stallT <= 0, down = racing && keys.down;
 
       // Boost : une charge revient toutes les 4 s (plus vite si on est derrière).
-      const catchUp = 1 + 0.15 * Math.max(0, me.rankPos - 1);
+      const catchUp = rechargeMul(me.rankPos);
       if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST_RECHARGE) * catchUp);
       if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST_TIME); diag?.on('boost'); }
       me.boostWas = keys.boost;
@@ -517,7 +518,7 @@ export default {
       // Petit coup de pouce pour ceux qui sont derrière (+3 % de vitesse max par place, 12 % au plus).
       // turbo progressif : la poussée monte en 0,09 s et retombe en douceur (pas d'à-coup ni de coup de frein)
       const bk = kartBoost(me.boostS || (me.boostS = {}), boosting, dt);
-      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (1 + ((me.megaT > 0 ? 1.35 : BOOST_SPEED) - 1) * bk) * (me.slowT > 0 ? 0.65 : 1);
+      const top = MAX_SPEED * (1 + topBonus(me.rankPos)) * (1 + ((me.megaT > 0 ? 1.35 : BOOST_SPEED) - 1) * bk) * (me.slowT > 0 ? 0.65 : 1);
       const max = kartMax(me, top, boosting);
 
       // tête-à-queue (flaque d'huile, éclair) : on ne contrôle plus le kart un instant

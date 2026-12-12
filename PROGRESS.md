@@ -538,3 +538,13 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   `tests/tracks.test.mjs` : le robot tombait dans le raccourci du Canyon du coucher de soleil. C'est un hasard de
   trajectoire, qu'on retrouve avec l'ancien freinage (chute aussi en arrivant à 16 ou 27 m/s). Le test réessaie
   donc en arrivant à 24, 22 puis 18 m/s (passe à 18 m/s). À surveiller à la main : ce saut est sensible à la ligne d'entrée.
+- [fait, cible pas encore atteinte] #6 Rattrapage (`course/catchup.js`, partagé client / serveur / diagnostic ; objet
+  `CATCHUP` réglable, et `TURBO_CATCHUP='{…}' npm run diag` pour essayer) : vitesse max +1,5 %/place, 6 % au plus
+  (avant +3 %, 12 %) ; élastique de l'ordinateur continu `1 − 0,5 × avance (tours)` borné 0,86–1,08 (avant des marches
+  0,86/0,94/1/1,04/1,08) ; méga turbo des derniers 2,5 → 1,5, éclair 0,5/1/2 → 0,3/0,8/1,2. Les testeurs du
+  diagnostic reçoivent maintenant le même bonus que les joueurs.
+  Diagnostic : nouveau compteur « dépassements tenus 2 s » (un échange de places en duel serré ne compte qu'une fois),
+  à côté de l'ancien. Avant (ancien compteur) 15,7–37,4/min. Après : 22–43/min à l'ancien compteur, 12–22/min tenus.
+  Le bruit d'une mesure à l'autre est de ±5–10/min. Variantes d'élastique (k 0,2 à 0,5) sans effet net : le peloton
+  reste groupé surtout à cause du turbo (30–40 % du temps), traité au #5. Remesure prévue après le #5.
+  Test : `tests/catchup.test.mjs`.
