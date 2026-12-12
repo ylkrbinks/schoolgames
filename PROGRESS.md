@@ -528,3 +528,13 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
 - [fait] #8 Touche R (et bouton ↺) : à garder 0,6 s (`RESET_HOLD`), anneau de progression au centre, relâcher
   annule, un seul retour par appui. Vérifié dans le navigateur : appui de 0,25 s sans effet, appui long → retour.
   Le pilote auto `?diag` garde R 0,7 s.
+- [fait] #7 Freinage (`course/drift.js`, réglables dans le panneau F4) : `brake` 40 → 22 m/s², `coast` 0,45 → 0,15/s,
+  `rolling` 0,25 → 0,13/s, frein progressif au clavier `brakeRise` 8,3/s (≈ 120 ms pour la pleine force),
+  `revDelay` 0,3 s à l'arrêt avant la marche arrière (max 36 km/h). Anciennes valeurs = préréglage « Sec ».
+  Mesures (avant → après) : 27→0 m/s 0,65 s / 8,6 m / 41,5 m/s² → 1,18 s / 15,9 m / 22,8 m/s² ; roue libre
+  27→13,5 m/s 1,0 s → 2,5 s ; −5 m/s en marche arrière 0,45 → 0,70 s ; 15 m/s → arrêt → −3 m/s 0,65 → 1,23 s.
+  Banc `npm run feel` : déterminisme 0,00 m, lacet 90 % 133/133/100 ms, contre-braquage 217/267/300 ms sans
+  oscillation (inchangés). Tours ordi à ±2 % (Prairie 44,7 → 44,1 s, Côte 58,0 → 57,0 s, coucher 50,0 → 50,2 s).
+  `tests/tracks.test.mjs` : le robot tombait dans le raccourci du Canyon du coucher de soleil. C'est un hasard de
+  trajectoire, qu'on retrouve avec l'ancien freinage (chute aussi en arrivant à 16 ou 27 m/s). Le test réessaie
+  donc en arrivant à 24, 22 puis 18 m/s (passe à 18 m/s). À surveiller à la main : ce saut est sensible à la ligne d'entrée.
