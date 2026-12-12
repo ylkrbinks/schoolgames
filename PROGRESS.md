@@ -605,3 +605,11 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   1 à 7 dérapages par tour, 0 chute, 0 blocage. Essais écartés : seuil 0,75 (−7,6 % en Ville néon, 15 dérapages
   par tour) ; ne plus freiner pendant le dérapage (−5,9 % en Ville néon). Diagnostic : 0 coincé, turbo 23–27 %.
   Limite : ils décrochent rarement un mini-turbo (ils freinent encore à l'entrée).
+- [fait] #14 Bulles d'aide au bon moment (`course/tips.js`) : premier objet (« E pour l'utiliser · S + E : vers
+  l'arrière »), premier virage serré (« garde Espace en tournant… », même seuil de courbure que les ordinateurs),
+  jauge de boost pleine (« Maj pour un coup de turbo »). 4,5 s chacune, une seule fois (retenu dans
+  `localStorage`), jamais si le geste a déjà été fait. Rien pendant que le panneau est ouvert ni sur écran tactile.
+  Lettres des touches : `navigator.keyboard.getLayoutMap()` quand le navigateur le permet (expérimental, Chrome et
+  Edge, contexte sécurisé, peut être refusé ; doc MDN lue sur le dépôt mdn/content). Sinon AZERTY si le navigateur
+  est en français, QWERTY sinon. Avant, « Z Q » était écrit en dur, faux sur un clavier QWERTY.
+  Tests : `tests/tips.test.mjs` ; navigateur : bulle « Maj » affichée, aucune erreur.

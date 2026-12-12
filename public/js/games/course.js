@@ -29,6 +29,7 @@ import { createClock, pushSample, sampleOther, displayTime } from './course/net.
 import { createDiag } from './course/diag.js';
 import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
+import { createTips, createKeyNames, TIPS } from './course/tips.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -190,10 +191,21 @@ export default {
       shownItem = result;
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
+    // les lettres affichées sont celles du clavier du joueur (AZERTY, QWERTY… : tips.js, audit #14)
+    const keyNames = createKeyNames(), kn = (c) => keyNames.name(c);
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], ['E', 'Objet'], ['S + E', 'Objet derrière'], ['R (garder)', 'Point de contrôle'], ['C', 'Caméra'], ['P', 'Pause'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
-    help.append(el('div', 'ttl', 'Commandes'));
-    for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
+    function renderHelp() {
+      const KEYS_HELP = [[`${kn('KeyW')} ↑`, 'Accélérer'], [`${kn('KeyS')} ↓`, 'Freiner'], [`${kn('KeyA')} ${kn('KeyD')}`, 'Tourner'], [`Espace + ${kn('KeyA')}/${kn('KeyD')}`, 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], [kn('KeyE'), 'Objet'], [`${kn('KeyS')} + ${kn('KeyE')}`, 'Objet derrière'], [`${kn('KeyR')} (garder)`, 'Point de contrôle'], [kn('KeyC'), 'Caméra'], [kn('KeyP'), 'Pause'], ['Souris', 'Regarder'], [kn('KeyH'), 'Cacher l\'aide']];
+      help.replaceChildren(el('div', 'ttl', 'Commandes'));
+      for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
+    }
+    renderHelp();
+    keyNames.load().then((ok) => { if (ok) { renderHelp(); setResetLabel(); } });
+    // bulles d'aide au bon moment (une fois chacune), pas sur écran tactile (les boutons sont visibles)
+    const coarse = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
+    let tips = null;
+    try { tips = coarse ? null : createTips(localStorage); } catch { tips = coarse ? null : createTips(null); }
+    const tipBox = el('div', 't-tip');
     let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
     const flash = el('div', 't-flash');
     // malus : taches d'encre sur l'écran
@@ -213,7 +225,8 @@ export default {
     const slipBox = el('div', 't-slip');
     // anneau qui se remplit pendant qu'on garde R (retour au point de contrôle)
     const resetRing = el('div', 't-reset');
-    resetRing.innerHTML = `<i></i><span>Garde ${(() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })() ? '↺' : 'R'} : retour au point de contrôle</span>`;
+    const setResetLabel = () => { resetRing.innerHTML = `<i></i><span>Garde ${coarse ? '↺' : kn('KeyR')} : retour au point de contrôle</span>`; };
+    setResetLabel();
     let resetShown = -1;
     const lapMsg = el('div', 't-lapmsg');
     const specBox = el('div', 't-spec');
@@ -228,7 +241,7 @@ export default {
     pauseBox.hidden = true;
     // fin de course : podium (scène 3D course/podium.js) + ma place et le compte à rebours
     const podBox = el('div', 't-podium');
-    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
+    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, tipBox, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
     root.append(canvas, hud);
     // effets plein écran (éclair, bombe, confettis, turbo…), sous le reste de l'interface
     const scrFx = createScreenFx(hud, canvas);
@@ -498,7 +511,7 @@ export default {
       // Boost : une charge revient toutes les 8 s (plus vite si on est derrière), et les mini-turbos en rendent.
       const catchUp = rechargeMul(me.rankPos);
       if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST.recharge) * catchUp);
-      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST.time); diag?.on('boost'); }
+      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST.time); diag?.on('boost'); tips?.learned('boost'); }
       me.boostWas = keys.boost;
       // Plaques d'accélération (sur la piste principale, au sol)
       const wasPad = me.onPad;
@@ -699,6 +712,7 @@ export default {
     function useItem() {
       const k = me.item;
       diag?.on('use', k);
+      tips?.learned('item');
       if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
@@ -1281,6 +1295,33 @@ export default {
       c.beginPath(); c.arc(me.x, me.y, 8 / s * (w / 150), 0, 7); c.fill(); c.stroke();
     }
 
+    // Bulles d'aide (audit #14) : premier objet, premier virage serré (« garde Espace »), jauge de boost pleine.
+    // Rien pendant que le panneau des commandes est ouvert ; le geste déjà fait efface la bulle à venir.
+    let tipShown = null, tipLast = 0;
+    function updateTips(now) {
+      if (!tips) return;
+      const dt = tipLast ? Math.min(0.5, (now - tipLast) / 1000) : 0;
+      tipLast = now;
+      const racing = startAt && now > startAt && !me.finished && !paused;
+      if (racing) {
+        if (me.driftDir) tips.learned('drift');
+        if (me.item && me.rollT <= 0) tips.want('item');
+        const sp = Math.hypot(me.vx, me.vy) * S;
+        if (track && me.onRoad && !me.air && sp > 12) {
+          const N = track.N, t0 = track.tangents[(me.idx + 8) % N], t1 = track.tangents[(me.idx + 30) % N];
+          const bend = Math.abs(wrapA(Math.atan2(t1[1], t1[0]) - Math.atan2(t0[1], t0[0])));
+          if (bend > 1.15) tips.want('drift');
+        }
+        if (me.gauge >= 1 && now > startAt + 5000) tips.want('boost');
+      }
+      const cur = racing && !helpOn ? tips.step(dt) : null;
+      if (cur !== tipShown) {
+        tipShown = cur;
+        tipBox.textContent = cur ? TIPS[cur](kn) : '';
+        tipBox.className = 't-tip' + (cur ? ' on' : '');
+      }
+    }
+
     // ---------- affichages HTML ----------
     function updateHud() {
       const now = Date.now();
@@ -1325,6 +1366,7 @@ export default {
       ink.classList.toggle('on', me.inkT > 0);
       ink.style.opacity = me.inkT > 0 ? String(Math.min(1, me.inkT / 1.2)) : '';
       if (helpAuto && startAt && now > startAt + 8000) { helpOn = false; helpAuto = false; }
+      updateTips(now);
       help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
       flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
 

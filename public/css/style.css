@@ -792,3 +792,6 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-diag-report td.d { color: #aaa; font-size: 12.5px; }
 .t-diag-report .ok { color: #7dff8a; } .t-diag-report .warn { color: #ffc84a; } .t-diag-report .bad { color: #ff6b6b; } .t-diag-report .info { color: #777; }
 .t-diag-report .btns { display: flex; gap: 10px; margin-top: 16px; }
+/* bulle d'aide (audit #14) : en bas au centre, au-dessus du compteur, s'efface toute seule */
+.t-tip { position: absolute; left: 50%; top: 27vh; transform: translate(-50%, 8px); max-width: min(86vw, 560px); padding: 0.55rem 1rem; border-radius: 14px; background: rgba(16, 18, 30, 0.82); color: #fff; font-weight: 600; font-size: clamp(0.95rem, 2.1vw, 1.15rem); text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+.t-tip.on { opacity: 1; transform: translate(-50%, 0); }
