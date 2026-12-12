@@ -551,3 +551,5 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
 - [fait] #15 Sortie de dérapage plus douce : `driftOut` 0,23 → 0,27 s (réglable F4 « Fondu sortie dérapage »).
   Banc : à-coup latéral à la sortie 824 → 589 m/s³, sortie 90 % 267 → 300 ms, redressé 383 → 433 ms ; entrée,
   direction, contre-braquage, déterminisme inchangés. Si la sortie paraît molle : 0,25.
+- [fait] #18 Jauge de dérapage : n'écrit dans la page que ce qui change (classe, texte, 3 barres arrondies à 0,01).
+  Navigateur : 0 écriture en ligne droite (avant 5 par image), 11 pendant 1,5 s de dérapage, aucune erreur.

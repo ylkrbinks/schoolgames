@@ -1114,17 +1114,22 @@ export default {
     }
 
     // Jauge de dérapage (à chaque image : elle doit être fluide)
+    // n'écrit dans la page que ce qui a changé (audit #18 : avant, 5 écritures par image, même à l'arrêt)
+    const driftWas = { cls: null, label: null, cells: [null, null, null] };
     function updateDriftGauge() {
       const P = me.phys, T = TUNING.tiers;
       const on = me.driftDir !== 0;
       const g = on ? P.gauge : 0;
       const lvl = driftLevel();
-      driftTag.className = 't-drift' + (on ? ' on lv' + lvl : '');
-      driftLabel.textContent = on ? ['Dérapage', 'Turbo', 'Super turbo', 'Ultra turbo'][lvl] : '';
+      const cls = 't-drift' + (on ? ' on lv' + lvl : '');
+      if (cls !== driftWas.cls) driftTag.className = driftWas.cls = cls;
+      const label = on ? ['Dérapage', 'Turbo', 'Super turbo', 'Ultra turbo'][lvl] : '';
+      if (label !== driftWas.label) driftLabel.textContent = driftWas.label = label;
       for (let i = 0; i < 3; i++) {
         const a = i ? T[i - 1] : 0;
         const f = Math.max(0, Math.min(1, (g - a) / (T[i] - a)));
-        driftCells[i].firstChild.style.transform = `scaleX(${f.toFixed(3)})`;
+        const tr = `scaleX(${f.toFixed(2)})`;
+        if (tr !== driftWas.cells[i]) driftCells[i].firstChild.style.transform = driftWas.cells[i] = tr;
       }
     }
     // Infos de conduite (F3) : vitesse, dérives, adhérence, état, jauge
