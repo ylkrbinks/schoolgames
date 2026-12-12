@@ -704,8 +704,16 @@ détail d'un testeur non arrivé).
 - Réseau de la session : `jeux-entre-potes.onrender.com` ajouté aux hôtes autorisés de l'environnement
   « Site JEU » (avec ton accord), pour vérifier le site en ligne.
 
-### 5. Vérification en ligne : en attente du déploiement manuel
-- Test de fumée prêt et validé en local sur `main` : salle, Turbo, 3 ordis, vote, course complète en pilote
-  automatique (`?diag`), podium, retour au salon. 0 erreur JavaScript, 0 fichier en 404, WebSocket jamais coupé,
-  aucune correction de l'anti-triche, jamais coincé.
-- Une surveillance lance ce test tout seul dès que la nouvelle version est en ligne.
+### 5. Vérification en ligne : réussie
+- Déploiement manuel fait sur Render ; nouvelle version en ligne vers 17:42 UTC.
+- Version : les 72 fichiers du site (js, css, html) servis en production sont identiques octet pour octet à
+  ceux de `main`. Page et fichiers du jeu : 200, aucun 404, aucune erreur dans la console au chargement.
+- Test de fumée réseau en production (client Node, WebSocket par le proxy de la session) : salle créée,
+  Turbo, vote (Prairie des Tilleuls), 3 ordis, course de 3 tours pilotée par le pilote de l'ordinateur,
+  4 arrivées, podium puis fin de partie. 3 002 états reçus, écart médian 50 ms (99 % < 59 ms, trou max
+  167 ms), 0 correction de l'anti-triche, aucune déconnexion, aucune erreur.
+- Limites : le navigateur de la session n'arrive pas à faire passer un WebSocket par son proxy. L'éclair,
+  le freinage, la caméra et les caisses ont donc été vérifiés en local sur le même code (tests, navigateur),
+  pas à l'écran en production. Pas d'accès aux journaux Render.
+
+### 6. Retour arrière : pas nécessaire
