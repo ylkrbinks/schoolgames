@@ -693,3 +693,19 @@ détail d'un testeur non arrivé).
   git checkout main && git pull && git revert -m 1 c0909f2 --no-edit && git push origin main
   ```
   Puis « Manual Deploy » sur Render.
+
+### 4. Push et déploiement
+- `main` poussé normalement (sans force) : `a7c604f` → `5976956` (fusion `c0909f2` + ce journal).
+  `auto/turbo-correctifs` et `backup/pre-deploy-20261212` aussi poussées.
+- Render n'a pas déployé tout seul (comme les fois précédentes). 15 min après le push, l'adresse de production
+  sert toujours l'ancienne version : `/health` → 200, mais `js/games/course/catchup.js` → 404.
+  Cette session n'a aucun accès à Render (ni tableau de bord, ni clé d'API) : il faut cliquer sur
+  **Manual Deploy → Deploy latest commit** dans le tableau de bord du service `jeux-entre-potes`.
+- Réseau de la session : `jeux-entre-potes.onrender.com` ajouté aux hôtes autorisés de l'environnement
+  « Site JEU » (avec ton accord), pour vérifier le site en ligne.
+
+### 5. Vérification en ligne : en attente du déploiement manuel
+- Test de fumée prêt et validé en local sur `main` : salle, Turbo, 3 ordis, vote, course complète en pilote
+  automatique (`?diag`), podium, retour au salon. 0 erreur JavaScript, 0 fichier en 404, WebSocket jamais coupé,
+  aucune correction de l'anti-triche, jamais coincé.
+- Une surveillance lance ce test tout seul dès que la nouvelle version est en ligne.
