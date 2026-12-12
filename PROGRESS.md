@@ -548,3 +548,6 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   Le bruit d'une mesure à l'autre est de ±5–10/min. Variantes d'élastique (k 0,2 à 0,5) sans effet net : le peloton
   reste groupé surtout à cause du turbo (30–40 % du temps), traité au #5. Remesure prévue après le #5.
   Test : `tests/catchup.test.mjs`.
+- [fait] #15 Sortie de dérapage plus douce : `driftOut` 0,23 → 0,27 s (réglable F4 « Fondu sortie dérapage »).
+  Banc : à-coup latéral à la sortie 824 → 589 m/s³, sortie 90 % 267 → 300 ms, redressé 383 → 433 ms ; entrée,
+  direction, contre-braquage, déterminisme inchangés. Si la sortie paraît molle : 0,25.

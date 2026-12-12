@@ -90,7 +90,7 @@ export const TUNING = {
   angleRate: 2.7, // rad/s : vitesse maxi de changement de cet angle
   driftGain: 7, // 1/s : rapidité avec laquelle l'angle rejoint sa cible
   driftIn: 0.195, // s : entrée (la rotation et l'angle montent en douceur sur cette durée)
-  driftOut: 0.23, // s : sortie (l'angle revient à zéro sur à peu près cette durée)
+  driftOut: 0.27, // s : sortie (l'angle revient à zéro sur à peu près cette durée ; 0,23 avant l'audit #15)
   driftKick: 0.5, // m/s : petit écart latéral vers l'extérieur à l'entrée (arrondi)
   driftYawMax: 3.1, // rad/s : lacet maxi pendant l'entrée et la sortie (≈ 3° par pas de 1/60 s)
   driftSteerLag: 12, // 1/s : douceur du volant pendant le dérapage
