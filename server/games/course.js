@@ -261,7 +261,9 @@ export class CourseGame {
       c.push([id, Math.round(h.x), Math.round(h.y), Math.round(h.a * 100) / 100, Math.round(this.progress(id) * 1000) / 1000, r1(h.z), Math.round(h.vx), Math.round(h.vy), h.f, h.ts]);
     }
     for (const [id, b] of this.bots) {
-      const f = (b.boostT > 0 ? F_BOOST : 0) | (b.shieldT > 0 ? F_SHIELD : 0) | (b.spinT > 0 ? F_SPIN : 0) | (b.megaT > 0 ? F_MEGA : 0);
+      // dérapage de l'ordinateur visible chez tous (audit #11) : bit 1 + palier (bits 2-4)
+      const dr = b.phys?.state === 'drift' ? 1 | (Math.min(3, b.phys.tier || 0) << 1) : 0;
+      const f = dr | (b.boostT > 0 ? F_BOOST : 0) | (b.shieldT > 0 ? F_SHIELD : 0) | (b.spinT > 0 ? F_SPIN : 0) | (b.megaT > 0 ? F_MEGA : 0);
       c.push([id, Math.round(b.x), Math.round(b.y), Math.round(b.a * 100) / 100, Math.round(this.progress(id) * 1000) / 1000, r1(b.z), Math.round(b.vx), Math.round(b.vy), f, t]);
     }
     if (c.length) this.room.gbroadcast({ type: 'cars', t, c });

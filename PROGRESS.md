@@ -597,3 +597,11 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   de retour se cale sur le serveur. Avant, chaque kart avait ses propres caisses, et le décompte s'arrêtait
   en l'air et ralentissait quand les images/s chutaient. Diagnostic : les testeurs jouent comme des clients.
   Tests : `tests/turbo-server.test.mjs` §3b ; navigateur : message simulé, retour à l'heure, aucune erreur.
+- [fait] #11 Les ordinateurs dérapent dans les virages serrés (`course/bot.js`, `BOT_DRIFT` : seuil de courbure
+  `curve` 1,15 rad de virage du cap sur les points 8 à 30 devant ; vitesse > 14 m/s ; sur la route, pas sur le
+  raccourci). Ils sortent quand la route se redresse. Le mini-turbo sert aussi pour eux et remplit leur jauge
+  (boost.js). Leur état de dérapage est diffusé (bits 1-4 de `f`) : les joueurs les voient déraper.
+  Temps au tour de l'ordinateur (banc, 6 circuits) : écart à « sans dérapage » de −0,2 à −2,9 % (cible ±5 %).
+  1 à 7 dérapages par tour, 0 chute, 0 blocage. Essais écartés : seuil 0,75 (−7,6 % en Ville néon, 15 dérapages
+  par tour) ; ne plus freiner pendant le dérapage (−5,9 % en Ville néon). Diagnostic : 0 coincé, turbo 23–27 %.
+  Limite : ils décrochent rarement un mini-turbo (ils freinent encore à l'entrée).
