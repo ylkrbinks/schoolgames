@@ -813,16 +813,37 @@ export default {
     let hz = null, hzMesh = null, crateT = [], critT = [];
     const CRATE_SPIN = 0.75; // durée du tête-à-queue (≈ un tour complet)
     const raceTime = () => (Date.now() - startAt) / 1000;
+    // Caisses partagées (audit #12) : le serveur dit qui casse quelle caisse et quand elle revient (10 s) ;
+    // la nôtre casse tout de suite à l'écran, puis le serveur cale l'heure de retour.
+    // crateBack[k] : heure du serveur (ms) où la caisse revient ; crateT[k] : secondes restantes (0 = en place)
+    let crateBack = [];
+    function applyCrate(k, until, by) {
+      if (!hz || !hz.crates[k]) return;
+      if (crateT[k] > 0) { crateBack[k] = until; return; } // déjà cassée ici : même heure de retour que le serveur
+      if (until <= srvNow()) return;
+      crateBack[k] = until;
+      crateT[k] = (until - srvNow()) / 1000;
+      const o = by != null && by !== api.me ? others.get(by) : null;
+      hzMesh.breakCrate(k, (o?.vx || 0) * S, (o?.vy || 0) * S);
+    }
     function hazardStep(dt) {
-      if (!hz || me.respawnT > 0 || me.air) return;
+      if (!hz) return;
+      const sn = srvNow();
       for (let k = 0; k < hz.crates.length; k++) {
-        if (crateT[k] > 0) { crateT[k] -= dt; if (crateT[k] <= 0) hzMesh.showCrate(k, true); continue; }
+        if (!(crateT[k] > 0)) continue;
+        crateT[k] = Math.max(0, (crateBack[k] - sn) / 1000);
+        if (crateT[k] <= 0) hzMesh.showCrate(k, true);
+      }
+      if (me.respawnT > 0 || me.air) return;
+      for (let k = 0; k < hz.crates.length; k++) {
+        if (crateT[k] > 0) continue;
         const c = hz.crates[k];
         if (Math.abs(c.h - me.z) > 2.5) continue;
         const dx = me.x - c.x, dy = me.y - c.y, d = Math.hypot(dx, dy), R = CRATE_R + CAR_R;
         if (d >= R || d === 0) continue;
         // la caisse vole en éclats et disparaît (elle revient au bout de 10 s)
-        crateT[k] = 10;
+        crateT[k] = 10; crateBack[k] = sn + 10000;
+        if (raceTime() >= 0) api.send({ a: 'crate', k });
         hzMesh.breakCrate(k, me.vx * S, me.vy * S);
         driftFx?.sound.crack?.();
         diag?.on('crate');
@@ -874,6 +895,7 @@ export default {
       hz = placeHazards(track);
       hzMesh = buildHazards(circuit.scene, hz);
       crateT = hz.crates.map(() => 0);
+      crateBack = hz.crates.map(() => 0);
       critT = hz.critters.map(() => 0);
       view.x = prevX = me.x; view.y = prevY = me.y; view.a = prevA = me.a; view.z = prevZ = me.z;
       placeCamera(true);
@@ -1622,7 +1644,7 @@ export default {
       voteTimer = setInterval(tick, 250);
     }
 
-    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; } };
+    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, applyCrate, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; } };
 
     return {
       onMessage(d) {
@@ -1684,6 +1706,7 @@ export default {
           }
           else if (music && !paused) music.start(trackIndex);
           for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
+          for (const [k, until] of d.crates || []) applyCrate(k, until, null);
           for (const r of d.rockets || []) addRocket(r.id, r);
         } else if (d.type === 'cars') {
           // horloge du serveur : on garde l'écart le plus favorable (le paquet le moins retardé),
@@ -1731,6 +1754,8 @@ export default {
           }
         } else if (d.type === 'oil') {
           addOil(d.id, d.x, d.y, d.by, d.z || 0);
+        } else if (d.type === 'crate') {
+          applyCrate(d.k, d.until, d.by);
         } else if (d.type === 'oilGone') {
           removeOil(d.id);
         } else if (d.type === 'bomb') {

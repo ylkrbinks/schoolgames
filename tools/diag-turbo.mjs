@@ -166,7 +166,8 @@ class Tester extends Client {
       this.st.fixes++;
       const b = this.b;
       if (b) { b.x = d.x; b.y = d.y; b.a = d.a; b.z = d.z || 0; b.vx = b.vy = 0; b.idx = nearest(this.trk, b.x, b.y).i; }
-    } else if (d.type === 'rocket') this.rockets.set(d.id, { ...d });
+    } else if (d.type === 'crate') { (this.crateUntil || (this.crateUntil = []))[d.k] = d.until; this.st.crateMsgs = (this.st.crateMsgs || 0) + 1; }
+    else if (d.type === 'rocket') this.rockets.set(d.id, { ...d });
     else if (d.type === 'rocketGone') this.rockets.delete(d.id);
     else if (d.type === 'oil') this.oils.set(d.id, { x: d.x, y: d.y, z: d.z || 0, by: d.by, at: t });
     else if (d.type === 'oilGone') this.oils.delete(d.id);
@@ -225,7 +226,10 @@ class Tester extends Client {
     const others = [...this.others.values()].filter((o) => o.buf.length);
     // comme un joueur : bonus de vitesse max selon la place (rattrapage, catchup.js)
     if (racing) { const p = this.progress(); let ahead = 0; for (const o of this.others.values()) if ((o.p || 0) > p) ahead++; b.topMul = b.skill * (1 + topBonus(1 + ahead)); }
-    const ev = botStep(b, this.trk, STEP, { racing, time: Math.max(0, (t - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes });
+    // caisses partagées (audit #12) : cassée tant que le serveur ne l'a pas remise ; la nôtre casse tout de suite
+    const cu = this.crateUntil || (this.crateUntil = []), srv = this.clock.off === null ? 0 : this.clock.now(t);
+    const crateOff = (k) => (cu[k] || 0) > srv || (this.crateMine?.[k] || 0) > t;
+    const ev = botStep(b, this.trk, STEP, { racing, time: Math.max(0, (t - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes, crateOff });
     this.hist.push([t, b.x, b.y]);
     if (this.hist.length > 900) this.hist.splice(0, 300);
     if (racing) {
@@ -236,7 +240,12 @@ class Tester extends Client {
     }
     for (const [k, v] of ev) {
       if (k === 'fall') this.st.falls++;
-      else if (k === 'crate') { if (t - (this.lastCrate ?? -1e9) > 600) this.st.crates++; this.lastCrate = t; } // un choc par contact
+      else if (k === 'crate') {
+        if (t - (this.lastCrate ?? -1e9) > 600) this.st.crates++; // un choc par contact
+        this.lastCrate = t;
+        (this.crateMine || (this.crateMine = []))[v] = t + 10000;
+        this.g({ a: 'crate', k: v });
+      }
       else if (k === 'critter') this.st.critters++;
       else if (k === 'lap' && racing) {
         if (v >= 1) { this.st.laps.push(t - this.lapStart); this.lapStart = t; }

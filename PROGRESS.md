@@ -589,3 +589,11 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   Le délai seul (étape 1) ne suffisait pas (4G 12,7 ; wifi chargé 17,9) ; un rattrapage d'erreur plus lent
   a été essayé puis retiré (sans effet). Tests : `tests/turbo-net.test.mjs` (horloge, délai par kart).
   Si les autres karts paraissent « en retard » au contact : `INTERP_MAX` 180.
+- [fait] #12 Caisses partagées : le serveur garde l'heure de retour de chaque caisse (`crateUntil`, 10 s) et
+  annonce `{ type: 'crate', k, until, by }` à tous. Un joueur annonce sa caisse cassée (`{ a: 'crate', k }`) :
+  acceptée seulement à moins de 260 unités et en course ; deux karts sur la même caisse ne la cassent qu'une fois.
+  Les ordinateurs utilisent le même état (`env.crateOff`), et `init` donne les caisses cassées à qui (re)vient.
+  En pause solo, les retours sont décalés. Côté client, la caisse casse tout de suite à l'écran, puis l'heure
+  de retour se cale sur le serveur. Avant, chaque kart avait ses propres caisses, et le décompte s'arrêtait
+  en l'air et ralentissait quand les images/s chutaient. Diagnostic : les testeurs jouent comme des clients.
+  Tests : `tests/turbo-server.test.mjs` §3b ; navigateur : message simulé, retour à l'heure, aucune erreur.

@@ -166,6 +166,46 @@ console.log('3. Anti-triche : positions impossibles, tours vraiment faits');
   g.destroy();
 }
 
+console.log('3b. Caisses partagées (audit #12)');
+{
+  const { room, sent, priv } = fakeRoom(['a', 'b']);
+  const g = new CourseGame(room, ['a', 'b']);
+  g.botCount = 2;
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 0 });
+  g.onMessage('b', { a: 'vote', k: 0 });
+  g.closeVote();
+  clearInterval(g.tick);
+  clock = g.startAt + 100;
+  const c = g.hz.crates[0];
+  const ha = g.humans.get('a'), hb = g.humans.get('b');
+  ok(g.hz.crates.length > 0, `${g.hz.crates.length} caisses sur le circuit`);
+  g.onMessage('a', { a: 'crate', k: 0 });
+  ok(of(sent, 'crate').length === 0, 'caisse annoncée cassée de loin : refusée');
+  Object.assign(ha, { x: c.x + 20, y: c.y, z: c.h || 0 });
+  g.onMessage('a', { a: 'crate', k: 0 });
+  const m = of(sent, 'crate');
+  ok(m.length === 1 && m[0].k === 0 && m[0].by === 'a' && m[0].until === g.srvT() + 10000, 'caisse cassée près d\'elle : annoncée à tous, retour dans 10 s');
+  Object.assign(hb, { x: c.x - 20, y: c.y, z: c.h || 0 });
+  clock += 200;
+  g.onMessage('b', { a: 'crate', k: 0 });
+  ok(of(sent, 'crate').length === 1, 'deux karts sur la même caisse : cassée une seule fois');
+  g.sendInit('b');
+  const init = of(priv, 'init').at(-1);
+  ok(init.crates?.length === 1 && init.crates[0][0] === 0, 'un joueur qui (re)vient sait quelle caisse est cassée');
+  clock += 10000;
+  g.onMessage('b', { a: 'crate', k: 0 });
+  ok(of(sent, 'crate').length === 2, 'revenue au bout de 10 s : elle peut recasser');
+  // l'ordinateur passe sur une caisse : elle casse pour tout le monde
+  const bot = [...g.bots.values()][0], k2 = g.hz.crates.length - 1, c2 = g.hz.crates[k2];
+  const near2 = g.trk.pts.reduce((m, q, i) => (Math.hypot(q[0] - c2.x, q[1] - c2.y) < Math.hypot(g.trk.pts[m][0] - c2.x, g.trk.pts[m][1] - c2.y) ? i : m), 0);
+  Object.assign(bot, { x: c2.x, y: c2.y, z: c2.h || 0, air: false, idx: near2, sc: false, vx: 0, vy: 0 });
+  g.lastSim = clock - 20; clock += 20;
+  g.update();
+  ok(of(sent, 'crate').some((q) => q.k === k2 && q.by === bot.id), 'caisse cassée par l\'ordinateur : annoncée à tous');
+  g.destroy();
+}
+
 console.log("4. Objets : huile touchée de loin, fusée, cadence");
 {
   const { room, sent } = fakeRoom(['a']);

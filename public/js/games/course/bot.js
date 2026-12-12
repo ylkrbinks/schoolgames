@@ -113,7 +113,7 @@ export function pilot(b, track, env, dt) {
 }
 
 // Un pas de physique (dt = 1/60 s). env = { racing, time (s de course), others: [{ x, y, z }], hz, crateLanes }.
-// Renvoie les événements : ['lap', n], ['fall'], ['crate'], ['critter', k].
+// Renvoie les événements : ['lap', n], ['fall'], ['crate', k], ['critter', k]. env.crateOff(k) : caisse k cassée (état partagé).
 export function botStep(b, track, dt, env) {
   const ev = [];
   const P = b.phys;
@@ -174,11 +174,12 @@ export function botStep(b, track, dt, env) {
   if (hz && env.racing && !b.air) {
     // caisse touchée : elle éclate (pour ce kart, elle n'est plus là pendant 10 s, comme chez les joueurs) ;
     // gros coup de frein et un tour sur soi-même, sauf en méga turbo ou avec le bouclier
+    // env.crateOff(i) : état partagé du serveur (audit #12) ; sans lui, chaque kart a ses propres caisses
     hz.crates.forEach((c, i) => {
-      if ((b.crateCd[i] || 0) > 0) { b.crateCd[i] -= dt; return; }
+      if (env.crateOff) { if (env.crateOff(i)) return; } else if ((b.crateCd[i] || 0) > 0) { b.crateCd[i] -= dt; return; }
       if (Math.abs(c.h - b.z) > 2.5 || Math.hypot(b.x - c.x, b.y - c.y) >= CRATE_R + CAR_R) return;
       b.crateCd[i] = 10;
-      ev.push(['crate']);
+      ev.push(['crate', i]);
       if (b.megaT > 0 || b.shieldT > 0) return;
       b.vx *= 0.55; b.vy *= 0.55; b.boostT = 0;
       b.spinT = Math.max(b.spinT || 0, 0.75);
