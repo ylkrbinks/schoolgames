@@ -25,7 +25,7 @@ import { gridSlot, lapStep } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
 import { nearest } from './course/tracks.js';
-import { INTERP_MS, createClock, pushSample, sampleOther } from './course/net.js';
+import { createClock, pushSample, sampleOther, displayTime } from './course/net.js';
 import { createDiag } from './course/diag.js';
 import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
@@ -984,10 +984,10 @@ export default {
     // ---------- autres karts : interpolation entre les états reçus (course/net.js) ----------
     const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     function drawOthers(dt) {
-      const rt = srvNow() - INTERP_MS;
+      const now = srvNow();
       for (const [id, o] of others) {
         const a0 = o.a;
-        o.mode = sampleOther(o, rt);
+        o.mode = sampleOther(o, displayTime(o, now, dt)); // délai propre à chaque kart (net.js)
         otherCar(id);
         if (!o.car) continue;
         const f = o.f || 0;
@@ -1690,14 +1690,14 @@ export default {
           // on suit lentement les dérives, et l'on repart de zéro après un gros saut
           clock.update(d.t, performance.now());
           diag?.net(d.t);
-          const seen = new Set();
+          const seen = new Set(), arrive = srvNow();
           for (const [id, x, y, a, p, z = 0, vx = 0, vy = 0, f = 0, ts = d.t] of d.c) {
             if (id === api.me) continue;
             seen.add(id);
             let o = others.get(id);
             if (!o) { o = { x, y, a, z, vx, vy, f, buf: [] }; others.set(id, o); }
             o.p = p;
-            pushSample(o, ts, x, y, a, z, vx, vy, f);
+            pushSample(o, ts, x, y, a, z, vx, vy, f, arrive);
           }
           for (const [id, o] of others) {
             if (seen.has(id)) continue;

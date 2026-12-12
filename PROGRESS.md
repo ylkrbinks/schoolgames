@@ -577,3 +577,15 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   2 s 13,6–28,4/min (médiane ≈ 18 ; cible 5–15 pas encore atteinte partout). Ce qui reste vient des pilotes
   ordinateur de niveau presque identique, testeurs du diagnostic compris : on ne pourra juger qu'avec de vrais joueurs.
   Si le turbo paraît rare : `BOOST.recharge` 7 ; trop présent : 9 ou `driftFeed` plus bas.
+- [fait] #4 Fluidité des autres karts (`course/net.js`) :
+  1. délai d'affichage propre à chaque kart = 95e centile du retard de ses états + 30 ms, borné 100–220 ms,
+     qui glisse de 25 ms/s au plus (`INTERP_MS`/`INTERP_MAX`/`INTERP_MARGIN`/`INTERP_SLEW`, `displayTime`) ;
+  2. cause principale trouvée en ajoutant au diagnostic la répartition des à-coups : 95 % se produisaient en
+     interpolation normale, et seulement chez les observateurs en 4G / wifi chargé. Après une coupure, les
+     paquets en retard tiraient l'horloge serveur estimée en arrière, puis elle remontait d'un coup. Les autres
+     karts semblaient freiner puis accélérer. L'heure affichée rejoint maintenant l'estimation à ± 5 % (`CLOCK_SLEW`).
+  À-coups/min/kart : fibre 2,9 → 3,2 (bruit), wifi 3,0 → 2,4, 4G 13,6 → 2,7, wifi chargé 18,2 → 2,6
+  (cible < 5). Coût : retard affiché ≈ 130/140/150/150 ms → 140/200/230/220 ms. Prédiction 4G 7,3 → 4,4 %.
+  Le délai seul (étape 1) ne suffisait pas (4G 12,7 ; wifi chargé 17,9) ; un rattrapage d'erreur plus lent
+  a été essayé puis retiré (sans effet). Tests : `tests/turbo-net.test.mjs` (horloge, délai par kart).
+  Si les autres karts paraissent « en retard » au contact : `INTERP_MAX` 180.

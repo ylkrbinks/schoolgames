@@ -22,7 +22,7 @@ import { pickItem } from '../public/js/games/course/items.js';
 import { topBonus } from '../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../public/js/games/course/rocket.js';
 import { POS_BUDGET } from '../server/games/course.js';
-import { INTERP_MS, createClock, pushSample, sampleOther } from '../public/js/games/course/net.js';
+import { createClock, pushSample, sampleOther, displayTime } from '../public/js/games/course/net.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, arr) => {
@@ -160,7 +160,7 @@ class Tester extends Client {
         let o = this.others.get(id);
         if (!o) { o = { id, x, y, a, z, vx, vy, f, buf: [], s: { frames: 0, modes: {}, hitch: 0, hm: {}, jumps: 0, err: [], lag: [] } }; this.others.set(id, o); }
         o.p = p;
-        pushSample(o, ts, x, y, a, z, vx, vy, f);
+        pushSample(o, ts, x, y, a, z, vx, vy, f, this.clock.now(t));
       }
     } else if (d.type === 'fix') {
       this.st.fixes++;
@@ -334,10 +334,10 @@ class Tester extends Client {
   // une image (60 par seconde) : ce que l'écran afficherait pour les autres karts
   frame(t, dtFrame) {
     if (this.clock.off === null || this.offline) return;
-    const rt = this.clock.now(t) - INTERP_MS;
+    const srvNow = this.clock.now(t);
     for (const o of this.others.values()) {
       const px = o.x, py = o.y;
-      const mode = sampleOther(o, rt);
+      const mode = sampleOther(o, displayTime(o, srvNow, dtFrame));
       if (mode === 'none') continue;
       const s = o.s;
       if (this.room.offline.has(o.id) || this.room.finishes.has(o.id) || t < this.startAt + 500) { o.prevOk = false; continue; }
@@ -675,7 +675,7 @@ function report(rooms, cheatRes, meta) {
     const stale = ((m.stale || 0) / frames) * 100, extrap = ((m.extrap || 0) / frames) * 100;
     const err = os.flatMap((s) => s.err), lag = os.flatMap((s) => s.lag);
     flu.push([st(perMin < 3 && stale < 0.5, perMin < 10 && stale < 2), `Autres karts vus en ${L.name}`,
-      `${perMin.toFixed(1).replace('.', ',')} à-coup(s)/min par kart · prédiction ${extrap.toFixed(1).replace('.', ',')} % · figé ${stale.toFixed(2).replace('.', ',')} % · sauts ${jumps}` +
+      `${perMin.toFixed(1).replace('.', ',')} à-coup(s)/min par kart (${Object.entries(os.reduce((acc, s) => { for (const [k, v] of Object.entries(s.hm)) acc[k] = (acc[k] || 0) + v; return acc; }, {})).map(([k, v]) => `${k} ${v}`).join(', ') || 'aucun'}) · prédiction ${extrap.toFixed(1).replace('.', ',')} % · figé ${stale.toFixed(2).replace('.', ',')} % · sauts ${jumps}` +
       (err.length ? ` · retard affiché ≈ ${Math.round(pct(lag, 50))} ms · écart ${(pct(err, 50) / 15).toFixed(2).replace('.', ',')} m (95 % < ${(pct(err, 95) / 15).toFixed(1).replace('.', ',')} m)` : '')]);
   }
   add('Fluidité à l\'écran (autres karts)', flu);
