@@ -507,3 +507,16 @@ Tests après corrections :
 - Caisses en bois : elles volent en éclats (planches et copeaux, son de bois) et disparaissent 10 s. Sans
   protection : vitesse × 0,55 et un tour sur soi-même. Bouclier (qui reste) ou Méga turbo : on passe à travers
   sans rien perdre. Les ordis du serveur font pareil (`course/bot.js`).
+
+## Turbo — correctifs de l'audit (branche `auto/turbo-correctifs`, depuis `d189675`)
+Audit : `AUDIT_KART.md` (hors dépôt). Un commit par correctif. Mesures « ✓ » surveillées à chaque étape :
+déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage ≤ 350 ms sans oscillation,
+0 faux positif anti-triche, 0 kart coincé.
+
+- [fait] #1 Éclair : plus d'alternance négatif/positif (≈ 9,5 flashs/s mesurés avant), teinte bleue en fondu,
+  arcs renouvelés toutes les 0,1–0,14 s sans clignotement d'opacité. Bombe en main : battement plafonné à 3 Hz
+  (avant 9 flashs/s : phase `sin(temps × rythme)` qui s'emballait). Case d'objet : pulsation douce 1,25 Hz (avant 4 Hz).
+  Option pause « Réduire les effets » (suit `prefers-reduced-motion` tant que rien n'est choisi) : pas de flash, de
+  pulsation, de filtre ni de secousse, 1/3 des lignes de vitesse, champ de vision qui s'ouvre 2× moins.
+  Option pause « Champ de vision » 55–85° (66° par défaut). Test : `tests/screenfx.test.mjs` (≤ 3 flashs/s, tous effets).
+- [fait] #10 Caméra « en laisse » : incluse (commit `d189675`).

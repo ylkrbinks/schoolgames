@@ -243,6 +243,13 @@ export default {
     const settings = { sens: 1, music: 0.5, sfx: 0.8, cam: 0 };
     try { Object.assign(settings, JSON.parse(localStorage.getItem('turbo-settings') || '{}')); } catch { /* réglages illisibles */ }
     const saveSettings = () => { try { localStorage.setItem('turbo-settings', JSON.stringify(settings)); } catch { /* stockage plein ou interdit */ } };
+    // « Réduire les effets » : par défaut, suit le réglage du système (prefers-reduced-motion) tant que le joueur n'a rien choisi
+    const prefersCalm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+    const isCalm = () => (typeof settings.calm === 'boolean' ? settings.calm : prefersCalm());
+    // champ de vision de base (degrés), réglable dans la pause
+    const FOV_BASE = 66;
+    const fovBase = () => (Number.isFinite(settings.fov) ? Math.max(55, Math.min(85, settings.fov)) : FOV_BASE);
+    scrFx.setCalm(isCalm());
     // Records par circuit : { nom: { lap, race } } (millisecondes)
     let records = {};
     try { records = JSON.parse(localStorage.getItem('turbo-records') || '{}') || {}; } catch { records = {}; }
@@ -1065,7 +1072,7 @@ export default {
       // légère secousse : glisse, choc contre un mur, mini-turbo
       shake = Math.max(0, shake - dt * 2.5);
       const slideShake = target ? 0 : Math.min(1, Math.abs(P.beta)) * 0.25 * dw;
-      const amp = (shake + slideShake) * 0.06 * (camMode === 2 ? 0.5 : 1);
+      const amp = isCalm() ? 0 : (shake + slideShake) * 0.06 * (camMode === 2 ? 0.5 : 1); // effets réduits : pas de secousse
       if (amp > 0.001) {
         const t = performance.now() / 1000;
         camera.position.x += Math.sin(t * 47.3) * amp;
@@ -1076,7 +1083,8 @@ export default {
       // champ de vision : s'élargit avec la vitesse, encore plus en turbo
       // champ de vision : vitesse + turbo (progressif, suit la poussée lissée) + glisse
       const bk = me.boostS?.b || 0;
-      const fov = 66 + Math.min(12, speed * 0.32) + 7 * bk + (me.slipT > 0.3 ? 2 : 0) + 1.5 * dw;
+      const calmK = isCalm() ? 0.5 : 1; // effets réduits : le champ de vision s'ouvre deux fois moins
+      const fov = fovBase() + (Math.min(12, speed * 0.32) + 7 * bk + (me.slipT > 0.3 ? 2 : 0)) * calmK + 1.5 * dw;
       camFov = instant || !camFov ? fov : camFov + (fov - camFov) * (1 - Math.exp(-dt * 3));
       if (Math.abs(camera.fov - camFov) > 0.02) { camera.fov = camFov; camera.updateProjectionMatrix(); }
       myCar.root.visible = camMode !== 2 || !!target;
@@ -1457,6 +1465,13 @@ export default {
       camSel.addEventListener('change', () => { camMode = Number(camSel.value); camDist = null; settings.cam = camMode; saveSettings(); });
       const camRow = el('label', 'row');
       camRow.append(el('span', null, 'Caméra'), camSel);
+      // Réduire les effets : flashs, pulsations, secousses, lignes de vitesse (suit prefers-reduced-motion par défaut)
+      const calmBox = el('input');
+      calmBox.type = 'checkbox';
+      calmBox.checked = isCalm();
+      calmBox.addEventListener('change', () => { settings.calm = calmBox.checked; scrFx.setCalm(settings.calm); saveSettings(); });
+      const calmRow = el('label', 'row check');
+      calmRow.append(el('span', null, 'Réduire les effets (flashs, secousses)'), calmBox);
       const quit = el('button', 't-btn ghost', 'Quitter la partie');
       quit.addEventListener('click', () => api.leave());
       card.append(
@@ -1464,7 +1479,8 @@ export default {
         slider('Sensibilité souris', 0.3, 2, 0.05, settings.sens, (v) => `× ${v.toFixed(2)}`, (v) => { settings.sens = v; saveSettings(); }),
         slider('Musique', 0, 1, 0.05, settings.music, pct, (v) => { settings.music = v; music?.setVolume(v); saveSettings(); }),
         slider('Effets sonores', 0, 1, 0.05, settings.sfx, pct, (v) => { settings.sfx = v; driftFx?.sound.setVolume(v); saveSettings(); }),
-        camRow, quit,
+        slider('Champ de vision', 55, 85, 1, fovBase(), (v) => `${Math.round(v)}°`, (v) => { settings.fov = v; saveSettings(); }),
+        camRow, calmRow, quit,
       );
       pauseBox.append(card);
       pauseBox.addEventListener('pointerdown', (e) => { if (e.target === pauseBox) closeMenu(); });

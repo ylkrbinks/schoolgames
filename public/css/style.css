@@ -480,7 +480,7 @@ input:focus { border-color: var(--accent); }
 .t-flash.shield { box-shadow: inset 0 0 90px rgba(74, 222, 128, 0.45); }
 .t-item.bad .reel { background: rgba(70, 8, 16, 0.85); box-shadow: 0 0 18px rgba(255, 70, 70, 0.6); }
 .t-item.bad small { display: none; }
-.t-item.hot .reel { animation: t-hot 0.25s steps(2) infinite; }
+.t-item.hot .reel { animation: t-hot 0.8s ease-in-out infinite; } /* pulsation douce (1,25 Hz), pas de clignotement */
 @keyframes t-hot { 50% { border-color: #fff; transform: scale(1.08); } }
 .t-ink { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
 .t-ink.on { opacity: 1; }
@@ -751,6 +751,8 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pause h2, .t-vote h2 { margin: 0; font-size: 1.8rem; }
 .t-pause .note { margin: -6px 0 4px; color: #cfd3ef; font: 500 0.9rem var(--head, sans-serif); }
 .t-pause .row { display: grid; grid-template-columns: 1fr 1.1fr 56px; align-items: center; gap: 10px; font: 600 0.9rem var(--head, sans-serif); }
+.t-pause .row.check { grid-template-columns: 1fr auto; }
+.t-pause .row.check input { width: 20px; height: 20px; accent-color: #c8ff3d; }
 .t-pause .row output { text-align: right; color: #c8ff3d; font-variant-numeric: tabular-nums; }
 .t-pause .row select { grid-column: 2 / 4; background: #24262f; color: #fff; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; padding: 6px 8px; font: 600 0.9rem var(--head, sans-serif); }
 .t-pause input[type='range'], .t-vote input[type='range'] { accent-color: #c8ff3d; width: 100%; }
