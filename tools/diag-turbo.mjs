@@ -629,7 +629,7 @@ function report(rooms, cheatRes, meta) {
     const fin = r.testers.filter((t) => r.finishes.has(t.id));
     const botsFin = [...r.finishes.values()].filter((f) => f.bot).length;
     race.push([st(r.trackGot === r.track), `${name} : vote respecté`, r.trackGot === r.track ? '' : `circuit ${r.trackGot} au lieu de ${r.track}`]);
-    race.push([st(fin.length === r.testers.length), `${name} : testeurs arrivés`, `${fin.length}/${r.testers.length} · ordis arrivés ${botsFin}/${r.bots?.size ?? 0}`]);
+    race.push([st(fin.length === r.testers.length), `${name} : testeurs arrivés`, `${fin.length}/${r.testers.length} · ordis arrivés ${botsFin}/${r.bots?.size ?? 0}` + r.testers.filter((t) => !r.finishes.has(t.id)).map((t) => ` · ${t.name} pas arrivé : tour ${t.b ? t.b.lap + 1 : '?'}, point ${t.b?.idx ?? '?'}/${t.trk?.N ?? '?'}${t.st.finished ? ' (fini côté testeur)' : ''}${t.st.rejoined ? ' (s\'est reconnecté)' : ''}`).join('')]);
     race.push([st(!!r.ended), `${name} : fin de partie envoyée par le serveur`, '']);
     const rej = r.testers.find((t) => t.st.rejoined);
     if (rej) race.push([st(rej.st.rejoinOk === true && r.finishes.has(rej.id)), `${name} : déconnexion puis retour en course`, rej.st.rejoinOk ? 'repris au bon tour' : 'reprise ratée']);

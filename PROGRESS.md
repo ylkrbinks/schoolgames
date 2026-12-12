@@ -621,3 +621,46 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   « Mur frotté » du banc : 1 → 50 pas au contact, 1 → 0 inversion du lacet, vitesse sur 3 s 123 → 114 %.
   Tours, déterminisme et contre-braquage inchangés.
   Hors périmètre (comme demandé) : caméra anti-décor (#13), mesure FPS réelle (#16 reste), menu Commandes (#9).
+
+### Bilan des correctifs de l'audit (diagnostic final : 6 circuits, fibre / wifi / 4G / wifi chargé)
+
+| Mesure | Avant | Après | Cible |
+|---|---|---|---|
+| Freinage 27 → 0 m/s | 0,65 s · 8,6 m · 41,5 m/s² | 1,18 s · 15,9 m · 22,8 m/s² | progressif |
+| Roue libre 27 → 13,5 m/s | 1,0 s | 2,5 s | long |
+| Arrêt avant marche arrière (15 m/s → −3 m/s) | 0,65 s | 1,23 s | pause nette |
+| Temps passé en turbo | 31–40 % | 23–30 % | 15–25 % (≈ atteint) |
+| Dépassements tenus 2 s | (non mesuré ; ancien compteur 15,7–37,4/min) | 15–32/min, médiane ≈ 17 | 5–15 (pas atteint) |
+| À-coups réseau /min/kart : fibre · wifi · 4G · wifi chargé | 2,9 · 3,0 · 13,6 · 18,2 | 2,2–3,2 · 2,4–2,8 · 2,7 · 2,6–3,5 | < 5 |
+| Retard d'affichage des autres karts | 130–150 ms | 140 / 200 / 240 / 210 ms | coût accepté |
+| Vitesse acceptée par l'anti-triche (tricheur à 50 envois/s) | ≈ 4 000 unités/s | 917 (envoi 2 000) · 692 (envoi 1 200) | ≤ 1,1 × 925 ; honnête max 650 |
+| À-coup latéral en sortie de dérapage | 824 m/s³ | 589 m/s³ | plus doux |
+| Clignotements (éclair, bombe) | ≈ 9,5 flashs/s | ≤ 3 /s | ≤ 3 /s |
+| Saut à la fin d'un tête-à-queue | jusqu'à 159° | 0° | 0° |
+| Choc franc au mur 45° (Prairie), vitesse 0,3 s après | 79 % | 57 % | punir l'angle franc |
+
+Toujours ✓ : déterminisme 0,00 m (30/60/144 img/s), lacet 90 % 133/133/100 ms, contre-braquage 217/267/300 ms
+sans oscillation, 0 joueur honnête corrigé, 0 kart coincé, 0 chute, 0 erreur serveur. Tours de l'ordinateur au banc :
++1 à +5 % (turbo plus rare, compensé en partie par ses dérapages).
+
+Tests ajoutés : `tests/screenfx.test.mjs`, `tests/spin.test.mjs`, `tests/catchup.test.mjs`, `tests/tips.test.mjs` ;
+étendus : `tests/turbo-server.test.mjs` (tricheur rapide, gel réseau honnête, caisses), `tests/turbo-net.test.mjs`
+(horloge lissée, délai par kart), `tests/tracks.test.mjs` (raccourci du Canyon) ; outils : `npm run feel`
+(choc au mur par angle), `npm run diag` (tricheur rapide, dépassements tenus, à-coups par cause, caisses partagées,
+détail d'un testeur non arrivé).
+
+#### À tester à la main (par priorité) — valeur à changer si trop / pas assez
+1. Freinage (F4) : `brake` 22 (trop mou → 26, trop sec → 18) ; `brakeRise` 8,3 ; `coast` 0,15 ; `revDelay` 0,3 s.
+   Préréglage « Sec » = anciennes valeurs.
+2. Turbo : `BOOST.recharge` 8 s (rare → 7, trop présent → 9) ; `driftFeed` 0,1 / 0,25 / 0,5.
+3. Autres karts en ligne : `INTERP_MAX` 220 ms (si on les sent « en retard » au contact → 180).
+4. Sortie de dérapage : `driftOut` 0,27 (molle → 0,25).
+5. Rattrapage : `CATCHUP.topPerPlace` 0,015, `rubberDead` 0,06, `rubberK` 0,5 (peloton trop groupé → `rubberDead` 0,1).
+6. Ordinateurs qui dérapent : `BOT_DRIFT.curve` 1,15 (trop souvent → 1,3 ; jamais → 1,0).
+7. Murs : `WALL_HIT_LOSS` 0,1 (trop punitif → 0,05).
+8. Retour sur la route : `aidRamp` 30 (20 / 45).
+9. Touche R : `RESET_HOLD` 0,6 s ; option « Réduire les effets » et « Champ de vision » (66°).
+
+#### Reste à faire
+- Menu Commandes complet (#9), caméra anti-décor (#13), mesure des images/s réelles (#16 reste) : hors périmètre.
+- Dépassements encore au-dessus de la cible : à juger avec de vrais joueurs (les pilotes de test ont tous le même niveau).
