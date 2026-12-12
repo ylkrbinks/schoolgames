@@ -91,6 +91,7 @@ export const TUNING = {
   driftGain: 7, // 1/s : rapidité avec laquelle l'angle rejoint sa cible
   driftIn: 0.195, // s : entrée (la rotation et l'angle montent en douceur sur cette durée)
   driftOut: 0.27, // s : sortie (l'angle revient à zéro sur à peu près cette durée ; 0,23 avant l'audit #15)
+  aidRamp: 30, // unités (≈ 2 m) : l'aide pour revenir sur la route monte sur cette distance hors du bord
   driftKick: 0.5, // m/s : petit écart latéral vers l'extérieur à l'entrée (arrondi)
   driftYawMax: 3.1, // rad/s : lacet maxi pendant l'entrée et la sortie (≈ 3° par pas de 1/60 s)
   driftSteerLag: 12, // 1/s : douceur du volant pendant le dérapage
@@ -157,6 +158,7 @@ export const TUNING_SLIDERS = [
   ['revDelay', 'Pause avant marche arrière (s)', 0, 0.8, 0.05],
   ['driftIn', 'Fondu entrée dérapage (s)', 0.08, 0.5, 0.01],
   ['driftOut', 'Fondu sortie dérapage (s)', 0.1, 0.5, 0.01],
+  ['aidRamp', 'Aide retour route : distance (unités)', 0, 80, 5],
   ['csAssist', 'Contre-braquage assisté', 0, 1, 0.05],
   ['alignK', 'Couple de rappel', 0, 40, 1],
   ['alignD', 'Amortissement du rappel', 0, 16, 0.5],

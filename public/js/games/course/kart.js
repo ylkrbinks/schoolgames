@@ -5,7 +5,7 @@
 // Un pas se fait en deux temps :
 //   kartPre(me, track, ctl)   : reprend la vitesse (elle a pu changer hors de la physique) et regarde le sol ;
 //   kartDrive(me, track, ...) : pneus et dérapage (drift.js), aides, déplacement, murs, relief (ride.js).
-import { S } from './tracks.js';
+import { S, KERB } from './tracks.js';
 import { probe, rideStep, CAR_R } from './ride.js';
 import { stepCar, worldVel, setWorldVel, smoothstep, TUNING } from './drift.js';
 
@@ -190,7 +190,11 @@ export function kartDrive(me, track, ctl, dt, o) {
 
   // Aide à la conduite : hors de la route, si on ne braque pas vers elle, le kart se remet doucement dans l'axe.
   // Continue : son poids monte et descend en rampe, la rotation est proportionnelle à l'écart (pas de tout-ou-rien).
-  const aidOn = ctl.racing && !me.air && !onRoad && !spinning && !me.driftDir ? smoothstep(50, 80, P.u / S) : 0;
+  // Elle grandit avec la distance au bord (sur TUNING.aidRamp unités) : mordre le bord ne déclenche presque rien
+  // (audit #17 : en Ville néon, l'aide s'allumait et s'éteignait 32 fois par tour en frôlant les vibreurs).
+  const offBy = loc ? loc.nr.dist - (loc.path.W + KERB) : 0;
+  const aidOn = ctl.racing && !me.air && !onRoad && !spinning && !me.driftDir
+    ? smoothstep(50, 80, P.u / S) * smoothstep(0, TUNING.aidRamp ?? 30, offBy) : 0;
   me.aidW = (me.aidW || 0) + Math.max(-4 * dt, Math.min(4 * dt, aidOn - (me.aidW || 0)));
   if (me.aidW > 1e-3 && loc && !me.air) {
     const near = loc.nr, path = loc.path;

@@ -553,3 +553,7 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   direction, contre-braquage, déterminisme inchangés. Si la sortie paraît molle : 0,25.
 - [fait] #18 Jauge de dérapage : n'écrit dans la page que ce qui change (classe, texte, 3 barres arrondies à 0,01).
   Navigateur : 0 écriture en ligne droite (avant 5 par image), 11 pendant 1,5 s de dérapage, aucune erreur.
+- [fait] #17 Aide « retour sur la route » : sa force grandit avec la distance au bord (`aidRamp` 30 unités ≈ 2 m,
+  réglable F4) au lieu de s'allumer dès qu'on mord le vibreur. Ville néon : 158 pas / 32 bascules (audit) →
+  138 / 22 (après #7) → 72 / 14 ; à-coup latéral max 1 598 → 1 415 m/s³ ; tours inchangés, 0 chute.
+  Si l'aide paraît trop discrète hors piste : `aidRamp` 20 ; trop présente : 45.
