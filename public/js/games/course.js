@@ -13,7 +13,7 @@ import * as THREE from '../../vendor/three.min.js';
 import { S, buildCircuit, buildCar, nameTag, buildHazards } from './course/build.js';
 import { placeHazards, critterAt, CRATE_R, CRITTER_R } from './course/hazards.js';
 import { TUNING, createCar, PRESETS, applyPreset, TUNING_SLIDERS } from './course/drift.js';
-import { kartPre, kartProbe, kartMax, kartDrive, kartPush, kartBoost, kartVisual, createInputLoop } from './course/kart.js';
+import { kartPre, kartProbe, kartMax, kartDrive, kartPush, kartBoost, kartVisual, createInputLoop, startSpin, spinStep, remoteSpin } from './course/kart.js';
 import { createDriftFx } from './course/fx.js';
 import { TRACKS, buildTrack } from './course/tracks.js';
 import { CAR_R, initRide, placeAt, respawn, onPad } from './course/ride.js';
@@ -511,13 +511,12 @@ export default {
       const max = kartMax(me, top, boosting);
 
       // tête-à-queue (flaque d'huile, éclair) : on ne contrôle plus le kart un instant
+      // (rotation affichée : un nombre entier de tours, voir spinStep dans course/kart.js)
       const spinning = me.spinT > 0;
-      if (spinning) {
-        me.spinT = Math.max(0, me.spinT - dt);
-        me.spinA += dt * 11 * Math.min(1, me.spinT * 3);
+      if (spinStep(me, dt)) {
         me.boostT = 0;
         P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
-      } else me.spinA = 0;
+      }
       const steer = racing && !spinning ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
 
       const u0 = P.u;
@@ -680,7 +679,7 @@ export default {
     }
     function spinOut(t = 1.1) {
       if (me.shieldT > 0) { shieldBlock(); return false; }
-      me.spinT = t;
+      startSpin(me, Math.max(t, me.spinT));
       return true;
     }
     function useItem() {
@@ -817,7 +816,7 @@ export default {
         if (me.megaT > 0 || me.shieldT > 0) { shake = Math.max(shake, 0.35); vib(30); continue; }
         // sinon : gros coup de frein et un tour sur soi-même
         me.vx *= 0.55; me.vy *= 0.55; me.boostT = 0;
-        me.spinT = Math.max(me.spinT, CRATE_SPIN);
+        startSpin(me, Math.max(me.spinT, CRATE_SPIN));
         shake = Math.max(shake, 0.7);
         scrFx.spin('#c98a4b');
         vib([50, 30, 50]);
@@ -979,7 +978,7 @@ export default {
         if (!o.car) continue;
         const f = o.f || 0;
         // tête-à-queue et figure (tonneau) visibles chez les autres
-        o.spinA = f & 32 ? (o.spinA || 0) + dt * 11 : 0;
+        o.spinA = remoteSpin(o.spinA || 0, !!(f & 32), dt); // finit le tour en cours (pas de saut)
         if (f & 64) o.trickA = ((o.trickA || 0) + (dt * Math.PI * 2) / TRICK_TIME) % (Math.PI * 2);
         else if (o.trickA) { o.trickA += (dt * Math.PI * 2) / TRICK_TIME; if (o.trickA >= Math.PI * 2) o.trickA = 0; }
         o.car.root.visible = true;

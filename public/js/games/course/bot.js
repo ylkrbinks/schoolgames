@@ -6,7 +6,7 @@ import { S, nearest } from './tracks.js';
 import { initRide, placeAt, probe, rideStep, respawn, onPad, CAR_R } from './ride.js';
 import { stepCar, worldVel, setWorldVel } from './drift.js';
 import { critterAt, CRATE_R, CRITTER_R } from './hazards.js';
-import { kartBoost, kartSurface, kartPush } from './kart.js';
+import { kartBoost, kartSurface, kartPush, spinStep } from './kart.js';
 
 export const MAX_SPEED = 430; // mêmes valeurs que dans le jeu (course.js)
 export const GRASS_SPEED = 280;
@@ -133,12 +133,10 @@ export function botStep(b, track, dt, env) {
   b.shieldT = Math.max(0, b.shieldT - dt);
   b.wobT = Math.max(0, b.wobT - dt);
   const spinning = b.spinT > 0;
-  if (spinning) {
-    b.spinT = Math.max(0, b.spinT - dt);
-    b.spinA += dt * 11 * Math.min(1, b.spinT * 3);
+  if (spinStep(b, dt)) {
     b.boostT = 0;
     P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
-  } else b.spinA = 0;
+  }
   // sur le raccourci, pleine vitesse (sinon le saut ne passe pas)
   const mul = b.scRoute ? Math.max(1, b.topMul) : b.topMul;
   const bk = kartBoost(b.boostS || (b.boostS = {}), boosting, dt); // turbo progressif, comme le joueur

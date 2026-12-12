@@ -520,3 +520,8 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   pulsation, de filtre ni de secousse, 1/3 des lignes de vitesse, champ de vision qui s'ouvre 2× moins.
   Option pause « Champ de vision » 55–85° (66° par défaut). Test : `tests/screenfx.test.mjs` (≤ 3 flashs/s, tous effets).
 - [fait] #10 Caméra « en laisse » : incluse (commit `d189675`).
+- [fait] #3 Tête-à-queue : rotation affichée = nombre entier de tours (0,75–1,1 s : 1 tour ; 1,2–1,4 s : 2 tours),
+  vitesse qui décroît, arrêt pile dans l'axe (`startSpin`/`spinStep`/`remoteSpin`, `course/kart.js`). Avant : saut
+  final de 159° (Bougon), −137° (huile), −73° (fusée), 58° (bombe), 39° (éclair). Autres karts : le tour en cours
+  se termine au lieu de revenir d'un coup. Test : `tests/spin.test.mjs` (saut final 0,00° à 30/60/144 img/s,
+  deuxième coup en plein tête-à-queue sans saut).
