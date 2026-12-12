@@ -613,3 +613,11 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   Edge, contexte sécurisé, peut être refusé ; doc MDN lue sur le dépôt mdn/content). Sinon AZERTY si le navigateur
   est en français, QWERTY sinon. Avant, « Z Q » était écrit en dur, faux sur un clavier QWERTY.
   Tests : `tests/tips.test.mjs` ; navigateur : bulle « Maj » affichée, aucune erreur.
+- [fait, partiel] #16 Murs : mesure ajoutée au banc (`npm run feel`, « Choc au mur ») : 25 m/s, gaz à fond.
+  Avant : Ville néon 15°/30°/45°/60° → vitesse 0,3 s après 79/75/66/51 %. Prairie (bord droit) 30° → 95 %,
+  45° → 79 %, 60° → 62 %. L'audit est confirmé pour les angles moyens sur piste large. Appliqué : au
+  premier contact, −10 % au-delà de 25° d'incidence (rampe 25→35°, `WALL_HIT_LOSS`, `ride.js`).
+  Après : Ville néon 79/70/58/44 % ; Prairie 95/73/57 %. Frotter en biais (< 25°) ne change pas.
+  « Mur frotté » du banc : 1 → 50 pas au contact, 1 → 0 inversion du lacet, vitesse sur 3 s 123 → 114 %.
+  Tours, déterminisme et contre-braquage inchangés.
+  Hors périmètre (comme demandé) : caméra anti-décor (#13), mesure FPS réelle (#16 reste), menu Commandes (#9).

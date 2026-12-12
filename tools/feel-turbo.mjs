@@ -406,6 +406,31 @@ function botLaps(ti, laps = 3) {
 // ---------------------------------------------------------------------------------------------
 // 9. Mur : on longe un mur en le frottant (le cap ne doit pas trembler)
 // ---------------------------------------------------------------------------------------------
+// Choc au mur selon l'angle (audit #16) : 25 m/s, gaz à fond, droit vers le bord de la Ville néon ;
+// vitesse la plus basse après le contact et 0,3 s après, en % de la vitesse juste avant.
+function wallAngles() {
+  const track = buildTrack(TRACKS[5]);
+  return [15, 30, 45, 60].map((deg) => {
+    const me = initRide({ x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0 });
+    placeAt(me, track, 8, 0);
+    Object.assign(me, { cp: 0, lastU: 0, lap: -1 });
+    me.a += (deg * Math.PI) / 180; me.phys.a = me.a;
+    me.vx = (Math.cos(me.a) * 25) / S; me.vy = (Math.sin(me.a) * 25) / S;
+    me.phys.u = 25; me.phys.v = 0;
+    let hit = -1, before = 0, after = 0, min = Infinity;
+    for (let i = 0; i < 240; i++) {
+      const sp0 = Math.hypot(me.vx, me.vy) * S;
+      KART.kartPre(me, { reverse: false });
+      const loc = KART.kartProbe(me, track);
+      const out = KART.kartDrive(me, track, { throttle: 1, brake: 0, steer: 0, drift: false, racing: true }, DT, { max: 430, boosting: false, boost: 0, spinning: false, finished: false, loc });
+      const sp = Math.hypot(me.vx, me.vy) * S;
+      if (hit < 0 && out.ride.some(([e]) => e === 'wall')) { hit = i; before = sp0; }
+      if (hit >= 0) { min = Math.min(min, sp); if (i === hit + 18) after = sp; }
+    }
+    return { deg, min: before ? min / before : NaN, after: before ? after / before : NaN };
+  });
+}
+
 function wallScrape() {
   const track = buildTrack(TRACKS[5]);
   const me = initRide({ x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0 });
@@ -492,6 +517,7 @@ R.grass = grass();
 R.turbo = miniTurbo();
 R.det = determinism();
 R.wall = wallScrape();
+R.wallAngles = wallAngles();
 R.bumpRear = bump('rear');
 R.bumpSide = bump('side', 1) || bump('side', -1);
 R.tracks = args.quick ? [] : TRACKS.map((_, i) => ({ ...humanLaps(i), bot: botLaps(i) }));
@@ -510,6 +536,7 @@ for (const c of R.handsOff) console.log(`  sans braquer ${c.v} m/s : < 8° en ${
 console.log(`Herbe (entrée/sortie en virage) : à-coup lacet ${f(R.grass.yawAccMax)} rad/s², latéral ${f(R.grass.latJerkMax)} m/s³`);
 console.log(`Mini-turbo : à-coup au début ${f(R.turbo.jerkStart)} m/s³, à la fin ${f(R.turbo.jerkEnd)} m/s³, freinage à la fin ${f(R.turbo.brakeEnd, 1)} m/s²`);
 console.log(`Déterminisme : 10 fois identique ${R.det.same10 ? 'oui' : 'NON'} ; écart 30/60/144 images/s ${f(R.det.fpsSpread, 2)} m (${f(R.det.headSpread, 1)}°) ; images irrégulières ${f(R.det.jitterSpread, 2)} m`);
+console.log(`Choc au mur (25 m/s, Ville néon) : ${R.wallAngles.map((w) => `${w.deg}° → mini ${f(w.min * 100)} %, 0,3 s après ${f(w.after * 100)} %`).join(' · ')}`);
 console.log(`Mur frotté : ${R.wall.walls} pas au contact, inversions du lacet ${R.wall.yawFlips}, à-coup lacet ${f(R.wall.yawAccMax)} rad/s², ${f(R.wall.headStepMax, 2)}°/pas, vitesse gardée ${f(R.wall.speedKept * 100)} %`);
 const bl = (b) => (b ? `vitesse perdue ${f(b.speedLost, 1)} m/s, cap dévié ${f(b.headMax, 1)}°, lacet en plus ${f(b.yawRateMax, 2)} rad/s, à-coup lacet ${f(b.yawAccMax)} rad/s², ${b.bumps} pas au contact` : 'pas de contact');
 console.log(`Choc par l'arrière (27 → 21 m/s, effet du choc 0,3 s après) : ${bl(R.bumpRear)}`);

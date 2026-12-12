@@ -28,6 +28,8 @@ export function placeAt(me, track, i, lat = 0) {
 
 const WALL_FADE = 0.25; // s : l'alignement sur le mur s'estompe sur cette durée
 const WALL_TURN = 2; // rad/s : vitesse maxi de cet alignement
+export const WALL_HIT_LOSS = 0.1; // perte au choc franc
+const WALL_HIT_FROM = (25 * Math.PI) / 180, WALL_HIT_TO = (35 * Math.PI) / 180;
 
 // Où est la voiture avant le pas (sol, type de sol, sur la route ?) : sert aux réglages du modèle de pneus.
 export function probe(me, track) {
@@ -65,7 +67,16 @@ export function rideStep(me, track, dt) {
       me.x = nr.px + nx * loc.limit;
       me.y = nr.py + ny * loc.limit;
       const out = me.vx * nx + me.vy * ny;
-      if (out > 0) { me.vx -= out * nx * 1.15; me.vy -= out * ny * 1.15; } // rebond amorti
+      // choc franc (audit #16) : au premier contact, ≈ 10 % de vitesse en moins au-delà de 25° d'incidence
+      // (rampe 25° → 35°) ; frotter en biais reste peu coûteux
+      if (out > 0 && !(me.wallT > 0)) {
+        const sp = Math.hypot(me.vx, me.vy), inc = sp > 1 ? Math.asin(Math.min(1, out / sp)) : 0;
+        const u = Math.max(0, Math.min(1, (inc - WALL_HIT_FROM) / (WALL_HIT_TO - WALL_HIT_FROM)));
+        const k = 1 - WALL_HIT_LOSS * u * u * (3 - 2 * u);
+        me.vx *= k; me.vy *= k;
+      }
+      const outN = me.vx * nx + me.vy * ny;
+      if (outN > 0) { me.vx -= outN * nx * 1.15; me.vy -= outN * ny * 1.15; } // rebond amorti
       const rub = Math.exp(-1.2 * dt);
       me.vx *= rub; me.vy *= rub;
       ev.push(['wall', Math.max(0, out)]);
