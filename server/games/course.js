@@ -7,6 +7,7 @@
 import { TRACKS, buildTrack, locate, scProgress } from '../../public/js/games/course/tracks.js';
 import { placeHazards } from '../../public/js/games/course/hazards.js';
 import { pickItem } from '../../public/js/games/course/items.js';
+import { rubber } from '../../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
 import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES } from '../../public/js/games/course/bot.js';
 import { sanitizeLook, JACKET_COLORS, PARTS } from '../../public/js/games/fps/skins.js';
@@ -23,11 +24,21 @@ const MAX_RACE_MS = 7 * 60000;
 const MAX_PAUSE_MS = 10 * 60000;
 const MAX_KARTS = 8;
 const DEFAULT_KARTS = 6; // on complète jusqu'à 6 karts avec l'ordinateur (réglable par l'hôte au vote)
-// Anti-triche : vitesse maximale crédible entre deux positions (un kart en méga turbo va à ~650 unités/s)
-export const MAX_UNITS_PER_S = 1000;
-const POS_SLACK = 60;
+// Anti-triche (audit #2) : budget de distance sur une fenêtre glissante d'une seconde, comptée à l'heure où
+// chaque position a été prise (stamp : bornée par le serveur, jamais dans le futur ni plus d'1 s en arrière).
+// Budget = 1,3 × la vitesse honnête maximale (méga turbo avec le bonus de rattrapage : ≈ 650 unités/s) + une
+// marge fixe. Un réseau qui gèle puis livre tout d'un coup passe (les positions gardent leur heure) ; un
+// tricheur ne dépasse pas ≈ 925 unités/s, quelle que soit sa cadence d'envoi (avant : 1 000 unités/s + 60 par
+// message, soit ≈ 2 200 unités/s à 20 envois/s et 4 000 à 50/s).
+export const HONEST_MAX = 650;
+export const MAX_UNITS_PER_S = HONEST_MAX * 1.3;
+export const POS_MARGIN = 80;
+export const POS_BUDGET = MAX_UNITS_PER_S + POS_MARGIN; // unités sur toute fenêtre d'une seconde
+const POS_WIN_MS = 1000;
 const CP_AHEAD = 25; // un retour au point de contrôle peut avancer de 25 points au plus (départ)
 const CUBE_R = 30, BOMB_R = 40;
+const CRATE_BACK_MS = 10000; // une caisse cassée revient au bout de 10 s
+const CRATE_NEAR = 260; // un joueur peut annoncer une caisse cassée jusqu'à cette distance (retard réseau compris)
 
 const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null);
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -132,6 +143,8 @@ export class CourseGame {
     this.track = trackIndex;
     this.trk = buildTrack(TRACKS[trackIndex]);
     this.hz = placeHazards(this.trk);
+    // caisses partagées (audit #12) : heure serveur (ms) où la caisse k revient ; 0 = en place
+    this.crateUntil = this.hz.crates.map(() => 0);
     this.lanes = crateLanes(this.trk, this.hz);
     this.startAt = Date.now() + COUNTDOWN_MS;
     // grille : l'ordinateur devant, les joueurs derrière (dans un ordre tiré au sort)
@@ -157,7 +170,7 @@ export class CourseGame {
         this.humans.set(id, {
           x: px - ty * g.lat, y: py + tx * g.lat, z: this.trk.h[g.i], a: Math.atan2(ty, tx), vx: 0, vy: 0, f: 0,
           ts: this.srvT(), last: Date.now(), idx: g.i, sc: false, scIdx: 0, lap: -1, cp1: false, cp2: false,
-          lapStart: this.startAt, best: 0, strikes: 0, fixAt: 0,
+          lapStart: this.startAt, best: 0, strikes: 0, fixAt: 0, win: [], winSum: 0,
         });
       }
     });
@@ -184,6 +197,7 @@ export class CourseGame {
       finished: this.finished.map((f) => ({ id: f.id, time: f.time })),
       oils: [...this.oils].map(([oid, o]) => [oid, o.x, o.y, o.z]),
       rockets: [...this.rockets].map(([rid, r]) => ({ id: rid, ...r })),
+      crates: this.crateUntil.map((u, k) => [k, u]).filter(([, u]) => u > this.srvT()),
     });
   }
 
@@ -210,11 +224,14 @@ export class CourseGame {
     if (this.bots.size) {
       this.rubberBand();
       const others = [...this.bots.values(), ...this.humans.values()];
-      const env = { racing, time: Math.max(0, (now - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes };
+      const env = { racing, time: Math.max(0, (now - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes, crateOff: (k) => this.crateUntil[k] > this.srvT() };
       while (this.simAcc >= STEP) {
         this.simAcc -= STEP;
         for (const b of this.bots.values()) {
-          for (const [e] of botStep(b, this.trk, STEP, env)) if (e === 'lap') this.onLap(b.id, b);
+          for (const [e, v] of botStep(b, this.trk, STEP, env)) {
+            if (e === 'lap') this.onLap(b.id, b);
+            else if (e === 'crate') this.breakCrate(v, b.id);
+          }
         }
       }
       if (racing) for (const b of this.bots.values()) this.botItems(b, TICK_MS / 1000);
@@ -223,14 +240,15 @@ export class CourseGame {
     this.broadcastCars();
   }
 
-  // Élastique : l'ordinateur ralentit s'il est loin devant le meilleur joueur, accélère s'il est loin derrière.
+  // Élastique : l'ordinateur ralentit s'il est devant le meilleur joueur, accélère s'il est derrière,
+  // proportionnellement à l'écart (voir catchup.js ; avant : des marches qui donnaient des à-coups).
   rubberBand() {
     let lead = -Infinity;
     for (const id of this.humans.keys()) if (this.room.players.has(id) && !this.isFinished(id)) lead = Math.max(lead, this.progress(id));
     for (const b of this.bots.values()) {
       if (b.finished || lead === -Infinity) { b.topMul = b.skill; b.boostOK = true; continue; }
       const d = Math.max(0, b.lap + b.idx / this.trk.N) - lead;
-      b.topMul = b.skill * (d > 0.25 ? 0.86 : d > 0.08 ? 0.94 : d < -0.4 ? 1.08 : d < -0.12 ? 1.04 : 1);
+      b.topMul = b.skill * rubber(d);
       b.boostOK = d < 0.15;
     }
   }
@@ -243,7 +261,9 @@ export class CourseGame {
       c.push([id, Math.round(h.x), Math.round(h.y), Math.round(h.a * 100) / 100, Math.round(this.progress(id) * 1000) / 1000, r1(h.z), Math.round(h.vx), Math.round(h.vy), h.f, h.ts]);
     }
     for (const [id, b] of this.bots) {
-      const f = (b.boostT > 0 ? F_BOOST : 0) | (b.shieldT > 0 ? F_SHIELD : 0) | (b.spinT > 0 ? F_SPIN : 0) | (b.megaT > 0 ? F_MEGA : 0);
+      // dérapage de l'ordinateur visible chez tous (audit #11) : bit 1 + palier (bits 2-4)
+      const dr = b.phys?.state === 'drift' ? 1 | (Math.min(3, b.phys.tier || 0) << 1) : 0;
+      const f = dr | (b.boostT > 0 ? F_BOOST : 0) | (b.shieldT > 0 ? F_SHIELD : 0) | (b.spinT > 0 ? F_SPIN : 0) | (b.megaT > 0 ? F_MEGA : 0);
       c.push([id, Math.round(b.x), Math.round(b.y), Math.round(b.a * 100) / 100, Math.round(this.progress(id) * 1000) / 1000, r1(b.z), Math.round(b.vx), Math.round(b.vy), f, t]);
     }
     if (c.length) this.room.gbroadcast({ type: 'cars', t, c });
@@ -333,6 +353,13 @@ export class CourseGame {
       this.addOil(id, x, y, num(d.z, -50, 60) ?? h.z);
       return;
     }
+    if (d.a === 'crate') {
+      // caisse cassée par un joueur : seulement s'il est près d'elle (le retard réseau compris) et en course
+      const k = Number.isInteger(d.k) ? d.k : -1, c = this.hz.crates[k];
+      if (!c || Date.now() < this.startAt || Math.hypot(c.x - h.x, c.y - h.y) > CRATE_NEAR || Math.abs((c.h || 0) - h.z) > 6) return;
+      this.breakCrate(k, id);
+      return;
+    }
     if (d.a === 'oilHit') {
       const o = this.oils.get(d.id);
       if (!o || Math.hypot(o.x - h.x, o.y - h.y) > 120) return; // seulement si l'on est bien dessus
@@ -389,22 +416,31 @@ export class CourseGame {
     const z = num(d.z, -50, 60) ?? 0;
     const now = Date.now();
     const trk = this.trk, N = trk.N;
-    const dt = Math.min(0.5, Math.max(0.02, (now - h.last) / 1000));
+    // heure de la position, puis ce qui a déjà été parcouru dans la seconde qui la précède
+    const ts = this.stamp(h, num(d.ct, 0, 1e12));
+    const win = h.win || (h.win = []);
+    while (win.length && win[0][0] <= ts - POS_WIN_MS) h.winSum -= win.shift()[1];
+    if (!win.length) h.winSum = 0;
+    const budget = POS_BUDGET - (h.winSum || 0);
     const dist = Math.hypot(x - h.x, y - h.y);
     let cpJump = null;
-    if (dist > MAX_UNITS_PER_S * dt + POS_SLACK) {
+    if (dist > budget) {
       const cp = trk.cps.find((ci) => Math.hypot(x - trk.pts[ci][0], y - trk.pts[ci][1]) < 70);
       const ahead = cp === undefined ? Infinity : (cp - h.idx + N) % N;
-      if (cp === undefined || (ahead > CP_AHEAD && ahead < N / 2)) {
+      // un retour un peu en avant (départ) se paie sur le budget : sinon un tricheur rapide passerait
+      // gratuitement de point de contrôle en point de contrôle
+      const cost = cp !== undefined && ahead <= CP_AHEAD ? (ahead * trk.length) / N : 0;
+      if (cp === undefined || (ahead > CP_AHEAD && ahead < N / 2) || cost > budget) {
         h.strikes++;
         // on remet le kart là où le serveur l'a vu en dernier (au plus deux fois par seconde)
         if (now - h.fixAt > 500) { h.fixAt = now; this.room.gsend(id, { type: 'fix', x: h.x, y: h.y, a: h.a, z: h.z }); }
         return;
       }
       cpJump = cp;
-    }
+      if (cost) { win.push([ts, cost]); h.winSum = (h.winSum || 0) + cost; }
+    } else { win.push([ts, dist]); h.winSum = (h.winSum || 0) + dist; }
     h.last = now;
-    h.ts = this.stamp(h, num(d.ct, 0, 1e12));
+    h.ts = ts;
     h.x = x; h.y = y; h.z = z; h.a = a;
     h.vx = num(d.vx, -2000, 2000) ?? 0;
     h.vy = num(d.vy, -2000, 2000) ?? 0;
@@ -442,9 +478,20 @@ export class CourseGame {
       this.startAt += delta;
       for (const s of [...this.humans.values(), ...this.bots.values()]) s.lapStart += delta;
       for (const r of this.rockets.values()) r.at += delta;
+      this.crateUntil = this.crateUntil.map((u) => (u > 0 ? u + delta : 0));
       this.lastSim = now;
       for (const id of this.playerIds) this.room.gsend(id, { type: 'resume', startIn: this.startAt - now });
     }
+  }
+
+  // Caisse k cassée (par un joueur ou l'ordinateur) : elle disparaît pour tout le monde et revient 10 s après.
+  // Déjà cassée : rien (deux karts qui la touchent ensemble ne la cassent qu'une fois).
+  breakCrate(k, by) {
+    const t = this.srvT();
+    if (!(k >= 0 && k < this.crateUntil.length) || this.crateUntil[k] > t) return false;
+    this.crateUntil[k] = t + CRATE_BACK_MS;
+    this.room.gbroadcast({ type: 'crate', k, until: this.crateUntil[k], by });
+    return true;
   }
 
   // ---------- objets ----------

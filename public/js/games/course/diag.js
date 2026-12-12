@@ -16,7 +16,7 @@ export function createDiag(ctx) {
   const { me, keys, others } = ctx;
   const t0 = performance.now();
   const ap = { keys: {}, lane: 0, laneGoal: 0, laneT: 1, rnd: Math.random, seed: 3, wobT: 0, useSc: false, gauge: 0 };
-  const drv = { pwm: 0, driftT: 0, drifting: false, slowT: 0, itemT: 0, wasAir: false, trickK: 0, startTried: false, boostK: 0, itemK: 0, resetK: 0, pauseDone: false, specDone: false, rocketBack: false, lastBump: 0, backTried: false, backT: 0, backDir: 1, lastBack: -1e9 };
+  const drv = { pwm: 0, driftT: 0, drifting: false, slowT: 0, itemT: 0, wasAir: false, trickK: 0, startTried: false, boostK: 0, itemK: 0, resetK: 0, resetHold: 0, pauseDone: false, specDone: false, rocketBack: false, lastBump: 0, backTried: false, backT: 0, backDir: 1, lastBack: -1e9 };
   let lanes = null;
   // mesures
   const M = {
@@ -107,8 +107,10 @@ export function createDiag(ctx) {
       keys[drv.backDir > 0 ? 'left' : 'right'] = true;
     }
     // vraiment coincé (la marche arrière n'a pas suffi) : touche R, anomalie notée
+    // (R se garde enfoncée 0,6 s : on la tient 0,7 s)
+    if (drv.resetHold > 0) { drv.resetHold -= dt; keys.reset = true; }
     if (drv.slowT > 3) {
-      keys.reset = true; drv.slowT = 0; ev.stuck++;
+      drv.resetHold = 0.7; keys.reset = true; drv.slowT = 0; ev.stuck++;
       const near = performance.now() - (lastShock.crate || -1e9) < 1500 ? 'contre une caisse' : performance.now() - (lastShock.wall || -1e9) < 1500 ? 'contre un mur' : 'sur place';
       ev.stuckAt.push(`tour ${me.lap + 1}, point ${me.idx}/${track.N}, ${near}`);
     }

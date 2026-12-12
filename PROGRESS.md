@@ -490,8 +490,177 @@ Tests après corrections :
 - Nouveau préréglage par défaut, à mi-chemin entre « Équilibré » et « Arcade nerveux » ; « Équilibré » reste disponible dans F4.
 - Toutes les cibles du banc restent tenues (direction 133/133/100 ms, contre-braquage 217/267/300 ms, 0 oscillation) ; tous les tests passent.
 
-## Turbo — podium, chocs entre karts, effets à l'écran (en attente du OK)
+## Turbo — podium, chocs entre karts, effets à l'écran : fait (fusionné)
 - Fin de course : le serveur annonce le podium (3 premiers : arrivés puis plus avancés) et affiche le tableau des scores 9 s après. Scène 3D à part (`course/podium.js`) : boîtes 1-2-3, personnages qui célèbrent, coupe, confettis, canons, fanfare, ta place.
 - Chocs entre karts (`kartPush`) : vitesse relative seulement, petit écartement plafonné, le cap suit la nouvelle direction. Choc par l'arrière 27 → 21 m/s : 21,3 m/s perdus avant, 4,0 après. Frottement sur le côté : plus de rebond ni de toupie (vérifié dans `npm run feel` et `tests/pilotage.test.mjs`).
 - Effets plein écran (`course/screenfx.js`) pour l'éclair (reçu / lancé), la bombe (compte à rebours, explosion), la fusée, l'huile, les Bougons, le bouclier, le turbo et le méga turbo ; sons associés dans `course/fx.js`.
 - Malus « Commandes inversées » et « Pneu crevé » retirés (jeu, ordis du serveur, diagnostic, tests) : il reste le Pot d'encre et la Bombe (malus ≈ 19 % des tirages en tête, 8 % derniers).
+
+## Turbo — zooms brusques de la caméra, caisses qui explosent (en attente du OK)
+- Cause des zooms avant-arrière (mesurée image par image avec le pilote auto) : la caméra suivait une position en
+  retard et restait collée à sa distance maximale (≈ 7,6 m au lieu de 5,6 m) ; au moindre mouvement de la souris
+  capturée, elle passait en suivi rigide et sautait de 2 m en avant en une image (8,1 → 6,0 m), puis repartait en
+  arrière. Un choc brusque (caisse, mur) ou une correction du serveur faisait pareil.
+- Correctif (`placeCamera`) : la caméra est « en laisse » : distance voulue selon la vitesse, lissée à part (≈ 0,4 s),
+  angle lissé à part ; le regard à la souris s'ajoute à l'angle sans rien changer à la distance. Même distance
+  qu'avant à vitesse de croisière. Mesure après : plus aucun saut (coup de souris : 7,63 → 7,62 m).
+- Caisses en bois : elles volent en éclats (planches et copeaux, son de bois) et disparaissent 10 s. Sans
+  protection : vitesse × 0,55 et un tour sur soi-même. Bouclier (qui reste) ou Méga turbo : on passe à travers
+  sans rien perdre. Les ordis du serveur font pareil (`course/bot.js`).
+
+## Turbo — correctifs de l'audit (branche `auto/turbo-correctifs`, depuis `d189675`)
+Audit : `AUDIT_KART.md` (hors dépôt). Un commit par correctif. Mesures « ✓ » surveillées à chaque étape :
+déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage ≤ 350 ms sans oscillation,
+0 faux positif anti-triche, 0 kart coincé.
+
+- [fait] #1 Éclair : plus d'alternance négatif/positif (≈ 9,5 flashs/s mesurés avant), teinte bleue en fondu,
+  arcs renouvelés toutes les 0,1–0,14 s sans clignotement d'opacité. Bombe en main : battement plafonné à 3 Hz
+  (avant 9 flashs/s : phase `sin(temps × rythme)` qui s'emballait). Case d'objet : pulsation douce 1,25 Hz (avant 4 Hz).
+  Option pause « Réduire les effets » (suit `prefers-reduced-motion` tant que rien n'est choisi) : pas de flash, de
+  pulsation, de filtre ni de secousse, 1/3 des lignes de vitesse, champ de vision qui s'ouvre 2× moins.
+  Option pause « Champ de vision » 55–85° (66° par défaut). Test : `tests/screenfx.test.mjs` (≤ 3 flashs/s, tous effets).
+- [fait] #10 Caméra « en laisse » : incluse (commit `d189675`).
+- [fait] #3 Tête-à-queue : rotation affichée = nombre entier de tours (0,75–1,1 s : 1 tour ; 1,2–1,4 s : 2 tours),
+  vitesse qui décroît, arrêt pile dans l'axe (`startSpin`/`spinStep`/`remoteSpin`, `course/kart.js`). Avant : saut
+  final de 159° (Bougon), −137° (huile), −73° (fusée), 58° (bombe), 39° (éclair). Autres karts : le tour en cours
+  se termine au lieu de revenir d'un coup. Test : `tests/spin.test.mjs` (saut final 0,00° à 30/60/144 img/s,
+  deuxième coup en plein tête-à-queue sans saut).
+- [fait] #8 Touche R (et bouton ↺) : à garder 0,6 s (`RESET_HOLD`), anneau de progression au centre, relâcher
+  annule, un seul retour par appui. Vérifié dans le navigateur : appui de 0,25 s sans effet, appui long → retour.
+  Le pilote auto `?diag` garde R 0,7 s.
+- [fait] #7 Freinage (`course/drift.js`, réglables dans le panneau F4) : `brake` 40 → 22 m/s², `coast` 0,45 → 0,15/s,
+  `rolling` 0,25 → 0,13/s, frein progressif au clavier `brakeRise` 8,3/s (≈ 120 ms pour la pleine force),
+  `revDelay` 0,3 s à l'arrêt avant la marche arrière (max 36 km/h). Anciennes valeurs = préréglage « Sec ».
+  Mesures (avant → après) : 27→0 m/s 0,65 s / 8,6 m / 41,5 m/s² → 1,18 s / 15,9 m / 22,8 m/s² ; roue libre
+  27→13,5 m/s 1,0 s → 2,5 s ; −5 m/s en marche arrière 0,45 → 0,70 s ; 15 m/s → arrêt → −3 m/s 0,65 → 1,23 s.
+  Banc `npm run feel` : déterminisme 0,00 m, lacet 90 % 133/133/100 ms, contre-braquage 217/267/300 ms sans
+  oscillation (inchangés). Tours ordi à ±2 % (Prairie 44,7 → 44,1 s, Côte 58,0 → 57,0 s, coucher 50,0 → 50,2 s).
+  `tests/tracks.test.mjs` : le robot tombait dans le raccourci du Canyon du coucher de soleil. C'est un hasard de
+  trajectoire, qu'on retrouve avec l'ancien freinage (chute aussi en arrivant à 16 ou 27 m/s). Le test réessaie
+  donc en arrivant à 24, 22 puis 18 m/s (passe à 18 m/s). À surveiller à la main : ce saut est sensible à la ligne d'entrée.
+- [fait, cible pas encore atteinte] #6 Rattrapage (`course/catchup.js`, partagé client / serveur / diagnostic ; objet
+  `CATCHUP` réglable, et `TURBO_CATCHUP='{…}' npm run diag` pour essayer) : vitesse max +1,5 %/place, 6 % au plus
+  (avant +3 %, 12 %) ; élastique de l'ordinateur continu `1 − 0,5 × avance (tours)` borné 0,86–1,08 (avant des marches
+  0,86/0,94/1/1,04/1,08) ; méga turbo des derniers 2,5 → 1,5, éclair 0,5/1/2 → 0,3/0,8/1,2. Les testeurs du
+  diagnostic reçoivent maintenant le même bonus que les joueurs.
+  Diagnostic : nouveau compteur « dépassements tenus 2 s » (un échange de places en duel serré ne compte qu'une fois),
+  à côté de l'ancien. Avant (ancien compteur) 15,7–37,4/min. Après : 22–43/min à l'ancien compteur, 12–22/min tenus.
+  Le bruit d'une mesure à l'autre est de ±5–10/min. Variantes d'élastique (k 0,2 à 0,5) sans effet net : le peloton
+  reste groupé surtout à cause du turbo (30–40 % du temps), traité au #5. Remesure prévue après le #5.
+  Test : `tests/catchup.test.mjs`.
+- [fait] #15 Sortie de dérapage plus douce : `driftOut` 0,23 → 0,27 s (réglable F4 « Fondu sortie dérapage »).
+  Banc : à-coup latéral à la sortie 824 → 589 m/s³, sortie 90 % 267 → 300 ms, redressé 383 → 433 ms ; entrée,
+  direction, contre-braquage, déterminisme inchangés. Si la sortie paraît molle : 0,25.
+- [fait] #18 Jauge de dérapage : n'écrit dans la page que ce qui change (classe, texte, 3 barres arrondies à 0,01).
+  Navigateur : 0 écriture en ligne droite (avant 5 par image), 11 pendant 1,5 s de dérapage, aucune erreur.
+- [fait] #17 Aide « retour sur la route » : sa force grandit avec la distance au bord (`aidRamp` 30 unités ≈ 2 m,
+  réglable F4) au lieu de s'allumer dès qu'on mord le vibreur. Ville néon : 158 pas / 32 bascules (audit) →
+  138 / 22 (après #7) → 72 / 14 ; à-coup latéral max 1 598 → 1 415 m/s³ ; tours inchangés, 0 chute.
+  Si l'aide paraît trop discrète hors piste : `aidRamp` 20 ; trop présente : 45.
+- [fait] #2 Anti-triche : budget de distance sur une fenêtre glissante d'1 s, comptée à l'heure de prise de chaque
+  position (`stamp`, bornée par le serveur) : 1,3 × 650 (méga turbo + rattrapage) + 80 de marge = 925 unités/s
+  (`HONEST_MAX`, `POS_MARGIN`, `server/games/course.js`). Faille trouvée en passant : un « retour au point de
+  contrôle » jusqu'à 25 points devant était gratuit, un tricheur rapide en enchaînait. Il se paie maintenant
+  sur le budget ; un retour en arrière reste libre.
+  Vitesse acceptée (tricheur à 50 envois/s) : avant ≈ 4 000 unités/s (2 200 à 20/s) → 917 (envoi 2 000) et
+  693 (envoi 1 200) ; honnête max 650. Diagnostic sur 6 circuits, fibre/wifi/4G/wifi chargé : 0 joueur honnête
+  corrigé, 0 kart coincé. Tests : `tests/turbo-server.test.mjs` (tricheur 2 000 unités/s ; joueur au méga turbo
+  dont le réseau gèle 0,9 s puis livre 18 positions d'un coup : 0 refus), `tools/diag-turbo.mjs` (tricheur rapide).
+  Limite connue : au méga turbo, un gel réseau de plus d'≈ 1,4 s peut valoir une correction (avant aussi).
+- [fait] #5 Économie du turbo (`course/boost.js`, objet `BOOST`) : une charge Maj toutes les 8 s (avant 4 s), et
+  les mini-turbos remplissent la jauge (+0,1 / +0,25 / +0,5 charge pour bleu / orange / violet). Violet
+  1,45 → 1,9 s (`tierBoost`). Turbo gagné par seconde de dérapage : bleu 0,84, orange 0,83, violet 0,94
+  (avant 0,67 / 0,59 / 0,54 : le violet était le moins rentable). Ordinateurs : même recharge.
+  Ajout lié au #6 : zone neutre de ±0,06 tour dans l'élastique (`rubberDead`, toujours continu). Sans elle,
+  l'élastique tirait en permanence les ordinateurs vers le meilleur humain et le peloton arrivait groupé en 2,6–5,9 s.
+  Diagnostic : temps en turbo 31–40 % → 22–26 % (cible 15–25 %) ; écart à l'arrivée 2,7–13,4 s ; dépassements tenus
+  2 s 13,6–28,4/min (médiane ≈ 18 ; cible 5–15 pas encore atteinte partout). Ce qui reste vient des pilotes
+  ordinateur de niveau presque identique, testeurs du diagnostic compris : on ne pourra juger qu'avec de vrais joueurs.
+  Si le turbo paraît rare : `BOOST.recharge` 7 ; trop présent : 9 ou `driftFeed` plus bas.
+- [fait] #4 Fluidité des autres karts (`course/net.js`) :
+  1. délai d'affichage propre à chaque kart = 95e centile du retard de ses états + 30 ms, borné 100–220 ms,
+     qui glisse de 25 ms/s au plus (`INTERP_MS`/`INTERP_MAX`/`INTERP_MARGIN`/`INTERP_SLEW`, `displayTime`) ;
+  2. cause principale trouvée en ajoutant au diagnostic la répartition des à-coups : 95 % se produisaient en
+     interpolation normale, et seulement chez les observateurs en 4G / wifi chargé. Après une coupure, les
+     paquets en retard tiraient l'horloge serveur estimée en arrière, puis elle remontait d'un coup. Les autres
+     karts semblaient freiner puis accélérer. L'heure affichée rejoint maintenant l'estimation à ± 5 % (`CLOCK_SLEW`).
+  À-coups/min/kart : fibre 2,9 → 3,2 (bruit), wifi 3,0 → 2,4, 4G 13,6 → 2,7, wifi chargé 18,2 → 2,6
+  (cible < 5). Coût : retard affiché ≈ 130/140/150/150 ms → 140/200/230/220 ms. Prédiction 4G 7,3 → 4,4 %.
+  Le délai seul (étape 1) ne suffisait pas (4G 12,7 ; wifi chargé 17,9) ; un rattrapage d'erreur plus lent
+  a été essayé puis retiré (sans effet). Tests : `tests/turbo-net.test.mjs` (horloge, délai par kart).
+  Si les autres karts paraissent « en retard » au contact : `INTERP_MAX` 180.
+- [fait] #12 Caisses partagées : le serveur garde l'heure de retour de chaque caisse (`crateUntil`, 10 s) et
+  annonce `{ type: 'crate', k, until, by }` à tous. Un joueur annonce sa caisse cassée (`{ a: 'crate', k }`) :
+  acceptée seulement à moins de 260 unités et en course ; deux karts sur la même caisse ne la cassent qu'une fois.
+  Les ordinateurs utilisent le même état (`env.crateOff`), et `init` donne les caisses cassées à qui (re)vient.
+  En pause solo, les retours sont décalés. Côté client, la caisse casse tout de suite à l'écran, puis l'heure
+  de retour se cale sur le serveur. Avant, chaque kart avait ses propres caisses, et le décompte s'arrêtait
+  en l'air et ralentissait quand les images/s chutaient. Diagnostic : les testeurs jouent comme des clients.
+  Tests : `tests/turbo-server.test.mjs` §3b ; navigateur : message simulé, retour à l'heure, aucune erreur.
+- [fait] #11 Les ordinateurs dérapent dans les virages serrés (`course/bot.js`, `BOT_DRIFT` : seuil de courbure
+  `curve` 1,15 rad de virage du cap sur les points 8 à 30 devant ; vitesse > 14 m/s ; sur la route, pas sur le
+  raccourci). Ils sortent quand la route se redresse. Le mini-turbo sert aussi pour eux et remplit leur jauge
+  (boost.js). Leur état de dérapage est diffusé (bits 1-4 de `f`) : les joueurs les voient déraper.
+  Temps au tour de l'ordinateur (banc, 6 circuits) : écart à « sans dérapage » de −0,2 à −2,9 % (cible ±5 %).
+  1 à 7 dérapages par tour, 0 chute, 0 blocage. Essais écartés : seuil 0,75 (−7,6 % en Ville néon, 15 dérapages
+  par tour) ; ne plus freiner pendant le dérapage (−5,9 % en Ville néon). Diagnostic : 0 coincé, turbo 23–27 %.
+  Limite : ils décrochent rarement un mini-turbo (ils freinent encore à l'entrée).
+- [fait] #14 Bulles d'aide au bon moment (`course/tips.js`) : premier objet (« E pour l'utiliser · S + E : vers
+  l'arrière »), premier virage serré (« garde Espace en tournant… », même seuil de courbure que les ordinateurs),
+  jauge de boost pleine (« Maj pour un coup de turbo »). 4,5 s chacune, une seule fois (retenu dans
+  `localStorage`), jamais si le geste a déjà été fait. Rien pendant que le panneau est ouvert ni sur écran tactile.
+  Lettres des touches : `navigator.keyboard.getLayoutMap()` quand le navigateur le permet (expérimental, Chrome et
+  Edge, contexte sécurisé, peut être refusé ; doc MDN lue sur le dépôt mdn/content). Sinon AZERTY si le navigateur
+  est en français, QWERTY sinon. Avant, « Z Q » était écrit en dur, faux sur un clavier QWERTY.
+  Tests : `tests/tips.test.mjs` ; navigateur : bulle « Maj » affichée, aucune erreur.
+- [fait, partiel] #16 Murs : mesure ajoutée au banc (`npm run feel`, « Choc au mur ») : 25 m/s, gaz à fond.
+  Avant : Ville néon 15°/30°/45°/60° → vitesse 0,3 s après 79/75/66/51 %. Prairie (bord droit) 30° → 95 %,
+  45° → 79 %, 60° → 62 %. L'audit est confirmé pour les angles moyens sur piste large. Appliqué : au
+  premier contact, −10 % au-delà de 25° d'incidence (rampe 25→35°, `WALL_HIT_LOSS`, `ride.js`).
+  Après : Ville néon 79/70/58/44 % ; Prairie 95/73/57 %. Frotter en biais (< 25°) ne change pas.
+  « Mur frotté » du banc : 1 → 50 pas au contact, 1 → 0 inversion du lacet, vitesse sur 3 s 123 → 114 %.
+  Tours, déterminisme et contre-braquage inchangés.
+  Hors périmètre (comme demandé) : caméra anti-décor (#13), mesure FPS réelle (#16 reste), menu Commandes (#9).
+
+### Bilan des correctifs de l'audit (diagnostic final : 6 circuits, fibre / wifi / 4G / wifi chargé)
+
+| Mesure | Avant | Après | Cible |
+|---|---|---|---|
+| Freinage 27 → 0 m/s | 0,65 s · 8,6 m · 41,5 m/s² | 1,18 s · 15,9 m · 22,8 m/s² | progressif |
+| Roue libre 27 → 13,5 m/s | 1,0 s | 2,5 s | long |
+| Arrêt avant marche arrière (15 m/s → −3 m/s) | 0,65 s | 1,23 s | pause nette |
+| Temps passé en turbo | 31–40 % | 23–30 % | 15–25 % (≈ atteint) |
+| Dépassements tenus 2 s | (non mesuré ; ancien compteur 15,7–37,4/min) | 15–32/min, médiane ≈ 17 | 5–15 (pas atteint) |
+| À-coups réseau /min/kart : fibre · wifi · 4G · wifi chargé | 2,9 · 3,0 · 13,6 · 18,2 | 2,2–3,2 · 2,4–2,8 · 2,7 · 2,6–3,5 | < 5 |
+| Retard d'affichage des autres karts | 130–150 ms | 140 / 200 / 240 / 210 ms | coût accepté |
+| Vitesse acceptée par l'anti-triche (tricheur à 50 envois/s) | ≈ 4 000 unités/s | 917 (envoi 2 000) · 692 (envoi 1 200) | ≤ 1,1 × 925 ; honnête max 650 |
+| À-coup latéral en sortie de dérapage | 824 m/s³ | 589 m/s³ | plus doux |
+| Clignotements (éclair, bombe) | ≈ 9,5 flashs/s | ≤ 3 /s | ≤ 3 /s |
+| Saut à la fin d'un tête-à-queue | jusqu'à 159° | 0° | 0° |
+| Choc franc au mur 45° (Prairie), vitesse 0,3 s après | 79 % | 57 % | punir l'angle franc |
+
+Toujours ✓ : déterminisme 0,00 m (30/60/144 img/s), lacet 90 % 133/133/100 ms, contre-braquage 217/267/300 ms
+sans oscillation, 0 joueur honnête corrigé, 0 kart coincé, 0 chute, 0 erreur serveur. Tours de l'ordinateur au banc :
++1 à +5 % (turbo plus rare, compensé en partie par ses dérapages).
+
+Tests ajoutés : `tests/screenfx.test.mjs`, `tests/spin.test.mjs`, `tests/catchup.test.mjs`, `tests/tips.test.mjs` ;
+étendus : `tests/turbo-server.test.mjs` (tricheur rapide, gel réseau honnête, caisses), `tests/turbo-net.test.mjs`
+(horloge lissée, délai par kart), `tests/tracks.test.mjs` (raccourci du Canyon) ; outils : `npm run feel`
+(choc au mur par angle), `npm run diag` (tricheur rapide, dépassements tenus, à-coups par cause, caisses partagées,
+détail d'un testeur non arrivé).
+
+#### À tester à la main (par priorité) — valeur à changer si trop / pas assez
+1. Freinage (F4) : `brake` 22 (trop mou → 26, trop sec → 18) ; `brakeRise` 8,3 ; `coast` 0,15 ; `revDelay` 0,3 s.
+   Préréglage « Sec » = anciennes valeurs.
+2. Turbo : `BOOST.recharge` 8 s (rare → 7, trop présent → 9) ; `driftFeed` 0,1 / 0,25 / 0,5.
+3. Autres karts en ligne : `INTERP_MAX` 220 ms (si on les sent « en retard » au contact → 180).
+4. Sortie de dérapage : `driftOut` 0,27 (molle → 0,25).
+5. Rattrapage : `CATCHUP.topPerPlace` 0,015, `rubberDead` 0,06, `rubberK` 0,5 (peloton trop groupé → `rubberDead` 0,1).
+6. Ordinateurs qui dérapent : `BOT_DRIFT.curve` 1,15 (trop souvent → 1,3 ; jamais → 1,0).
+7. Murs : `WALL_HIT_LOSS` 0,1 (trop punitif → 0,05).
+8. Retour sur la route : `aidRamp` 30 (20 / 45).
+9. Touche R : `RESET_HOLD` 0,6 s ; option « Réduire les effets » et « Champ de vision » (66°).
+
+#### Reste à faire
+- Menu Commandes complet (#9), caméra anti-décor (#13), mesure des images/s réelles (#16 reste) : hors périmètre.
+- Dépassements encore au-dessus de la cible : à juger avec de vrais joueurs (les pilotes de test ont tous le même niveau).

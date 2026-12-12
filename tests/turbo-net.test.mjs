@@ -1,6 +1,6 @@
 // Turbo : code réseau du joueur (public/js/games/course/net.js) : node tests/turbo-net.test.mjs
 // Horloge du serveur, tampon des états reçus, affichage interpolé et prédiction des autres karts.
-import { INTERP_MS, EXTRAP_MAX, createClock, pushSample, sampleOther } from '../public/js/games/course/net.js';
+import { INTERP_MS, INTERP_MAX, INTERP_SLEW, CLOCK_SLEW, EXTRAP_MAX, createClock, pushSample, sampleOther, displayTime } from '../public/js/games/course/net.js';
 import { CourseGame } from '../server/games/course.js';
 
 let fails = 0;
@@ -17,6 +17,31 @@ console.log('1. Horloge');
   ok(c.off > 4910, 'un paquet plus rapide la fait avancer');
   c.update(9000, 200);
   ok(c.off === 8800, 'gros saut (> 1 s) : on repart de zéro');
+}
+
+console.log('1b. Horloge affichée sans saut, délai propre à chaque kart (audit #4)');
+{
+  const c = createClock();
+  c.set(10000, 0);
+  // coupure de 300 ms : 7 paquets arrivent d'un coup, très en retard ; l'estimation recule…
+  let prev = c.now(0), worst = 0;
+  for (let t = 16; t <= 2000; t += 16) {
+    if (t === 400) for (let k = 0; k < 7; k++) c.update(10000 + t - 300 + k * 50, t);
+    else if (t % 48 === 0) c.update(10000 + t - 5, t);
+    const n = c.now(t);
+    worst = Math.max(worst, Math.abs((n - prev) / 16 - 1));
+    prev = n;
+  }
+  ok(worst <= CLOCK_SLEW + 1e-9, `… mais l'heure affichée ne va jamais plus de ${CLOCK_SLEW * 100} % plus vite ou moins vite (pire ${(worst * 100).toFixed(1)} %)`);
+  const o = { buf: [] };
+  for (let i = 0; i < 40; i++) pushSample(o, i * 50, i * 20, 0, 0, 0, 400, 0, 0, i * 50 + (i % 10 === 0 ? 170 : 60));
+  ok(o.delayGoal === 200, `délai visé = 95e centile du retard + 30 ms (${o.delayGoal} ms)`);
+  const o2 = { buf: [] };
+  for (let i = 0; i < 40; i++) pushSample(o2, i * 50, 0, 0, 0, 0, 0, 0, 0, i * 50 + 900);
+  ok(o2.delayGoal === INTERP_MAX, `borné à ${INTERP_MAX} ms`);
+  o.delay = INTERP_MS; // affiché depuis le début avec le délai de départ
+  for (let k = 0; k < 60; k++) displayTime(o, 5000, 1 / 60);
+  ok(Math.abs(o.delay - (INTERP_MS + INTERP_SLEW)) < 0.5, `il change en douceur (${INTERP_SLEW} ms par seconde) : ${o.delay.toFixed(1)} ms après 1 s`);
 }
 
 console.log('2. Tampon');

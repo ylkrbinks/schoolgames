@@ -1,7 +1,7 @@
 // Turbo : tests du serveur (server/games/course.js) avec une horloge simulée : node tests/turbo-server.test.mjs
 // Vote du circuit, pilotes de l'ordinateur qui bouclent la course, anti-triche (positions impossibles,
 // tours vraiment faits, flaque d'huile touchée de loin), fusée, pause en solo, podium de fin.
-import { CourseGame, LAPS, PODIUM_MS } from '../server/games/course.js';
+import { CourseGame, LAPS, PODIUM_MS, POS_BUDGET, HONEST_MAX } from '../server/games/course.js';
 import { TRACKS, buildTrack, S } from '../public/js/games/course/tracks.js';
 import { createBot, botStep } from '../public/js/games/course/bot.js';
 
@@ -133,6 +133,76 @@ console.log('3. Anti-triche : positions impossibles, tours vraiment faits');
   ok(fb && Math.abs(fb.time / 1000 - sim) < 1.5, `temps d'arrivée = temps roulé (${fb ? (fb.time / 1000).toFixed(1) : '?'} s / ${sim.toFixed(1)} s)`);
   ok(g.humans.get('b').strikes === 0, 'aucune position honnête refusée');
   ok(g.humans.get('a').lap < 1, '« a » n\'a fait aucun tour');
+
+  // audit #2 : budget de distance (fenêtre glissante d'une seconde) au lieu d'une limite par message
+  const seg = trk.length / trk.N;
+  const along = (i0, i1) => ((i1 - i0 + trk.N) % trk.N) * seg;
+  const near = (x, y) => trk.pts.reduce((m, q, i) => { const d = Math.hypot(q[0] - x, q[1] - y); return d < m[1] ? [i, d] : m; }, [0, Infinity])[0];
+  // tricheur rapide : 50 positions/s à 2 000 unités/s pendant 3 s, il repart de chaque correction
+  clock += 2000;
+  let fi = ha.idx, fixN = of(priv, 'fix').length, i1 = null;
+  for (let k = 0; k < 150; k++) {
+    clock += 20;
+    const fx = of(priv, 'fix');
+    if (fx.length > fixN) { fi = near(fx.at(-1).x, fx.at(-1).y); fixN = fx.length; }
+    fi += (2000 * 0.02) / seg;
+    const q = trk.pts[Math.floor(fi) % trk.N];
+    g.onMessage('a', { a: 'pos', x: q[0], y: q[1], ang: 0, z: trk.h[Math.floor(fi) % trk.N] });
+    if (k === 49) i1 = near(ha.x, ha.y);
+  }
+  const vAcc = along(i1, near(ha.x, ha.y)) / 2;
+  ok(vAcc <= POS_BUDGET * 1.03, `tricheur à 2 000 unités/s, 50 envois/s : ${Math.round(vAcc)} unités/s retenues (avant jusqu'à 4 000 ; budget ${POS_BUDGET} par seconde)`);
+  // joueur honnête au plus vite (méga turbo, 650 unités/s) dont le réseau gèle 0,9 s puis livre tout d'un coup ;
+  // comme le vrai jeu, il envoie l'heure de son ordinateur (ct) avec chaque position
+  clock += 3000;
+  const s0 = ha.strikes;
+  let hi = near(ha.x, ha.y), ct = 5000;
+  const go = () => { hi += (HONEST_MAX * 0.05) / seg; ct += 50; const q = trk.pts[Math.floor(hi) % trk.N]; g.onMessage('a', { a: 'pos', x: q[0], y: q[1], ang: 0, z: trk.h[Math.floor(hi) % trk.N], ct }); };
+  for (let k = 0; k < 40; k++) { clock += 50; go(); }
+  clock += 900;
+  for (let k = 0; k < 18; k++) go();
+  for (let k = 0; k < 40; k++) { clock += 50; go(); }
+  ok(ha.strikes === s0, `réseau qui gèle 0,9 s puis livre 18 positions d'un coup, au méga turbo : ${ha.strikes - s0} refus`);
+  g.destroy();
+}
+
+console.log('3b. Caisses partagées (audit #12)');
+{
+  const { room, sent, priv } = fakeRoom(['a', 'b']);
+  const g = new CourseGame(room, ['a', 'b']);
+  g.botCount = 2;
+  g.start();
+  g.onMessage('a', { a: 'vote', k: 0 });
+  g.onMessage('b', { a: 'vote', k: 0 });
+  g.closeVote();
+  clearInterval(g.tick);
+  clock = g.startAt + 100;
+  const c = g.hz.crates[0];
+  const ha = g.humans.get('a'), hb = g.humans.get('b');
+  ok(g.hz.crates.length > 0, `${g.hz.crates.length} caisses sur le circuit`);
+  g.onMessage('a', { a: 'crate', k: 0 });
+  ok(of(sent, 'crate').length === 0, 'caisse annoncée cassée de loin : refusée');
+  Object.assign(ha, { x: c.x + 20, y: c.y, z: c.h || 0 });
+  g.onMessage('a', { a: 'crate', k: 0 });
+  const m = of(sent, 'crate');
+  ok(m.length === 1 && m[0].k === 0 && m[0].by === 'a' && m[0].until === g.srvT() + 10000, 'caisse cassée près d\'elle : annoncée à tous, retour dans 10 s');
+  Object.assign(hb, { x: c.x - 20, y: c.y, z: c.h || 0 });
+  clock += 200;
+  g.onMessage('b', { a: 'crate', k: 0 });
+  ok(of(sent, 'crate').length === 1, 'deux karts sur la même caisse : cassée une seule fois');
+  g.sendInit('b');
+  const init = of(priv, 'init').at(-1);
+  ok(init.crates?.length === 1 && init.crates[0][0] === 0, 'un joueur qui (re)vient sait quelle caisse est cassée');
+  clock += 10000;
+  g.onMessage('b', { a: 'crate', k: 0 });
+  ok(of(sent, 'crate').length === 2, 'revenue au bout de 10 s : elle peut recasser');
+  // l'ordinateur passe sur une caisse : elle casse pour tout le monde
+  const bot = [...g.bots.values()][0], k2 = g.hz.crates.length - 1, c2 = g.hz.crates[k2];
+  const near2 = g.trk.pts.reduce((m, q, i) => (Math.hypot(q[0] - c2.x, q[1] - c2.y) < Math.hypot(g.trk.pts[m][0] - c2.x, g.trk.pts[m][1] - c2.y) ? i : m), 0);
+  Object.assign(bot, { x: c2.x, y: c2.y, z: c2.h || 0, air: false, idx: near2, sc: false, vx: 0, vy: 0 });
+  g.lastSim = clock - 20; clock += 20;
+  g.update();
+  ok(of(sent, 'crate').some((q) => q.k === k2 && q.by === bot.id), 'caisse cassée par l\'ordinateur : annoncée à tous');
   g.destroy();
 }
 

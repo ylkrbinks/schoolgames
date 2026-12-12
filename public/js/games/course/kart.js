@@ -5,7 +5,7 @@
 // Un pas se fait en deux temps :
 //   kartPre(me, track, ctl)   : reprend la vitesse (elle a pu changer hors de la physique) et regarde le sol ;
 //   kartDrive(me, track, ...) : pneus et dérapage (drift.js), aides, déplacement, murs, relief (ride.js).
-import { S } from './tracks.js';
+import { S, KERB } from './tracks.js';
 import { probe, rideStep, CAR_R } from './ride.js';
 import { stepCar, worldVel, setWorldVel, smoothstep, TUNING } from './drift.js';
 
@@ -13,6 +13,38 @@ export const KART = {
   maxSpeed: 430, // unités/s (≈ 103 km/h)
   grassSpeed: 280,
 };
+
+// Tête-à-queue : la caisse fait un nombre entier de tours et s'arrête exactement dans l'axe (pas de saut
+// final). k.spinT = temps restant ; startSpin fixe la durée et l'angle d'arrivée (multiple de 360°).
+// Si spinT est allongé ailleurs (serveur, Math.max…), spinStep repart de l'angle courant.
+const TAU = Math.PI * 2;
+export const spinTurns = (t) => Math.max(1, Math.round(t * 1.3)); // 0,75–1,1 s : 1 tour ; 1,2–1,4 s : 2 tours
+export function startSpin(k, t) {
+  const a0 = k.spinA || 0;
+  let a1 = (Math.floor(a0 / TAU + 1e-9) + spinTurns(t)) * TAU;
+  if (a1 - a0 < Math.PI) a1 += TAU; // déjà en train de tourner : au moins un demi-tour de plus
+  k.spinT = t; k.spinDur = t; k.spinLeft = t; k.spin0 = a0; k.spin1 = a1;
+}
+// Avance le tête-à-queue d'un pas ; renvoie true s'il est en cours. Vitesse de rotation qui décroît (fin en douceur).
+export function spinStep(k, dt) {
+  if (!(k.spinT > 0)) { k.spinT = 0; k.spinDur = 0; k.spinA = 0; return false; }
+  if (!(k.spinDur > 0) || k.spinT > k.spinLeft + 1e-9) startSpin(k, k.spinT); // allongé ailleurs : on repart d'ici
+  k.spinT = Math.max(0, k.spinT - dt);
+  k.spinLeft = k.spinT;
+  const u = 1 - k.spinT / k.spinDur, e = 1 - (1 - u) * (1 - u);
+  k.spinA = k.spin0 + (k.spin1 - k.spin0) * e;
+  if (k.spinT === 0) { k.spinA = 0; k.spinDur = 0; } // spin1 est un multiple de 360° : même orientation
+  return true;
+}
+// Autres karts (on ne reçoit que « en tête-à-queue ou non ») : on tourne tant que c'est vrai, puis on finit
+// le tour en cours au lieu de revenir d'un coup dans l'axe.
+export function remoteSpin(a, on, dt) {
+  if (on) return a + dt * 11;
+  if (!a) return 0;
+  const target = Math.ceil(a / TAU - 1e-9) * TAU;
+  const na = a + dt * 9;
+  return na >= target - 1e-9 ? 0 : na;
+}
 
 // Reprend la vitesse du monde dans le modèle de pneus et situe la voiture (piste, sol, dévers).
 // ctl.reverse : le joueur freine (seul le frein fait reculer).
@@ -158,7 +190,11 @@ export function kartDrive(me, track, ctl, dt, o) {
 
   // Aide à la conduite : hors de la route, si on ne braque pas vers elle, le kart se remet doucement dans l'axe.
   // Continue : son poids monte et descend en rampe, la rotation est proportionnelle à l'écart (pas de tout-ou-rien).
-  const aidOn = ctl.racing && !me.air && !onRoad && !spinning && !me.driftDir ? smoothstep(50, 80, P.u / S) : 0;
+  // Elle grandit avec la distance au bord (sur TUNING.aidRamp unités) : mordre le bord ne déclenche presque rien
+  // (audit #17 : en Ville néon, l'aide s'allumait et s'éteignait 32 fois par tour en frôlant les vibreurs).
+  const offBy = loc ? loc.nr.dist - (loc.path.W + KERB) : 0;
+  const aidOn = ctl.racing && !me.air && !onRoad && !spinning && !me.driftDir
+    ? smoothstep(50, 80, P.u / S) * smoothstep(0, TUNING.aidRamp ?? 30, offBy) : 0;
   me.aidW = (me.aidW || 0) + Math.max(-4 * dt, Math.min(4 * dt, aidOn - (me.aidW || 0)));
   if (me.aidW > 1e-3 && loc && !me.air) {
     const near = loc.nr, path = loc.path;

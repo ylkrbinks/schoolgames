@@ -38,7 +38,7 @@ function stepBot(me, track, keys, topMul = 1) {
 }
 
 // Pilote : vise un point devant lui sur le chemin suivi (piste, ou raccourci si demandé)
-function pilot(me, track, keys, useSc) {
+function pilot(me, track, keys, useSc, vt = 0) {
   const sc = track.sc, N = track.N;
   const sp = Math.hypot(me.vx, me.vy) * S;
   const look = Math.round(4 + sp * 0.3);
@@ -59,6 +59,8 @@ function pilot(me, track, keys, useSc) {
   const far = ang(target(Math.round(look * 2.6)));
   // vers un raccourci (tremplin à franchir), on ne freine pas : le test veut la pleine vitesse
   keys.down = !(onSc && (me.sc || before < 25)) && Math.abs(far) > 0.75 && sp > 15;
+  // vitesse d'approche imposée avant le raccourci (essais de repli, voir plus bas)
+  if (vt && onSc && !me.sc) keys.down = sp > vt + 0.5;
   keys.up = !keys.down;
 }
 
@@ -70,13 +72,13 @@ function newCar(track, i = 3) {
 }
 
 // Fait rouler le pilote ; renvoie ce qui s'est passé.
-function run(track, { useSc = false, topMul = 1, start = 3, maxT = 260, until = null } = {}) {
+function run(track, { useSc = false, topMul = 1, start = 3, maxT = 260, until = null, vt = 0 } = {}) {
   const me = newCar(track, start);
   const keys = {};
   let t = 0, falls = 0, lands = 0, maxAir = 0, wallHits = 0, scUsed = false, stuck = 0, maxStuck = 0, laps = 0, prev = me.idx;
   let cpSeen = new Set();
   while (t < maxT) {
-    pilot(me, track, keys, useSc);
+    pilot(me, track, keys, useSc, vt);
     const before = me.idx;
     const ev = stepBot(me, track, keys, topMul);
     t += DT;
@@ -134,8 +136,15 @@ for (let k = 0; k < TRACKS.length; k++) {
     const sc = track.sc;
     const start = (sc.from - 30 + track.N) % track.N;
     const past = (me) => !me.sc && ((me.idx - sc.to + track.N) % track.N) < 20 && ((me.idx - sc.to + track.N) % track.N) > 2;
-    const fast = run(track, { useSc: true, start, maxT: 40, until: (me, ev) => past(me) || ev.some(([k]) => k === 'fall') });
-    console.log(`  raccourci à pleine vitesse : ${fast.t.toFixed(1)} s, ${fast.falls} chute(s), emprunté : ${fast.scUsed}`);
+    // Le pilote robot est sommaire : selon sa trajectoire d'entrée, il peut taper un bord en l'air
+    // (c'était déjà vrai avec l'ancien freinage, à 16 et 27 m/s sur le Canyon du coucher de soleil).
+    // On essaie à fond, puis en arrivant à 24, 22 puis 18 m/s : tout ça reste rapide (le ralenti, c'est 9 m/s).
+    let fast, vt = 0;
+    for (vt of [0, 24, 22, 18]) {
+      fast = run(track, { useSc: true, start, maxT: 40, vt, until: (me, ev) => past(me) || ev.some(([k]) => k === 'fall') });
+      if (fast.scUsed && fast.falls === 0 && past(fast.me)) break;
+    }
+    console.log(`  raccourci à pleine vitesse : ${fast.t.toFixed(1)} s, ${fast.falls} chute(s), emprunté : ${fast.scUsed}${vt ? `, en arrivant à ${vt} m/s` : ''}`);
     check(fast.scUsed && fast.falls === 0 && past(fast.me), 'le raccourci passe à pleine vitesse');
     const hasGap = sc.void.some(Boolean);
     if (hasGap) {

@@ -1,10 +1,16 @@
 // Turbo : réseau côté joueur, sans DOM (utilisé par le jeu et par les bots de diagnostic, tools/diag-turbo.mjs).
 // - horloge du serveur : écart estimé entre son temps et l'horloge locale ;
 // - tampon des états reçus pour chaque autre kart ;
-// - affichage « maintenant − 100 ms », entre deux états (courbe de Hermite avec les vitesses),
+// - affichage « maintenant − délai », entre deux états (courbe de Hermite avec les vitesses). Le délai est
+//   propre à chaque kart (audit #4) : 95e centile du retard de ses états + 30 ms, entre 100 et 220 ms, et il
+//   ne bouge que lentement (sinon le kart affiché accélérerait ou ralentirait d'un coup) ;
 //   avec une prédiction de 300 ms au plus si les états tardent, et une erreur de prédiction
 //   rattrapée en douceur quand l'état en retard arrive.
-export const INTERP_MS = 100;
+export const INTERP_MS = 100; // délai minimum (et de départ)
+export const INTERP_MAX = 220;
+export const INTERP_MARGIN = 30; // ms au-dessus du 95e centile du retard
+export const INTERP_SLEW = 25; // ms de délai en plus ou en moins par seconde, au plus
+const LATE_N = 100; // derniers états gardés pour mesurer le retard (≈ 5 s)
 export const EXTRAP_MAX = 0.3; // s
 export const BUF_MAX = 24;
 export const SNAP_DIST = 300; // au-delà, c'est une téléportation (retour au point de contrôle) : pas d'interpolation
@@ -15,21 +21,46 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Horloge : on garde l'écart le plus favorable (le paquet le moins retardé), on suit lentement
 // les dérives, et l'on repart de zéro après un gros saut.
+// L'heure rendue par now() suit cette estimation sans saut, à ± CLOCK_SLEW près (audit #4) : après une coupure
+// réseau, les paquets en retard tiraient l'estimation en arrière puis elle remontait d'un coup ; tous les
+// autres karts semblaient alors freiner puis accélérer (l'essentiel des à-coups mesurés en 4G et wifi chargé).
+export const CLOCK_SLEW = 0.05; // l'heure affichée avance entre 0,95 et 1,05 fois plus vite que l'horloge locale
 export function createClock() {
   return {
-    off: null,
-    set(srvT, local) { this.off = srvT - local; },
+    off: null, // estimation de l'écart serveur − local
+    shown: null, // écart utilisé pour l'affichage (rejoint off en douceur)
+    at: null,
+    set(srvT, local) { this.off = this.shown = srvT - local; this.at = local; },
     update(srvT, local) {
       const off = srvT - local;
-      if (this.off === null || Math.abs(off - this.off) > 1000) this.off = off;
+      if (this.off === null || Math.abs(off - this.off) > 1000) { this.off = this.shown = off; this.at = local; }
       else this.off += (off - this.off) * (off > this.off ? 0.3 : 0.02);
     },
-    now(local) { return local + (this.off ?? 0); },
+    now(local) {
+      if (this.off === null) return local;
+      if (this.shown === null || Math.abs(this.off - this.shown) > 1000) this.shown = this.off;
+      else if (this.at !== null && local > this.at) {
+        const step = CLOCK_SLEW * (local - this.at);
+        this.shown += Math.max(-step, Math.min(step, this.off - this.shown));
+      }
+      if (this.at === null || local > this.at) this.at = local;
+      return local + this.shown;
+    },
   };
 }
 
 // Nouvel état reçu (ts = heure du serveur). Renvoie false s'il est en retard (déjà dépassé).
-export function pushSample(o, ts, x, y, a, z, vx, vy, f) {
+// arrive : heure du serveur (estimée) à la réception, pour mesurer le retard de ce kart (facultatif).
+export function pushSample(o, ts, x, y, a, z, vx, vy, f, arrive) {
+  if (arrive !== undefined) {
+    const late = o.late || (o.late = []);
+    late.push(arrive - ts);
+    if (late.length > LATE_N) late.shift();
+    if (late.length >= 10) {
+      const q = [...late].sort((u, v) => u - v)[Math.floor(late.length * 0.95)];
+      o.delayGoal = Math.min(INTERP_MAX, Math.max(INTERP_MS, q + INTERP_MARGIN));
+    }
+  }
   const L = o.buf[o.buf.length - 1];
   if (!L || ts > L.t) {
     o.buf.push({ t: ts, x, y, a, z, vx, vy, f });
@@ -38,6 +69,15 @@ export function pushSample(o, ts, x, y, a, z, vx, vy, f) {
   }
   if (ts === L.t) L.f = f;
   return false;
+}
+
+// Heure serveur à afficher pour ce kart : maintenant − son délai, qui rejoint lentement sa cible.
+export function displayTime(o, srvNow, dt) {
+  const goal = o.delayGoal ?? INTERP_MS;
+  const d = o.delay ?? goal;
+  const step = INTERP_SLEW * Math.max(0, Math.min(0.1, dt));
+  o.delay = d + Math.max(-step, Math.min(step, goal - d));
+  return srvNow - o.delay;
 }
 
 // Position affichée d'un autre kart à l'heure serveur rt. Remplit o.x, o.y, o.z, o.a, o.f, o.vx, o.vy

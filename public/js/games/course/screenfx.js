@@ -1,12 +1,16 @@
 // Turbo : effets plein écran. Chaque objet subi ou lancé se voit directement, pas seulement en texte :
-//   zap()        éclair reçu : arcs électriques sur tout l'écran, image qui grésille (négatif / bleu)
+//   zap()        éclair reçu : arcs électriques sur tout l'écran, teinte bleue qui s'efface en fondu
 //   zapOut()     éclair lancé : éclairs vers l'avant (haut de l'écran), flash jaune
 //   boom()       la bombe explose : flash blanc, boule de feu, onde de choc, débris, fumée
 //   confetti()   touché par une fusée : pluie de confettis sur l'écran
 //   spin(color)  flaque d'huile, Bougon : tourbillon de traînées
 //   shieldBreak() le bouclier bloque un malus : éclats verts
 //   frame(dt, st) états qui durent : lignes de vitesse (turbo, méga turbo), bombe en main (compte à rebours rouge).
-// Dessin sur un canevas 2D par-dessus la 3D ; le canevas 3D reçoit aussi un filtre CSS (grésillement, couleurs).
+// Dessin sur un canevas 2D par-dessus la 3D ; le canevas 3D reçoit aussi un filtre CSS (couleurs).
+// Sécurité (épilepsie photosensible) : aucune zone large ne clignote à plus de 3 Hz (WCAG 2.3.1) ;
+// les seuls flashs sont uniques (explosion). setCalm(true) = « Réduire les effets » : pas de flash,
+// pas de pulsation, peu de lignes de vitesse et de confettis, filtres de couleur coupés.
+export const MAX_FLASH_HZ = 3;
 const TAU = Math.PI * 2;
 const CONF = ['#ff4d6d', '#ffd23f', '#4ade80', '#4c8bff', '#b46bff', '#ff8a3d', '#3de0e0', '#ffffff'];
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -20,7 +24,7 @@ export function createScreenFx(host, scene3d) {
   const shots = []; // effets ponctuels { kind, t, dur, ... }
   const parts = []; // particules d'écran (confettis, débris, éclats, bouffées)
   const lines = Array.from({ length: 46 }, () => ({ a: Math.random() * TAU, p: Math.random(), v: rnd(1.6, 2.6), w: rnd(1, 3) }));
-  let lineK = 0, megaK = 0, bombK = 0, time = 0;
+  let lineK = 0, megaK = 0, bombK = 0, time = 0, calm = false, bombPh = 0;
 
   function resize() {
     const r = host.getBoundingClientRect();
@@ -86,17 +90,19 @@ export function createScreenFx(host, scene3d) {
   return {
     el: cv,
     resize,
+    setCalm(v) { calm = !!v; },
+    get calm() { return calm; },
     zap() { add('zap', 1.1, { bolts: [], next: 0 }); },
     zapOut() { add('zapOut', 0.5, { bolts: [], next: 0 }); },
     boom() {
       add('boom', 1.7);
-      for (let i = 0; i < 46; i++) {
+      for (let i = 0, n = calm ? 16 : 46; i < n; i++) {
         const a = Math.random() * TAU, v = rnd(300, 1100);
         parts.push({ k: 'debris', x: W / 2, y: H * 0.55, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 250, s: rnd(6, 18), r: Math.random() * TAU, w: rnd(-12, 12), c: Math.random() < 0.5 ? '#2a2630' : Math.random() < 0.5 ? '#ff8a1f' : '#ffd23f', life: rnd(0.8, 1.4) });
       }
     },
     confetti() {
-      for (let i = 0; i < 220; i++) {
+      for (let i = 0, n = calm ? 70 : 220; i < n; i++) {
         parts.push({ k: 'conf', x: rnd(-0.1, 1.1) * W, y: rnd(-0.7, 0.1) * H, vx: rnd(-60, 60), vy: rnd(140, 280), s: rnd(12, 24), r: Math.random() * TAU, w: rnd(-9, 9), c: CONF[i % CONF.length], ph: Math.random() * TAU, life: 2.4 });
       }
       add('confetti', 0.35);
@@ -128,24 +134,30 @@ export function createScreenFx(host, scene3d) {
           // lignes de vitesse : partent du bord vers le centre (turbo blanc, méga turbo vert et jaune)
           const cx = W / 2, cy = H * 0.52, R = Math.hypot(W, H) / 2;
           g.lineCap = 'round';
-          for (const l of lines) {
+          for (let li = 0; li < lines.length; li++) {
+            const l = lines[li];
             l.p += dt * l.v * (1 + megaK);
+            if (calm && li % 3) continue; // effets réduits : une ligne sur trois
             if (l.p > 1) { l.p -= 1; l.a = Math.random() * TAU; }
             const r0 = R * (1.05 - l.p * 0.6), r1 = r0 + R * (0.26 + megaK * 0.16);
             const c = Math.cos(l.a), s = Math.sin(l.a);
             g.strokeStyle = megaK > 0.5 ? (l.w > 2 ? '#c8ff3d' : '#ffe27a') : '#ffffff';
-            g.globalAlpha = lineK * (0.4 + megaK * 0.35) * Math.sin(l.p * Math.PI);
+            g.globalAlpha = lineK * (0.4 + megaK * 0.35) * Math.sin(l.p * Math.PI) * (calm ? 0.5 : 1);
             g.lineWidth = l.w * 1.6 * (1 + megaK * 0.8);
             g.beginPath(); g.moveTo(cx + c * r0, cy + s * r0); g.lineTo(cx + c * r1, cy + s * r1); g.stroke();
           }
           g.globalAlpha = 1;
-          if (megaK > 0.01) vignette('rgba(200,255,61,0.8)', 0.45, megaK * (0.75 + 0.25 * Math.sin(time * 10)));
+          // pulsation lente (1,6 Hz) ; fixe en effets réduits
+          if (megaK > 0.01) vignette('rgba(200,255,61,0.8)', 0.45, megaK * (calm ? 0.6 : 0.75 + 0.25 * Math.sin(time * 10)));
         }
         if (bombK > 0.01) {
           // bombe en main : bords rouges qui battent de plus en plus vite, compte à rebours au centre
           const left = Math.max(0, st.bomb);
-          const rate = 3 + (6 - Math.min(6, left)) * 2.2;
-          vignette('rgba(255,40,40,0.8)', 0.42, bombK * (0.45 + 0.45 * Math.abs(Math.sin(time * rate))));
+          // |sin(rate·t)| bat à rate/π Hz : plafonné à MAX_FLASH_HZ (avant : jusqu'à 5,2 Hz) ; fixe en effets réduits
+          // (phase cumulée : avec sin(temps × rythme), un rythme qui accélère faisait battre bien plus vite)
+          const rate = Math.min(MAX_FLASH_HZ * Math.PI * 0.95, 3 + (6 - Math.min(6, left)) * 1.1);
+          bombPh += dt * rate;
+          vignette('rgba(255,40,40,0.8)', 0.42, bombK * (calm ? 0.65 : 0.45 + 0.45 * Math.abs(Math.sin(bombPh))));
           if (left > 0 && left <= 3.2) {
             const n = Math.ceil(left), f = left - Math.floor(left);
             g.save();
@@ -166,28 +178,31 @@ export function createScreenFx(host, scene3d) {
           if (s.kind === 'zap' || s.kind === 'zapOut') {
             const out = s.kind === 'zapOut';
             s.next -= dt;
-            if (s.next <= 0) {
-              s.next = rnd(0.04, 0.08);
+            // nouveaux arcs toutes les 0,1 à 0,14 s (traits fins) ; en effets réduits, dessinés une seule fois
+            if (s.next <= 0 && !(calm && s.bolts.length)) {
+              s.next = rnd(0.1, 0.14);
               s.bolts = [];
-              const n = out ? 3 : 4 + Math.floor(Math.random() * 3);
+              const n = out ? 3 : (calm ? 3 : 4 + Math.floor(Math.random() * 3));
               for (let b = 0; b < n; b++) {
                 if (out) s.bolts.push(...bolt(W / 2 + rnd(-W * 0.1, W * 0.1), H * 0.62, rnd(0.15, 0.85) * W, -20, W * 0.06));
                 else { const [x0, y0] = edgePoint(); s.bolts.push(...bolt(x0, y0, W / 2 + rnd(-W * 0.18, W * 0.18), H / 2 + rnd(-H * 0.18, H * 0.18), Math.min(W, H) * 0.12)); }
               }
             }
-            const fade = 1 - k;
-            const flick = Math.random() < 0.75 ? 1 : 0.25;
-            g.globalAlpha = (out ? 0.25 : 0.32) * fade * flick;
-            g.fillStyle = out ? '#ffd23f' : '#9fd8ff';
+            // teinte plein écran qui s'efface en fondu : aucune alternance (avant : négatif/positif à ≈ 11 Hz)
+            const fade = 1 - k, sm = fade * fade * (3 - 2 * fade);
+            g.globalAlpha = (out ? 0.2 : 0.28) * sm * (calm ? 0.6 : 1);
+            g.fillStyle = out ? '#ffd23f' : '#6fb6ff';
             g.fillRect(0, 0, W, H);
             g.globalAlpha = 1;
-            vignette(out ? 'rgba(255,210,63,0.9)' : 'rgba(80,170,255,0.95)', 0.35, fade);
-            strokeBolts(s.bolts, out ? '#ffd23f' : '#7cc8ff', Math.max(2, Math.min(W, H) / 260), fade * flick);
-            // l'image grésille : négatif bleuté par à-coups au début, puis désaturée
-            if (!out) filter += s.t < 0.45 && Math.floor(s.t * 22) % 2 ? ' invert(1) hue-rotate(180deg) brightness(1.3)' : ` saturate(${(0.3 + 0.7 * k).toFixed(2)}) brightness(${(1 + 0.5 * fade * flick).toFixed(2)})`;
+            vignette(out ? 'rgba(255,210,63,0.9)' : 'rgba(80,170,255,0.95)', 0.35, sm);
+            strokeBolts(s.bolts, out ? '#ffd23f' : '#7cc8ff', Math.max(2, Math.min(W, H) / 260), sm * (calm ? 0.6 : 1));
+            // image bleutée et désaturée qui revient en douceur
+            if (!out && !calm) filter += ` saturate(${(0.35 + 0.65 * k).toFixed(2)}) hue-rotate(${Math.round(-25 * sm)}deg) brightness(${(1 + 0.12 * sm).toFixed(2)})`;
           } else if (s.kind === 'boom') {
             // flash blanc, boule de feu, onde de choc, fumée sur les bords
-            if (s.t < 0.12) { g.fillStyle = '#ffffff'; g.globalAlpha = 1 - s.t / 0.12 * 0.3; g.fillRect(0, 0, W, H); }
+            // un seul flash (autorisé : < 3 par seconde) ; en effets réduits, lueur orange douce à la place
+            if (calm) { if (s.t < 0.4) { g.fillStyle = '#ffb347'; g.globalAlpha = 0.35 * (1 - s.t / 0.4); g.fillRect(0, 0, W, H); } }
+            else if (s.t < 0.12) { g.fillStyle = '#ffffff'; g.globalAlpha = 1 - s.t / 0.12 * 0.3; g.fillRect(0, 0, W, H); }
             const R = Math.hypot(W, H);
             const fire = Math.max(0, 1 - k * 1.6);
             if (fire > 0) {
@@ -200,7 +215,7 @@ export function createScreenFx(host, scene3d) {
             g.beginPath(); g.arc(W / 2, H * 0.55, R * k * 0.9, 0, TAU); g.stroke();
             g.globalAlpha = 1;
             vignette('rgba(30,24,28,0.95)', 0.25, Math.min(1, k * 3) * (1 - k));
-            filter += ` saturate(${(1.6 - 0.6 * k).toFixed(2)}) contrast(${(1.25 - 0.25 * k).toFixed(2)})`;
+            if (!calm) filter += ` saturate(${(1.6 - 0.6 * k).toFixed(2)}) contrast(${(1.25 - 0.25 * k).toFixed(2)})`;
           } else if (s.kind === 'spin') {
             // tourbillon : traînées en arc autour du centre
             const fade = Math.sin(k * Math.PI);

@@ -480,7 +480,7 @@ input:focus { border-color: var(--accent); }
 .t-flash.shield { box-shadow: inset 0 0 90px rgba(74, 222, 128, 0.45); }
 .t-item.bad .reel { background: rgba(70, 8, 16, 0.85); box-shadow: 0 0 18px rgba(255, 70, 70, 0.6); }
 .t-item.bad small { display: none; }
-.t-item.hot .reel { animation: t-hot 0.25s steps(2) infinite; }
+.t-item.hot .reel { animation: t-hot 0.8s ease-in-out infinite; } /* pulsation douce (1,25 Hz), pas de clignotement */
 @keyframes t-hot { 50% { border-color: #fff; transform: scale(1.08); } }
 .t-ink { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
 .t-ink.on { opacity: 1; }
@@ -719,6 +719,10 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pausebtn { pointer-events: auto; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(10, 11, 24, 0.72); color: #fff; cursor: pointer; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
 .t-pausebtn:hover { background: rgba(10, 11, 24, 0.9); color: #c8ff3d; }
 .t-rank .bot { margin-left: auto; font: 700 0.6rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.14); color: #cfd3ef; }
+.t-reset { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+.t-reset.on { opacity: 1; }
+.t-reset i { width: 54px; height: 54px; border-radius: 50%; background: conic-gradient(#c8ff3d calc(var(--k, 0) * 360deg), rgba(255, 255, 255, 0.18) 0); -webkit-mask: radial-gradient(circle, transparent 18px, #000 19px); mask: radial-gradient(circle, transparent 18px, #000 19px); }
+.t-reset span { font: 700 0.85rem var(--head, sans-serif); color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); background: rgba(10, 12, 20, 0.55); padding: 3px 10px; border-radius: 8px; }
 .t-slip { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
   background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.0) 46px 47px),
     linear-gradient(90deg, rgba(160, 225, 255, 0.35), transparent 18%, transparent 82%, rgba(160, 225, 255, 0.35)); }
@@ -751,6 +755,8 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pause h2, .t-vote h2 { margin: 0; font-size: 1.8rem; }
 .t-pause .note { margin: -6px 0 4px; color: #cfd3ef; font: 500 0.9rem var(--head, sans-serif); }
 .t-pause .row { display: grid; grid-template-columns: 1fr 1.1fr 56px; align-items: center; gap: 10px; font: 600 0.9rem var(--head, sans-serif); }
+.t-pause .row.check { grid-template-columns: 1fr auto; }
+.t-pause .row.check input { width: 20px; height: 20px; accent-color: #c8ff3d; }
 .t-pause .row output { text-align: right; color: #c8ff3d; font-variant-numeric: tabular-nums; }
 .t-pause .row select { grid-column: 2 / 4; background: #24262f; color: #fff; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; padding: 6px 8px; font: 600 0.9rem var(--head, sans-serif); }
 .t-pause input[type='range'], .t-vote input[type='range'] { accent-color: #c8ff3d; width: 100%; }
@@ -786,3 +792,6 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-diag-report td.d { color: #aaa; font-size: 12.5px; }
 .t-diag-report .ok { color: #7dff8a; } .t-diag-report .warn { color: #ffc84a; } .t-diag-report .bad { color: #ff6b6b; } .t-diag-report .info { color: #777; }
 .t-diag-report .btns { display: flex; gap: 10px; margin-top: 16px; }
+/* bulle d'aide (audit #14) : en bas au centre, au-dessus du compteur, s'efface toute seule */
+.t-tip { position: absolute; left: 50%; top: 27vh; transform: translate(-50%, 8px); max-width: min(86vw, 560px); padding: 0.55rem 1rem; border-radius: 14px; background: rgba(16, 18, 30, 0.82); color: #fff; font-weight: 600; font-size: clamp(0.95rem, 2.1vw, 1.15rem); text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+.t-tip.on { opacity: 1; transform: translate(-50%, 0); }

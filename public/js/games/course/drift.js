@@ -54,12 +54,16 @@ export const TUNING = {
   wheelRate: 9.5, // rad/s : vitesse maxi des roues
   // Moteur et freins (assistés : sensation arcade, pas une simulation de transmission)
   accel: 26, // m/s² à bas régime
-  brake: 40, // m/s²
-  reverseSpeed: 10, // m/s
+  // Freins (audit #7) : 40 m/s² (≈ 4 g, 100 km/h → 0 en 0,65 s) rendait le frein clavier impossible à doser.
+  // Anciennes valeurs dans le préréglage « Sec ».
+  brake: 22, // m/s²
+  brakeRise: 8.3, // /s : la force de freinage monte en ≈ 0,12 s quand on garde S (freinage progressif au clavier)
+  revDelay: 0.3, // s : pause à l'arrêt, frein enfoncé, avant la marche arrière
+  reverseSpeed: 10, // m/s (36 km/h)
   overTop: 2, // 1/s : retour à la vitesse max après un turbo…
   overTopMax: 7, // … sans freiner plus fort que ça (m/s²)
-  rolling: 0.25, // frottement au roulage (1/s)
-  coast: 0.45, // frein moteur sans gaz (1/s)
+  rolling: 0.13, // frottement au roulage sans gaz (1/s) ; avec coast : 100 → 50 km/h en ≈ 2,5 s en lâchant les gaz
+  coast: 0.15, // frein moteur sans gaz (1/s) ; avant 0,45 : −50 % de vitesse en 1 s en lâchant les gaz
   pedalRise: 13, // /s : enfoncement des pédales (≈ 0,09 s)
   pedalFall: 16, // /s : relâchement
   brakeGripMax: 0.6, // part maxi de l'adhérence arrière prise par le frein (l'arrière ne décroche pas au freinage)
@@ -86,7 +90,8 @@ export const TUNING = {
   angleRate: 2.7, // rad/s : vitesse maxi de changement de cet angle
   driftGain: 7, // 1/s : rapidité avec laquelle l'angle rejoint sa cible
   driftIn: 0.195, // s : entrée (la rotation et l'angle montent en douceur sur cette durée)
-  driftOut: 0.23, // s : sortie (l'angle revient à zéro sur à peu près cette durée)
+  driftOut: 0.27, // s : sortie (l'angle revient à zéro sur à peu près cette durée ; 0,23 avant l'audit #15)
+  aidRamp: 30, // unités (≈ 2 m) : l'aide pour revenir sur la route monte sur cette distance hors du bord
   driftKick: 0.5, // m/s : petit écart latéral vers l'extérieur à l'entrée (arrondi)
   driftYawMax: 3.1, // rad/s : lacet maxi pendant l'entrée et la sortie (≈ 3° par pas de 1/60 s)
   driftSteerLag: 12, // 1/s : douceur du volant pendant le dérapage
@@ -96,7 +101,7 @@ export const TUNING = {
   spinAngle: 1.45, // ≈ 83° : tête-à-queue (ne doit pas arriver en conduite normale)
   // Jauge (secondes de dérapage « pondérées ») et mini-turbos
   tiers: [0.75, 1.6, 2.7], // ≈ 0,6 / 1,2 / 2 s en braquant vers l'intérieur
-  tierBoost: [0.5, 0.95, 1.45], // secondes de turbo à la sortie
+  tierBoost: [0.5, 0.95, 1.9], // secondes de turbo à la sortie (violet 1,45 avant l'audit #5)
   groundW: 13.5, // rad/s : raideur du ressort qui suit le sol (tangage/roulis affichés) ; plus bas = plus doux
   lowSpeed: 3, // m/s : en dessous, modèle cinématique (pas de dérive), mélangé en douceur autour de ce seuil
   subStep: 1 / 240, // pas interne maximal (s) : même résultat à 30, 60 ou 144 images/s
@@ -118,6 +123,8 @@ export const PRESETS = {
     csAssist: 0.95, alignK: 22, alignD: 8.5, driftIn: 0.18, driftOut: 0.2, driftYawMax: 3.1, angleRate: 2.8,
     pathDamp: 26, yawDamp: 3.5, slipPeak: 0.22, groundW: 15,
   },
+  // anciens freins (avant l'audit) : frein très fort, gros frein moteur, marche arrière sans pause
+  'Sec': { brake: 40, coast: 0.45, rolling: 0.25, brakeRise: 13, revDelay: 0 },
   'Glissant': {
     steerRiseLow: 8, steerRiseHigh: 7, steerFall: 8, steerExpo: 0.35, wheelRate: 6, relax: 0.4,
     front: { mu: 3.2 }, rear: { mu: 3.7 }, steerHigh: 0.19, pedalRise: 9,
@@ -145,8 +152,13 @@ export const TUNING_SLIDERS = [
   ['yawAccMax', 'Limite : lacet (rad/s²)', 15, 80, 1],
   ['betaRateMax', 'Limite : dérive (rad/s)', 1.5, 10, 0.25],
   ['relax', 'Relaxation des pneus (m)', 0.05, 0.8, 0.05],
+  ['brake', 'Freinage (m/s²)', 10, 45, 1],
+  ['brakeRise', 'Montée du frein (/s)', 4, 20, 0.5],
+  ['coast', 'Frein moteur sans gaz (/s)', 0, 0.6, 0.01],
+  ['revDelay', 'Pause avant marche arrière (s)', 0, 0.8, 0.05],
   ['driftIn', 'Fondu entrée dérapage (s)', 0.08, 0.5, 0.01],
   ['driftOut', 'Fondu sortie dérapage (s)', 0.1, 0.5, 0.01],
+  ['aidRamp', 'Aide retour route : distance (unités)', 0, 80, 5],
   ['csAssist', 'Contre-braquage assisté', 0, 1, 0.05],
   ['alignK', 'Couple de rappel', 0, 40, 1],
   ['alignD', 'Amortissement du rappel', 0, 16, 0.5],
@@ -236,7 +248,9 @@ function subStep(c, input, dt, env, T) {
 
   // Pédales lissées : poussée franche (≈ 0,09 s) sans à-coup
   c.thr = approach(c.thr || 0, thrIn, T.pedalRise, T.pedalFall, dt);
-  c.brk = approach(c.brk || 0, brkIn, T.pedalRise, T.pedalFall, dt);
+  c.brk = approach(c.brk || 0, brkIn, T.brakeRise ?? T.pedalRise, T.pedalFall, dt);
+  // temps passé à l'arrêt, frein enfoncé (la marche arrière attend revDelay)
+  c.revT = brkIn > 0 && c.u <= 0.4 ? (c.revT || 0) + dt : 0;
   const thr = c.thr, brk = c.brk;
 
   // Chaîne de direction : volant à vitesse limitée -> courbe de réponse -> angle maxi selon la vitesse
@@ -337,7 +351,7 @@ function subStep(c, input, dt, env, T) {
   }
 
   // Jamais de recul involontaire : seul le frein à l'arrêt fait reculer
-  if (prev.u >= 0 && c.u < 0 && !(brkIn > 0 && prev.u <= 0.4)) c.u = 0;
+  if (prev.u >= 0 && c.u < 0 && !(brkIn > 0 && prev.u <= 0.4 && c.revT >= (T.revDelay || 0))) c.u = 0;
   if (c.u < -T.reverseSpeed) c.u = -T.reverseSpeed;
   if (!(drifting || recovering)) c.a += c.r * dt;
   // Rotation de la direction du mouvement (rad/s), utile au maintien de l'angle de dérapage

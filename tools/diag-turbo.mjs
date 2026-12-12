@@ -19,8 +19,10 @@ import { placeHazards } from '../public/js/games/course/hazards.js';
 import { createBot, botStep, crateLanes } from '../public/js/games/course/bot.js';
 import { respawn } from '../public/js/games/course/ride.js';
 import { pickItem } from '../public/js/games/course/items.js';
+import { topBonus } from '../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../public/js/games/course/rocket.js';
-import { INTERP_MS, createClock, pushSample, sampleOther } from '../public/js/games/course/net.js';
+import { POS_BUDGET } from '../server/games/course.js';
+import { createClock, pushSample, sampleOther, displayTime } from '../public/js/games/course/net.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, arr) => {
@@ -158,13 +160,14 @@ class Tester extends Client {
         let o = this.others.get(id);
         if (!o) { o = { id, x, y, a, z, vx, vy, f, buf: [], s: { frames: 0, modes: {}, hitch: 0, hm: {}, jumps: 0, err: [], lag: [] } }; this.others.set(id, o); }
         o.p = p;
-        pushSample(o, ts, x, y, a, z, vx, vy, f);
+        pushSample(o, ts, x, y, a, z, vx, vy, f, this.clock.now(t));
       }
     } else if (d.type === 'fix') {
       this.st.fixes++;
       const b = this.b;
       if (b) { b.x = d.x; b.y = d.y; b.a = d.a; b.z = d.z || 0; b.vx = b.vy = 0; b.idx = nearest(this.trk, b.x, b.y).i; }
-    } else if (d.type === 'rocket') this.rockets.set(d.id, { ...d });
+    } else if (d.type === 'crate') { (this.crateUntil || (this.crateUntil = []))[d.k] = d.until; this.st.crateMsgs = (this.st.crateMsgs || 0) + 1; }
+    else if (d.type === 'rocket') this.rockets.set(d.id, { ...d });
     else if (d.type === 'rocketGone') this.rockets.delete(d.id);
     else if (d.type === 'oil') this.oils.set(d.id, { x: d.x, y: d.y, z: d.z || 0, by: d.by, at: t });
     else if (d.type === 'oilGone') this.oils.delete(d.id);
@@ -221,7 +224,12 @@ class Tester extends Client {
     if (!b || this.offline) return;
     const racing = t >= this.startAt && !this.st.finished;
     const others = [...this.others.values()].filter((o) => o.buf.length);
-    const ev = botStep(b, this.trk, STEP, { racing, time: Math.max(0, (t - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes });
+    // comme un joueur : bonus de vitesse max selon la place (rattrapage, catchup.js)
+    if (racing) { const p = this.progress(); let ahead = 0; for (const o of this.others.values()) if ((o.p || 0) > p) ahead++; b.topMul = b.skill * (1 + topBonus(1 + ahead)); }
+    // caisses partagées (audit #12) : cassée tant que le serveur ne l'a pas remise ; la nôtre casse tout de suite
+    const cu = this.crateUntil || (this.crateUntil = []), srv = this.clock.off === null ? 0 : this.clock.now(t);
+    const crateOff = (k) => (cu[k] || 0) > srv || (this.crateMine?.[k] || 0) > t;
+    const ev = botStep(b, this.trk, STEP, { racing, time: Math.max(0, (t - this.startAt) / 1000), others, hz: this.hz, crateLanes: this.lanes, crateOff });
     this.hist.push([t, b.x, b.y]);
     if (this.hist.length > 900) this.hist.splice(0, 300);
     if (racing) {
@@ -232,7 +240,12 @@ class Tester extends Client {
     }
     for (const [k, v] of ev) {
       if (k === 'fall') this.st.falls++;
-      else if (k === 'crate') { if (t - (this.lastCrate ?? -1e9) > 600) this.st.crates++; this.lastCrate = t; } // un choc par contact
+      else if (k === 'crate') {
+        if (t - (this.lastCrate ?? -1e9) > 600) this.st.crates++; // un choc par contact
+        this.lastCrate = t;
+        (this.crateMine || (this.crateMine = []))[v] = t + 10000;
+        this.g({ a: 'crate', k: v });
+      }
       else if (k === 'critter') this.st.critters++;
       else if (k === 'lap' && racing) {
         if (v >= 1) { this.st.laps.push(t - this.lapStart); this.lapStart = t; }
@@ -330,10 +343,10 @@ class Tester extends Client {
   // une image (60 par seconde) : ce que l'écran afficherait pour les autres karts
   frame(t, dtFrame) {
     if (this.clock.off === null || this.offline) return;
-    const rt = this.clock.now(t) - INTERP_MS;
+    const srvNow = this.clock.now(t);
     for (const o of this.others.values()) {
       const px = o.x, py = o.y;
-      const mode = sampleOther(o, rt);
+      const mode = sampleOther(o, displayTime(o, srvNow, dtFrame));
       if (mode === 'none') continue;
       const s = o.s;
       if (this.room.offline.has(o.id) || this.room.finishes.has(o.id) || t < this.startAt + 500) { o.prevOk = false; continue; }
@@ -381,7 +394,7 @@ class Room {
   constructor(k, track) {
     this.k = k; this.track = track;
     this.testers = []; this.finishes = new Map(); this.used = {}; this.offline = new Set();
-    this.order = []; this.overtakes = 0; this.fieldT = 0; this.boostF = 0; this.flagN = 0; this.spinIn = new Map(); this.spinsAll = 0;
+    this.order = []; this.overtakes = 0; this.held = 0; this.pairs = new Map(); this.fieldT = 0; this.boostF = 0; this.flagN = 0; this.spinIn = new Map(); this.spinsAll = 0;
     this.gaps = [];
   }
   // suivi de tout le peloton (vu par le premier testeur) : dépassements, écarts, turbos, tête-à-queue
@@ -403,6 +416,16 @@ class Room {
         for (let j = i + 1; j < ord.length; j++) {
           const a = before.get(ord[i]), b = before.get(ord[j]);
           if (a !== undefined && b !== undefined && a > b) this.overtakes++;
+        }
+      }
+      // dépassements « tenus » : la nouvelle position tient au moins 2 s (les échanges en duel serré comptent une fois)
+      for (let i = 0; i < ord.length; i++) {
+        for (let j = i + 1; j < ord.length; j++) {
+          const key = ord[i] < ord[j] ? ord[i] + '|' + ord[j] : ord[j] + '|' + ord[i];
+          const s = this.pairs.get(key);
+          if (!s) { this.pairs.set(key, { ahead: ord[i], since: t, pending: false, last: ord[i] }); continue; }
+          if (s.ahead !== ord[i]) { s.ahead = ord[i]; s.since = t; s.pending = true; }
+          else if (s.pending && t - s.since >= 2000) { s.pending = false; if (s.last !== s.ahead) this.held++; s.last = s.ahead; }
         }
       }
       this.order = ord;
@@ -458,6 +481,33 @@ async function cheaterRun() {
   pos(b.x, b.y, 'finish', { p: 3.5 });
   await sleep(600);
   res.push(['Fausse arrivée ignorée (le serveur compte les tours lui-même)', !msgs.some(([, m]) => m.t === 'g' && m.d.type === 'finish'), '']);
+  // tricheur rapide (audit #2) : 50 positions/s le long de la piste, bien plus vite qu'un kart ; il repart de
+  // chaque correction du serveur. On mesure la vitesse que le serveur retient durablement (de 1 s à 5 s).
+  const seg = trk.length / trk.N;
+  const srvPos = () => { for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i][1]; if (m.t === 'g' && m.d.type === 'cars') { const e = m.d.c.find((q) => q[0] === me); if (e) return [...e, m.d.t]; } } return null; };
+  for (const V of [2000, 1200]) {
+    let fi = nearest(trk, b.x, b.y).i, fixSeen = msgs.length, fixes = 0;
+    const t0 = now();
+    let p1 = null;
+    while (now() - t0 < 5000) {
+      // correction reçue : le tricheur repart de là où le serveur l'a remis
+      for (let i = fixSeen; i < msgs.length; i++) { const m = msgs[i][1]; if (m.t === 'g' && m.d.type === 'fix') { fi = nearest(trk, m.d.x, m.d.y).i; fixes++; } }
+      fixSeen = msgs.length;
+      fi += (V * 0.02) / seg;
+      const q = trk.pts[Math.floor(fi) % trk.N];
+      pos(q[0], q[1]);
+      if (!p1 && now() - t0 >= 1000) p1 = srvPos();
+      await sleep(20);
+    }
+    const p3 = srvPos();
+    const along = p1 && p3 ? ((nearest(trk, p3[1], p3[2]).i - nearest(trk, p1[1], p1[2]).i + trk.N) % trk.N) * seg : NaN;
+    const vAcc = along / Math.max(0.5, (p3?.at(-1) - p1?.at(-1)) / 1000); // entre les heures (serveur) des deux relevés
+    res.push([`Tricheur rapide (${V} unités/s, 50 envois/s) : vitesse retenue ≤ ${Math.round(POS_BUDGET * 1.1)}`, vAcc <= POS_BUDGET * 1.1,
+      `${Math.round(vAcc)} unités/s retenues (${Math.round(vAcc * KMH)} km/h ; honnête max ${Math.round(650 * KMH)} km/h) · ${fixes} correction(s)`]);
+    // retour à la position retenue par le serveur, pour la suite
+    const pz = srvPos(); if (pz) { b.x = pz[1]; b.y = pz[2]; }
+    await sleep(1200);
+  }
   // rafale de fusées
   const n1 = msgs.length;
   for (let i = 0; i < 6; i++) c.g({ a: 'rocket', dir: 1 });
@@ -579,7 +629,7 @@ function report(rooms, cheatRes, meta) {
     const fin = r.testers.filter((t) => r.finishes.has(t.id));
     const botsFin = [...r.finishes.values()].filter((f) => f.bot).length;
     race.push([st(r.trackGot === r.track), `${name} : vote respecté`, r.trackGot === r.track ? '' : `circuit ${r.trackGot} au lieu de ${r.track}`]);
-    race.push([st(fin.length === r.testers.length), `${name} : testeurs arrivés`, `${fin.length}/${r.testers.length} · ordis arrivés ${botsFin}/${r.bots?.size ?? 0}`]);
+    race.push([st(fin.length === r.testers.length), `${name} : testeurs arrivés`, `${fin.length}/${r.testers.length} · ordis arrivés ${botsFin}/${r.bots?.size ?? 0}` + r.testers.filter((t) => !r.finishes.has(t.id)).map((t) => ` · ${t.name} pas arrivé : tour ${t.b ? t.b.lap + 1 : '?'}, point ${t.b?.idx ?? '?'}/${t.trk?.N ?? '?'}${t.st.finished ? ' (fini côté testeur)' : ''}${t.st.rejoined ? ' (s\'est reconnecté)' : ''}`).join('')]);
     race.push([st(!!r.ended), `${name} : fin de partie envoyée par le serveur`, '']);
     const rej = r.testers.find((t) => t.st.rejoined);
     if (rej) race.push([st(rej.st.rejoinOk === true && r.finishes.has(rej.id)), `${name} : déconnexion puis retour en course`, rej.st.rejoinOk ? 'repris au bon tour' : 'reprise ratée']);
@@ -634,7 +684,7 @@ function report(rooms, cheatRes, meta) {
     const stale = ((m.stale || 0) / frames) * 100, extrap = ((m.extrap || 0) / frames) * 100;
     const err = os.flatMap((s) => s.err), lag = os.flatMap((s) => s.lag);
     flu.push([st(perMin < 3 && stale < 0.5, perMin < 10 && stale < 2), `Autres karts vus en ${L.name}`,
-      `${perMin.toFixed(1).replace('.', ',')} à-coup(s)/min par kart · prédiction ${extrap.toFixed(1).replace('.', ',')} % · figé ${stale.toFixed(2).replace('.', ',')} % · sauts ${jumps}` +
+      `${perMin.toFixed(1).replace('.', ',')} à-coup(s)/min par kart (${Object.entries(os.reduce((acc, s) => { for (const [k, v] of Object.entries(s.hm)) acc[k] = (acc[k] || 0) + v; return acc; }, {})).map(([k, v]) => `${k} ${v}`).join(', ') || 'aucun'}) · prédiction ${extrap.toFixed(1).replace('.', ',')} % · figé ${stale.toFixed(2).replace('.', ',')} % · sauts ${jumps}` +
       (err.length ? ` · retard affiché ≈ ${Math.round(pct(lag, 50))} ms · écart ${(pct(err, 50) / 15).toFixed(2).replace('.', ',')} m (95 % < ${(pct(err, 95) / 15).toFixed(1).replace('.', ',')} m)` : '')]);
   }
   add('Fluidité à l\'écran (autres karts)', flu);
@@ -652,6 +702,8 @@ function report(rooms, cheatRes, meta) {
     dyn.push(['info', `${name} : temps au tour`, laps.length ? `moyen ${fmtS(mean(laps))} · meilleur ${fmtS(Math.min(...laps))}` : '—']);
     dyn.push([st(spread < 25000, spread < 45000), `${name} : écart premier → dernier à l'arrivée`, fmtS(spread)]);
     dyn.push([st(r.overtakes / raceMin >= 2, r.overtakes / raceMin >= 0.7), `${name} : dépassements`, `${r.overtakes} (${(r.overtakes / raceMin).toFixed(1).replace('.', ',')}/min)`]);
+    const hm = r.held / raceMin; // cible de l'audit : 5 à 15 par minute
+    dyn.push([st(hm >= 5 && hm <= 15, hm >= 2 && hm <= 25), `${name} : dépassements tenus 2 s (cible 5–15/min)`, `${r.held} (${hm.toFixed(1).replace('.', ',')}/min)`]);
     dyn.push(['info', `${name} : vitesse des testeurs`, `moyenne ${Math.round(mean(speeds) * KMH)} km/h · pointe ${Math.round(pct(speeds, 99) * KMH)} km/h`]);
     dyn.push([st(boostPct > 8 && boostPct < 45, boostPct > 4), `${name} : temps passé en turbo`, `${boostPct.toFixed(0)} %`]);
     dyn.push(['info', `${name} : tête-à-queue (tout le peloton) · écart moyen 1er → dernier pendant la course`, `${r.spinsAll} · ${Math.round(mean(r.gaps) / 15)} m`]);

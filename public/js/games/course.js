@@ -13,20 +13,23 @@ import * as THREE from '../../vendor/three.min.js';
 import { S, buildCircuit, buildCar, nameTag, buildHazards } from './course/build.js';
 import { placeHazards, critterAt, CRATE_R, CRITTER_R } from './course/hazards.js';
 import { TUNING, createCar, PRESETS, applyPreset, TUNING_SLIDERS } from './course/drift.js';
-import { kartPre, kartProbe, kartMax, kartDrive, kartPush, kartBoost, kartVisual, createInputLoop } from './course/kart.js';
+import { kartPre, kartProbe, kartMax, kartDrive, kartPush, kartBoost, kartVisual, createInputLoop, startSpin, spinStep, remoteSpin } from './course/kart.js';
 import { createDriftFx } from './course/fx.js';
 import { TRACKS, buildTrack } from './course/tracks.js';
 import { CAR_R, initRide, placeAt, respawn, onPad } from './course/ride.js';
 import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
+import { topBonus, rechargeMul } from './course/catchup.js';
+import { BOOST, driftFeed } from './course/boost.js';
 import { gridSlot, lapStep } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
 import { nearest } from './course/tracks.js';
-import { INTERP_MS, createClock, pushSample, sampleOther } from './course/net.js';
+import { createClock, pushSample, sampleOther, displayTime } from './course/net.js';
 import { createDiag } from './course/diag.js';
 import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
+import { createTips, createKeyNames, TIPS } from './course/tips.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -36,10 +39,8 @@ const COLORS = ['#e5484d', '#3b82f6', '#f2b705', '#a855f7', '#f97316', '#14b8a6'
 const MAX_SPEED = 430; // ≈ 103 km/h : assez vite pour s'amuser, assez lent pour bien tourner
 const GRASS_SPEED = 280; // l'herbe ralentit, sans bloquer
 const STEP_DT = 1 / 60; // pas fixe de la physique (l'affichage est interpolé entre deux pas)
-// Boost : 3 charges, une charge revient toutes les BOOST_RECHARGE secondes.
-const BOOST_MAX = 3;
-const BOOST_RECHARGE = 4;
-const BOOST_TIME = 1.3;
+// Boost : 3 charges, une charge revient toutes les BOOST.recharge secondes (voir course/boost.js).
+const BOOST_MAX = BOOST.max;
 const BOOST_SPEED = 1.25; // vitesse max × 1,25 pendant un boost
 // Dérapage : plus on le tient, plus le mini-turbo à la sortie est long (2 niveaux).
 const PAD_TURBO = 0.9; // plaques d'accélération sur la piste
@@ -50,6 +51,7 @@ const SLIP_ANGLE = (12 * Math.PI) / 180;
 const TRICK_WINDOW = 0.45;
 const TRICK_AIR = 0.35;
 const TRICK_TIME = 0.5; // durée du tonneau
+const RESET_HOLD = 0.6; // s : temps à garder R enfoncée pour revenir au point de contrôle
 const HOP_TIME = 0.18; // petit sautillement visuel à l'entrée du dérapage (la physique ne saute pas)
 // Réseau : les autres karts sont affichés 100 ms dans le passé (entre deux états reçus), au plus 300 ms d'avance prédite.
 
@@ -189,10 +191,21 @@ export default {
       shownItem = result;
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
+    // les lettres affichées sont celles du clavier du joueur (AZERTY, QWERTY… : tips.js, audit #14)
+    const keyNames = createKeyNames(), kn = (c) => keyNames.name(c);
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], ['E', 'Objet'], ['S + E', 'Objet derrière'], ['R', 'Point de contrôle'], ['C', 'Caméra'], ['P', 'Pause'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
-    help.append(el('div', 'ttl', 'Commandes'));
-    for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
+    function renderHelp() {
+      const KEYS_HELP = [[`${kn('KeyW')} ↑`, 'Accélérer'], [`${kn('KeyS')} ↓`, 'Freiner'], [`${kn('KeyA')} ${kn('KeyD')}`, 'Tourner'], [`Espace + ${kn('KeyA')}/${kn('KeyD')}`, 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], [kn('KeyE'), 'Objet'], [`${kn('KeyS')} + ${kn('KeyE')}`, 'Objet derrière'], [`${kn('KeyR')} (garder)`, 'Point de contrôle'], [kn('KeyC'), 'Caméra'], [kn('KeyP'), 'Pause'], ['Souris', 'Regarder'], [kn('KeyH'), 'Cacher l\'aide']];
+      help.replaceChildren(el('div', 'ttl', 'Commandes'));
+      for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
+    }
+    renderHelp();
+    keyNames.load().then((ok) => { if (ok) { renderHelp(); setResetLabel(); } });
+    // bulles d'aide au bon moment (une fois chacune), pas sur écran tactile (les boutons sont visibles)
+    const coarse = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
+    let tips = null;
+    try { tips = coarse ? null : createTips(localStorage); } catch { tips = coarse ? null : createTips(null); }
+    const tipBox = el('div', 't-tip');
     let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
     const flash = el('div', 't-flash');
     // malus : taches d'encre sur l'écran
@@ -210,6 +223,11 @@ export default {
     const touch = el('div', 't-touch');
     // aspiration (traînées sur les côtés), message de tour, spectateur, bouton pause
     const slipBox = el('div', 't-slip');
+    // anneau qui se remplit pendant qu'on garde R (retour au point de contrôle)
+    const resetRing = el('div', 't-reset');
+    const setResetLabel = () => { resetRing.innerHTML = `<i></i><span>Garde ${coarse ? '↺' : kn('KeyR')} : retour au point de contrôle</span>`; };
+    setResetLabel();
+    let resetShown = -1;
     const lapMsg = el('div', 't-lapmsg');
     const specBox = el('div', 't-spec');
     const pauseBtn = el('button', 't-pausebtn');
@@ -223,7 +241,7 @@ export default {
     pauseBox.hidden = true;
     // fin de course : podium (scène 3D course/podium.js) + ma place et le compte à rebours
     const podBox = el('div', 't-podium');
-    hud.append(tl, tr, speedo, ink, slipBox, big, lapMsg, specBox, help, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
+    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, tipBox, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
     root.append(canvas, hud);
     // effets plein écran (éclair, bombe, confettis, turbo…), sous le reste de l'interface
     const scrFx = createScreenFx(hud, canvas);
@@ -243,6 +261,13 @@ export default {
     const settings = { sens: 1, music: 0.5, sfx: 0.8, cam: 0 };
     try { Object.assign(settings, JSON.parse(localStorage.getItem('turbo-settings') || '{}')); } catch { /* réglages illisibles */ }
     const saveSettings = () => { try { localStorage.setItem('turbo-settings', JSON.stringify(settings)); } catch { /* stockage plein ou interdit */ } };
+    // « Réduire les effets » : par défaut, suit le réglage du système (prefers-reduced-motion) tant que le joueur n'a rien choisi
+    const prefersCalm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+    const isCalm = () => (typeof settings.calm === 'boolean' ? settings.calm : prefersCalm());
+    // champ de vision de base (degrés), réglable dans la pause
+    const FOV_BASE = 66;
+    const fovBase = () => (Number.isFinite(settings.fov) ? Math.max(55, Math.min(85, settings.fov)) : FOV_BASE);
+    scrFx.setCalm(isCalm());
     // Records par circuit : { nom: { lap, race } } (millisecondes)
     let records = {};
     try { records = JSON.parse(localStorage.getItem('turbo-records') || '{}') || {}; } catch { records = {}; }
@@ -261,13 +286,13 @@ export default {
     let startAt = 0;
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
       gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
-      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false,
+      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false, resetHold: 0,
       recent: [], inkT: 0, bombT: 0, bombGrace: 0, badK: null, badT: 0,
       lapStart: 0, best: 0, started: false, startHold: 0, stallT: 0, slipT: 0, trick: false, trickT: 0, trickWin: 0, airTime: 0, driftWas: false, raceRecord: false };
     initRide(me); // altitude, saut, raccourci, point de contrôle (course/ride.js)
     let prevX = 0, prevY = 0, prevA = 0, prevZ = 0; // état au pas précédent (affichage interpolé)
     const view = { x: 0, y: 0, a: 0, z: 0 }; // position affichée (interpolée)
-    let driftFx = null, shake = 0, camSide = 0, camYaw = 0, camDw = 0, camFov = 0, debugOn = false;
+    let driftFx = null, shake = 0, camSide = 0, camYaw = 0, camDw = 0, camFov = 0, camAng = null, camDist = null, debugOn = false;
     const cubeT = []; // temps avant le retour de chaque cube
     const oils = new Map(); // id -> { x, y, mesh, t }
     let myCar = null;
@@ -299,7 +324,7 @@ export default {
       if (down && !e.repeat && track && (e.code === 'KeyP' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
       if (menuOpen || !track) return;
       if (down && !e.repeat && me.finished && spec !== null && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) { cycleSpec(e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1); return; }
-      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; settings.cam = camMode; saveSettings(); return; }
+      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
       if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
       if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
       if (down && e.code === 'F4' && !e.repeat) { toggleTune(); e.preventDefault(); return; }
@@ -436,7 +461,7 @@ export default {
       respawn(me, track);
       // Reprise avant d'avoir franchi la ligne : le point de contrôle 0 est au-delà, le tour 1 commence donc ici.
       if (me.lap === -1) { me.lap = 0; me.cp1 = me.cp2 = false; }
-      prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+      prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z; camAng = null;
       me.boostT = 0; me.driftDir = 0; me.spinT = 0; me.wrongWay = 0;
       me.lastU = 0;
       me.respawnT = 0.8; // court moment sans pouvoir être poussé ni ramasser d'objet
@@ -469,8 +494,13 @@ export default {
       me.driftWas = keys.drift;
       me.trickT = Math.max(0, me.trickT - dt);
       me.respawnT = Math.max(0, (me.respawnT || 0) - dt);
-      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) { me.resetWas = true; diag?.on('reset'); backToCheckpoint('Retour au point de contrôle'); return; }
-      me.resetWas = keys.reset;
+      // R (ou ↺) : à garder enfoncée RESET_HOLD s (un appui par erreur à côté de E ne fait plus rien) ;
+      // relâcher avant annule. Un seul retour par appui.
+      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) {
+        me.resetHold += dt;
+        if (me.resetHold >= RESET_HOLD) { me.resetWas = true; me.resetHold = 0; diag?.on('reset'); backToCheckpoint('Retour au point de contrôle'); return; }
+      } else me.resetHold = 0;
+      if (!keys.reset) me.resetWas = false;
       // la vitesse a pu changer hors de la physique (mur, autre kart, reprise) : on repart de vx, vy
       kartPre(me, { reverse: racing && keys.down });
       // Où suis-je ? (piste ou raccourci, sol, dévers)
@@ -478,10 +508,10 @@ export default {
 
       const up = racing && keys.up && me.stallT <= 0, down = racing && keys.down;
 
-      // Boost : une charge revient toutes les 4 s (plus vite si on est derrière).
-      const catchUp = 1 + 0.15 * Math.max(0, me.rankPos - 1);
-      if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST_RECHARGE) * catchUp);
-      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST_TIME); diag?.on('boost'); }
+      // Boost : une charge revient toutes les 8 s (plus vite si on est derrière), et les mini-turbos en rendent.
+      const catchUp = rechargeMul(me.rankPos);
+      if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST.recharge) * catchUp);
+      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST.time); diag?.on('boost'); tips?.learned('boost'); }
       me.boostWas = keys.boost;
       // Plaques d'accélération (sur la piste principale, au sol)
       const wasPad = me.onPad;
@@ -500,17 +530,16 @@ export default {
       // Petit coup de pouce pour ceux qui sont derrière (+3 % de vitesse max par place, 12 % au plus).
       // turbo progressif : la poussée monte en 0,09 s et retombe en douceur (pas d'à-coup ni de coup de frein)
       const bk = kartBoost(me.boostS || (me.boostS = {}), boosting, dt);
-      const top = MAX_SPEED * (1 + Math.min(0.12, 0.03 * (me.rankPos - 1))) * (1 + ((me.megaT > 0 ? 1.35 : BOOST_SPEED) - 1) * bk) * (me.slowT > 0 ? 0.65 : 1);
+      const top = MAX_SPEED * (1 + topBonus(me.rankPos)) * (1 + ((me.megaT > 0 ? 1.35 : BOOST_SPEED) - 1) * bk) * (me.slowT > 0 ? 0.65 : 1);
       const max = kartMax(me, top, boosting);
 
       // tête-à-queue (flaque d'huile, éclair) : on ne contrôle plus le kart un instant
+      // (rotation affichée : un nombre entier de tours, voir spinStep dans course/kart.js)
       const spinning = me.spinT > 0;
-      if (spinning) {
-        me.spinT = Math.max(0, me.spinT - dt);
-        me.spinA += dt * 11 * Math.min(1, me.spinT * 3);
+      if (spinStep(me, dt)) {
         me.boostT = 0;
         P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
-      } else me.spinA = 0;
+      }
       const steer = racing && !spinning ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
 
       const u0 = P.u;
@@ -526,7 +555,11 @@ export default {
       // volant affiché (roues, pilote) = volant filtré de la physique (même lissage)
       me.steer = me.air ? steer * 0.5 : P.sF;
       for (const ev of out.drift) driftEvent(ev, racing);
-      if (out.boostOut && racing) { diag?.on('mini', out.boostOut); me.boostT = Math.max(me.boostT, out.boostOut); }
+      if (out.boostOut && racing) {
+        diag?.on('mini', out.boostOut);
+        me.boostT = Math.max(me.boostT, out.boostOut);
+        me.gauge = Math.min(BOOST_MAX, me.gauge + driftFeed(TUNING.tierBoost, out.boostOut));
+      }
       me.accel = (P.u - u0) / dt;
       // à-coup (jerk, m/s³) : variation de l'accélération (avant + côté), pic qui retombe en 0,5 s (F3 / F4)
       const ay = P.u * P.r;
@@ -673,12 +706,13 @@ export default {
     }
     function spinOut(t = 1.1) {
       if (me.shieldT > 0) { shieldBlock(); return false; }
-      me.spinT = t;
+      startSpin(me, Math.max(t, me.spinT));
       return true;
     }
     function useItem() {
       const k = me.item;
       diag?.on('use', k);
+      tips?.learned('item');
       if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
@@ -787,31 +821,54 @@ export default {
     }
 
     // ---------- monde 3D ----------
-    // Obstacles : caisses (solides ; on les casse en méga turbo) et Bougons qui traversent la route
+    // Obstacles : caisses en bois (on les fait exploser : ça freine et fait faire un tour, sauf en méga turbo
+    // ou avec le bouclier) et Bougons qui traversent la route
     // (les toucher fait partir en tête-à-queue, sauf avec le bouclier ou en méga turbo, qui les écrase).
     let hz = null, hzMesh = null, crateT = [], critT = [];
+    const CRATE_SPIN = 0.75; // durée du tête-à-queue (≈ un tour complet)
     const raceTime = () => (Date.now() - startAt) / 1000;
+    // Caisses partagées (audit #12) : le serveur dit qui casse quelle caisse et quand elle revient (10 s) ;
+    // la nôtre casse tout de suite à l'écran, puis le serveur cale l'heure de retour.
+    // crateBack[k] : heure du serveur (ms) où la caisse revient ; crateT[k] : secondes restantes (0 = en place)
+    let crateBack = [];
+    function applyCrate(k, until, by) {
+      if (!hz || !hz.crates[k]) return;
+      if (crateT[k] > 0) { crateBack[k] = until; return; } // déjà cassée ici : même heure de retour que le serveur
+      if (until <= srvNow()) return;
+      crateBack[k] = until;
+      crateT[k] = (until - srvNow()) / 1000;
+      const o = by != null && by !== api.me ? others.get(by) : null;
+      hzMesh.breakCrate(k, (o?.vx || 0) * S, (o?.vy || 0) * S);
+    }
     function hazardStep(dt) {
-      if (!hz || me.respawnT > 0 || me.air) return;
+      if (!hz) return;
+      const sn = srvNow();
       for (let k = 0; k < hz.crates.length; k++) {
-        if (crateT[k] > 0) { crateT[k] -= dt; if (crateT[k] <= 0) hzMesh.showCrate(k, true); continue; }
+        if (!(crateT[k] > 0)) continue;
+        crateT[k] = Math.max(0, (crateBack[k] - sn) / 1000);
+        if (crateT[k] <= 0) hzMesh.showCrate(k, true);
+      }
+      if (me.respawnT > 0 || me.air) return;
+      for (let k = 0; k < hz.crates.length; k++) {
+        if (crateT[k] > 0) continue;
         const c = hz.crates[k];
         if (Math.abs(c.h - me.z) > 2.5) continue;
         const dx = me.x - c.x, dy = me.y - c.y, d = Math.hypot(dx, dy), R = CRATE_R + CAR_R;
         if (d >= R || d === 0) continue;
-        if (me.megaT > 0) { crateT[k] = 10; hzMesh.showCrate(k, false); shake = Math.max(shake, 0.4); driftFx?.sound.thud?.(0.8); continue; }
-        const nx = dx / d, ny = dy / d;
-        me.x += nx * (R - d); me.y += ny * (R - d);
-        const into = me.vx * nx + me.vy * ny;
-        if (into < 0) {
-          me.vx -= into * nx * 1.3; me.vy -= into * ny * 1.3; // rebond
-          me.vx *= 0.7; me.vy *= 0.7;
-          diag?.on('crate');
-          me.boostT = 0;
-          shake = Math.max(shake, Math.min(1, -into / 250));
-          driftFx?.sound.thud?.(Math.min(1, -into / 300));
-          vib(50);
-        }
+        // la caisse vole en éclats et disparaît (elle revient au bout de 10 s)
+        crateT[k] = 10; crateBack[k] = sn + 10000;
+        if (raceTime() >= 0) api.send({ a: 'crate', k });
+        hzMesh.breakCrate(k, me.vx * S, me.vy * S);
+        driftFx?.sound.crack?.();
+        diag?.on('crate');
+        // méga turbo ou bouclier : on passe à travers sans rien perdre (le bouclier reste)
+        if (me.megaT > 0 || me.shieldT > 0) { shake = Math.max(shake, 0.35); vib(30); continue; }
+        // sinon : gros coup de frein et un tour sur soi-même
+        me.vx *= 0.55; me.vy *= 0.55; me.boostT = 0;
+        startSpin(me, Math.max(me.spinT, CRATE_SPIN));
+        shake = Math.max(shake, 0.7);
+        scrFx.spin('#c98a4b');
+        vib([50, 30, 50]);
       }
       const t = raceTime();
       for (let k = 0; k < hz.critters.length; k++) {
@@ -824,8 +881,9 @@ export default {
         if (spinOut(1.0)) { showBig('Bougon !', 1000); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
       }
     }
-    function drawHazards() {
+    function drawHazards(dt) {
       if (!hz) return;
+      hzMesh.update(dt);
       const t = raceTime();
       hz.critters.forEach((c, k) => {
         const p = critterAt(track, c, t);
@@ -851,6 +909,7 @@ export default {
       hz = placeHazards(track);
       hzMesh = buildHazards(circuit.scene, hz);
       crateT = hz.crates.map(() => 0);
+      crateBack = hz.crates.map(() => 0);
       critT = hz.critters.map(() => 0);
       view.x = prevX = me.x; view.y = prevY = me.y; view.a = prevA = me.a; view.z = prevZ = me.z;
       placeCamera(true);
@@ -961,15 +1020,15 @@ export default {
     // ---------- autres karts : interpolation entre les états reçus (course/net.js) ----------
     const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     function drawOthers(dt) {
-      const rt = srvNow() - INTERP_MS;
+      const now = srvNow();
       for (const [id, o] of others) {
         const a0 = o.a;
-        o.mode = sampleOther(o, rt);
+        o.mode = sampleOther(o, displayTime(o, now, dt)); // délai propre à chaque kart (net.js)
         otherCar(id);
         if (!o.car) continue;
         const f = o.f || 0;
         // tête-à-queue et figure (tonneau) visibles chez les autres
-        o.spinA = f & 32 ? (o.spinA || 0) + dt * 11 : 0;
+        o.spinA = remoteSpin(o.spinA || 0, !!(f & 32), dt); // finit le tour en cours (pas de saut)
         if (f & 64) o.trickA = ((o.trickA || 0) + (dt * Math.PI * 2) / TRICK_TIME) % (Math.PI * 2);
         else if (o.trickA) { o.trickA += (dt * Math.PI * 2) / TRICK_TIME; if (o.trickA >= Math.PI * 2) o.trickA = 0; }
         o.car.root.visible = true;
@@ -990,10 +1049,12 @@ export default {
       if (!ids.length) { spec = null; return; }
       const i = ids.indexOf(spec);
       spec = ids[(i + dir + ids.length) % ids.length];
+      camAng = null; // autre kart suivi : la caméra se place directement derrière lui
     }
     function pickSpec() {
       const ids = [...others.keys()];
       spec = ids.find((id) => !finishedIds.has(id)) ?? ids[0] ?? null;
+      camAng = null;
     }
 
     function placeCamera(instant, dt = 0) {
@@ -1020,34 +1081,39 @@ export default {
         const kr = instant ? 1 : 1 - Math.exp(-dt * 2.5);
         look.yaw -= look.yaw * kr; look.pitch -= look.pitch * kr;
       }
-      const ca = src.a + camYaw + look.yaw;
+      // Caméra « en laisse » : elle suit le kart à une distance et sous un angle lissés à part.
+      // (Avant, elle suivait une position en retard et butait contre une distance maximale :
+      // au moindre coup de souris, choc ou correction, elle sautait d'un coup de 2 m en avant puis en arrière.)
+      const head = src.a + camYaw;
+      if (instant || camAng === null || camMode === 2) camAng = head;
+      else camAng += Math.atan2(Math.sin(head - camAng), Math.cos(head - camAng)) * (1 - Math.exp(-dt * 6));
+      const ca = camAng + look.yaw;
       const fx = Math.cos(ca), fz = Math.sin(ca);
       const x = src.x * S, z = src.y * S;
-      let back, up, ahead, lookUp;
-      if (camMode === 2) { back = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
-      else if (camMode === 1) { back = 8.5 + speed * 0.05; up = 3.6; ahead = 4; lookUp = 0.9; }
-      else if (target) { back = 7.5; up = 3; ahead = 4; lookUp = 0.9; } // spectateur : un peu plus haut et plus loin
-      else { back = 4.6 + speed * 0.035; up = 1.9; ahead = 3; lookUp = 0.8; }
+      // distance voulue selon la vitesse (en ville : près ; lancé : plus loin), puis lissée
+      let backT, up, ahead, lookUp;
+      if (camMode === 2) { backT = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
+      else if (camMode === 1) { backT = Math.min(8.5 + speed * 0.2, 11.5 + speed * 0.07); up = 3.6; ahead = 4; lookUp = 0.9; }
+      else if (target) { backT = Math.min(7.5 + speed * 0.14, 9 + speed * 0.04); up = 3; ahead = 4; lookUp = 0.9; } // spectateur : un peu plus haut et plus loin
+      else { backT = Math.min(4.6 + speed * 0.143, 6.2 + speed * 0.047); up = 1.9; ahead = 3; lookUp = 0.8; }
+      if (instant || camDist === null || camMode === 2) camDist = backT;
+      else camDist += (backT - camDist) * (1 - Math.exp(-dt * 2.5));
+      let back = camDist;
       // regarder vers le haut / le bas : la caméra tourne autour du kart (capot : on lève les yeux)
       if (camMode === 2) lookUp -= look.pitch * 6;
       else if (look.pitch) {
         const dist = Math.hypot(back, up), el = Math.max(0.08, Math.min(1.35, Math.atan2(up, back) + look.pitch));
         back = dist * Math.cos(el); up = dist * Math.sin(el);
       }
-      const looking = Math.abs(look.yaw) > 0.05;
-      const side = camMode === 2 || looking ? 0 : camSide;
-      const tx = x - fx * back - fz * side, tz = z - fz * back + fx * side;
-      const k = instant || camMode === 2 || looking ? 1 : 1 - Math.exp(-dt * 7);
-      camPos.x += (tx - camPos.x) * k;
-      camPos.z += (tz - camPos.z) * k;
+      // en regardant de côté, le décalage de virage s'efface progressivement (pas de saut latéral)
+      const side = camMode === 2 ? 0 : camSide * Math.max(0, 1 - Math.abs(look.yaw) / 0.3);
+      camPos.x = x - fx * back - fz * side;
+      camPos.z = z - fz * back + fx * side;
       const cz = src.z || 0; // altitude de la voiture (m)
       // en hauteur, la caméra suit plus vite (sauts, descentes) pour ne pas passer sous la route
       camPos.y += (cz + up - camPos.y) * (instant ? 1 : 1 - Math.exp(-dt * 10));
       if (camPos.y < cz + 0.6) camPos.y = cz + 0.6;
-      if (instant) camPos.set(tx, cz + up, tz);
-      // la caméra ne s'éloigne jamais trop (rattrapage dans les virages)
-      const dx = camPos.x - x, dz = camPos.z - z, d = Math.hypot(dx, dz);
-      if (camMode !== 2 && d > back * 1.35) { camPos.x = x + (dx / d) * back * 1.35; camPos.z = z + (dz / d) * back * 1.35; }
+      if (instant) camPos.y = cz + up;
       // en regardant autour, on vise le kart lui-même (pas un point devant lui)
       const aim = camMode === 2 ? ahead : ahead * Math.max(0, Math.cos(look.yaw));
       camLook.set(x + fx * aim, cz + lookUp, z + fz * aim);
@@ -1055,7 +1121,7 @@ export default {
       // légère secousse : glisse, choc contre un mur, mini-turbo
       shake = Math.max(0, shake - dt * 2.5);
       const slideShake = target ? 0 : Math.min(1, Math.abs(P.beta)) * 0.25 * dw;
-      const amp = (shake + slideShake) * 0.06 * (camMode === 2 ? 0.5 : 1);
+      const amp = isCalm() ? 0 : (shake + slideShake) * 0.06 * (camMode === 2 ? 0.5 : 1); // effets réduits : pas de secousse
       if (amp > 0.001) {
         const t = performance.now() / 1000;
         camera.position.x += Math.sin(t * 47.3) * amp;
@@ -1066,7 +1132,8 @@ export default {
       // champ de vision : s'élargit avec la vitesse, encore plus en turbo
       // champ de vision : vitesse + turbo (progressif, suit la poussée lissée) + glisse
       const bk = me.boostS?.b || 0;
-      const fov = 66 + Math.min(12, speed * 0.32) + 7 * bk + (me.slipT > 0.3 ? 2 : 0) + 1.5 * dw;
+      const calmK = isCalm() ? 0.5 : 1; // effets réduits : le champ de vision s'ouvre deux fois moins
+      const fov = fovBase() + (Math.min(12, speed * 0.32) + 7 * bk + (me.slipT > 0.3 ? 2 : 0)) * calmK + 1.5 * dw;
       camFov = instant || !camFov ? fov : camFov + (fov - camFov) * (1 - Math.exp(-dt * 3));
       if (Math.abs(camera.fov - camFov) > 0.02) { camera.fov = camFov; camera.updateProjectionMatrix(); }
       myCar.root.visible = camMode !== 2 || !!target;
@@ -1086,17 +1153,22 @@ export default {
     }
 
     // Jauge de dérapage (à chaque image : elle doit être fluide)
+    // n'écrit dans la page que ce qui a changé (audit #18 : avant, 5 écritures par image, même à l'arrêt)
+    const driftWas = { cls: null, label: null, cells: [null, null, null] };
     function updateDriftGauge() {
       const P = me.phys, T = TUNING.tiers;
       const on = me.driftDir !== 0;
       const g = on ? P.gauge : 0;
       const lvl = driftLevel();
-      driftTag.className = 't-drift' + (on ? ' on lv' + lvl : '');
-      driftLabel.textContent = on ? ['Dérapage', 'Turbo', 'Super turbo', 'Ultra turbo'][lvl] : '';
+      const cls = 't-drift' + (on ? ' on lv' + lvl : '');
+      if (cls !== driftWas.cls) driftTag.className = driftWas.cls = cls;
+      const label = on ? ['Dérapage', 'Turbo', 'Super turbo', 'Ultra turbo'][lvl] : '';
+      if (label !== driftWas.label) driftLabel.textContent = driftWas.label = label;
       for (let i = 0; i < 3; i++) {
         const a = i ? T[i - 1] : 0;
         const f = Math.max(0, Math.min(1, (g - a) / (T[i] - a)));
-        driftCells[i].firstChild.style.transform = `scaleX(${f.toFixed(3)})`;
+        const tr = `scaleX(${f.toFixed(2)})`;
+        if (tr !== driftWas.cells[i]) driftCells[i].firstChild.style.transform = driftWas.cells[i] = tr;
       }
     }
     // Infos de conduite (F3) : vitesse, dérives, adhérence, état, jauge
@@ -1223,6 +1295,33 @@ export default {
       c.beginPath(); c.arc(me.x, me.y, 8 / s * (w / 150), 0, 7); c.fill(); c.stroke();
     }
 
+    // Bulles d'aide (audit #14) : premier objet, premier virage serré (« garde Espace »), jauge de boost pleine.
+    // Rien pendant que le panneau des commandes est ouvert ; le geste déjà fait efface la bulle à venir.
+    let tipShown = null, tipLast = 0;
+    function updateTips(now) {
+      if (!tips) return;
+      const dt = tipLast ? Math.min(0.5, (now - tipLast) / 1000) : 0;
+      tipLast = now;
+      const racing = startAt && now > startAt && !me.finished && !paused;
+      if (racing) {
+        if (me.driftDir) tips.learned('drift');
+        if (me.item && me.rollT <= 0) tips.want('item');
+        const sp = Math.hypot(me.vx, me.vy) * S;
+        if (track && me.onRoad && !me.air && sp > 12) {
+          const N = track.N, t0 = track.tangents[(me.idx + 8) % N], t1 = track.tangents[(me.idx + 30) % N];
+          const bend = Math.abs(wrapA(Math.atan2(t1[1], t1[0]) - Math.atan2(t0[1], t0[0])));
+          if (bend > 1.15) tips.want('drift');
+        }
+        if (me.gauge >= 1 && now > startAt + 5000) tips.want('boost');
+      }
+      const cur = racing && !helpOn ? tips.step(dt) : null;
+      if (cur !== tipShown) {
+        tipShown = cur;
+        tipBox.textContent = cur ? TIPS[cur](kn) : '';
+        tipBox.className = 't-tip' + (cur ? ' on' : '');
+      }
+    }
+
     // ---------- affichages HTML ----------
     function updateHud() {
       const now = Date.now();
@@ -1267,6 +1366,7 @@ export default {
       ink.classList.toggle('on', me.inkT > 0);
       ink.style.opacity = me.inkT > 0 ? String(Math.min(1, me.inkT / 1.2)) : '';
       if (helpAuto && startAt && now > startAt + 8000) { helpOn = false; helpAuto = false; }
+      updateTips(now);
       help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
       flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
 
@@ -1355,7 +1455,7 @@ export default {
       const al = paused ? 1 : input.alpha(ts);
       let dA = me.a - prevA;
       dA = Math.atan2(Math.sin(dA), Math.cos(dA));
-      if (Math.hypot(me.x - prevX, me.y - prevY) > 200) { prevX = me.x; prevY = me.y; } // téléportation
+      if (Math.hypot(me.x - prevX, me.y - prevY) > 200) { prevX = me.x; prevY = me.y; camAng = null; } // téléportation : la caméra se replace d'un coup
       view.x = prevX + (me.x - prevX) * al;
       view.y = prevY + (me.y - prevY) * al;
       view.a = prevA + dA * al;
@@ -1399,10 +1499,13 @@ export default {
       const ov = TEST && window.__turbo?.camOverride;
       if (ov) { camera.position.set(ov[0], ov[1], ov[2]); camera.lookAt(ov[3], ov[4], ov[5]); }
       circuit.followSun(view.x * S, view.y * S, dt, view.z || 0);
-      drawHazards();
+      drawHazards(dt);
       renderer.render(circuit.scene, camera);
       screenStep(dt, speed3d());
       updateDriftGauge();
+      // anneau de la touche R (écrit seulement quand il change)
+      const rk = me.resetHold > 0 ? Math.min(1, me.resetHold / RESET_HOLD) : 0, rq = Math.round(rk * 50);
+      if (rq !== resetShown) { resetShown = rq; resetRing.classList.toggle('on', rq > 0); resetRing.style.setProperty('--k', String(rq / 50)); }
       if (debugOn) updateDebug(dt);
       updateTune(dt);
       diag?.frame(dt, n);
@@ -1444,9 +1547,16 @@ export default {
       const camSel = el('select');
       ['Derrière', 'Plus loin', 'Capot'].forEach((t, i) => { const o = el('option', null, t); o.value = String(i); camSel.append(o); });
       camSel.value = String(camMode);
-      camSel.addEventListener('change', () => { camMode = Number(camSel.value); settings.cam = camMode; saveSettings(); });
+      camSel.addEventListener('change', () => { camMode = Number(camSel.value); camDist = null; settings.cam = camMode; saveSettings(); });
       const camRow = el('label', 'row');
       camRow.append(el('span', null, 'Caméra'), camSel);
+      // Réduire les effets : flashs, pulsations, secousses, lignes de vitesse (suit prefers-reduced-motion par défaut)
+      const calmBox = el('input');
+      calmBox.type = 'checkbox';
+      calmBox.checked = isCalm();
+      calmBox.addEventListener('change', () => { settings.calm = calmBox.checked; scrFx.setCalm(settings.calm); saveSettings(); });
+      const calmRow = el('label', 'row check');
+      calmRow.append(el('span', null, 'Réduire les effets (flashs, secousses)'), calmBox);
       const quit = el('button', 't-btn ghost', 'Quitter la partie');
       quit.addEventListener('click', () => api.leave());
       card.append(
@@ -1454,7 +1564,8 @@ export default {
         slider('Sensibilité souris', 0.3, 2, 0.05, settings.sens, (v) => `× ${v.toFixed(2)}`, (v) => { settings.sens = v; saveSettings(); }),
         slider('Musique', 0, 1, 0.05, settings.music, pct, (v) => { settings.music = v; music?.setVolume(v); saveSettings(); }),
         slider('Effets sonores', 0, 1, 0.05, settings.sfx, pct, (v) => { settings.sfx = v; driftFx?.sound.setVolume(v); saveSettings(); }),
-        camRow, quit,
+        slider('Champ de vision', 55, 85, 1, fovBase(), (v) => `${Math.round(v)}°`, (v) => { settings.fov = v; saveSettings(); }),
+        camRow, calmRow, quit,
       );
       pauseBox.append(card);
       pauseBox.addEventListener('pointerdown', (e) => { if (e.target === pauseBox) closeMenu(); });
@@ -1575,7 +1686,7 @@ export default {
       voteTimer = setInterval(tick, 250);
     }
 
-    if (TEST) window.__turbo = { scrFx, startPodium, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, applyCrate, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; } };
 
     return {
       onMessage(d) {
@@ -1637,20 +1748,21 @@ export default {
           }
           else if (music && !paused) music.start(trackIndex);
           for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
+          for (const [k, until] of d.crates || []) applyCrate(k, until, null);
           for (const r of d.rockets || []) addRocket(r.id, r);
         } else if (d.type === 'cars') {
           // horloge du serveur : on garde l'écart le plus favorable (le paquet le moins retardé),
           // on suit lentement les dérives, et l'on repart de zéro après un gros saut
           clock.update(d.t, performance.now());
           diag?.net(d.t);
-          const seen = new Set();
+          const seen = new Set(), arrive = srvNow();
           for (const [id, x, y, a, p, z = 0, vx = 0, vy = 0, f = 0, ts = d.t] of d.c) {
             if (id === api.me) continue;
             seen.add(id);
             let o = others.get(id);
             if (!o) { o = { x, y, a, z, vx, vy, f, buf: [] }; others.set(id, o); }
             o.p = p;
-            pushSample(o, ts, x, y, a, z, vx, vy, f);
+            pushSample(o, ts, x, y, a, z, vx, vy, f, arrive);
           }
           for (const [id, o] of others) {
             if (seen.has(id)) continue;
@@ -1684,6 +1796,8 @@ export default {
           }
         } else if (d.type === 'oil') {
           addOil(d.id, d.x, d.y, d.by, d.z || 0);
+        } else if (d.type === 'crate') {
+          applyCrate(d.k, d.until, d.by);
         } else if (d.type === 'oilGone') {
           removeOil(d.id);
         } else if (d.type === 'bomb') {

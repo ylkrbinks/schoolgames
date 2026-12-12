@@ -247,6 +247,14 @@ function makeSound() {
       const t0 = ctx.currentTime;
       for (let i = 0; i < 5; i++) noise(t0 + i * 0.03, 0.12, 'bandpass', 4000 + i * 700, 6, 0.25);
     },
+    // caisse en bois qui éclate : coup sourd + craquements secs
+    crack() {
+      if (!ok()) return;
+      const t0 = ctx.currentTime;
+      this.thud(0.9);
+      noise(t0, 0.18, 'lowpass', 600, 1, 0.5, 0.002);
+      for (let i = 0; i < 4; i++) noise(t0 + 0.015 + i * 0.035 + Math.random() * 0.02, 0.06, 'bandpass', 1400 + Math.random() * 1600, 3, 0.4, 0.001);
+    },
     // atterrissage après un saut : bruit sourd (force 0..1)
     thud(force) {
       if (!ctx || ctx.state !== 'running') return;

@@ -4,9 +4,10 @@
 // virages serrés et prend parfois le raccourci.
 import { S, nearest } from './tracks.js';
 import { initRide, placeAt, probe, rideStep, respawn, onPad, CAR_R } from './ride.js';
-import { stepCar, worldVel, setWorldVel } from './drift.js';
+import { stepCar, worldVel, setWorldVel, TUNING } from './drift.js';
 import { critterAt, CRATE_R, CRITTER_R } from './hazards.js';
-import { kartBoost, kartSurface, kartPush } from './kart.js';
+import { kartBoost, kartSurface, kartPush, spinStep } from './kart.js';
+import { BOOST, driftFeed } from './boost.js';
 
 export const MAX_SPEED = 430; // mêmes valeurs que dans le jeu (course.js)
 export const GRASS_SPEED = 280;
@@ -62,6 +63,7 @@ export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {})
     gauge: 1, boostOK: true, straight: false,
     stuck: 0, wrongT: 0, topMul: skill, useSc: false, scRoute: false, finished: false,
     critCd: [],
+    crateCd: [],
   });
 }
 
@@ -103,15 +105,35 @@ export function pilot(b, track, env, dt) {
   // malus « commandes inversées » : le pilote zigzague
   if (b.wobT > 0) steer = clamp(steer + Math.sin(env.time * 5 + b.seed) * 0.7, -1, 1);
   const far = ang(target(Math.round(look * 2.6)));
-  const brake = Math.abs(far) > 0.75 && sp > 15;
+  let brake = Math.abs(far) > 0.75 && sp > 15;
   b.straight = Math.abs(far) < 0.25 && Math.abs(err) < 0.2;
+  // Dérapage (audit #11) : la route tourne fort devant (cap qui change de plus de BOT_DRIFT.curve sur les
+  // points 8 à 30 devant), assez vite, sur la route : il garde le dérapage tant que le virage dure,
+  // et sort quand la route se redresse (mini-turbo selon la durée, comme un joueur).
+  b.driftCd = Math.max(0, (b.driftCd || 0) - dt);
+  const t0 = track.tangents[(b.idx + 8) % N], t1 = track.tangents[(b.idx + 30) % N];
+  const bend = wrapA(Math.atan2(t1[1], t1[0]) - Math.atan2(t0[1], t0[0]));
+  const near = wrapA(Math.atan2(track.tangents[(b.idx + 14) % N][1], track.tangents[(b.idx + 14) % N][0]) - Math.atan2(track.tangents[b.idx][1], track.tangents[b.idx][0]));
+  if (!b.drift && BOT_DRIFT.on && !onSc && b.onRoad && !b.air && b.wobT <= 0 && b.spinT <= 0 && sp > BOT_DRIFT.minSpeed &&
+      b.driftCd <= 0 && Math.abs(bend) > BOT_DRIFT.curve && Math.sign(bend) === Math.sign(err || bend)) {
+    b.drift = true; b.driftDir = Math.sign(bend); b.driftT = 0;
+  }
+  if (b.drift) {
+    b.driftT += dt;
+    const ends = (b.driftT > 0.4 && Math.abs(near) < BOT_DRIFT.curve * 0.35) || b.driftT > 3.2 || sp < 8 || !b.onRoad || b.air || b.spinT > 0;
+    if (ends) { b.drift = false; b.driftCd = 0.8; }
+    else steer = clamp(steer, b.driftDir < 0 ? -1 : -0.35, b.driftDir > 0 ? 1 : 0.35); // il freine encore à l'entrée si besoin
+  }
   b.keys.up = !brake;
   b.keys.down = brake;
   b.keys.steer = steer;
 }
 
+// Dérapage de l'ordinateur (réglable ; on: false pour revenir à des ordinateurs qui ne dérapent pas)
+export const BOT_DRIFT = { on: true, curve: 1.15, minSpeed: 14 }; // curve : rad de virage sur ≈ 22 points devant
+
 // Un pas de physique (dt = 1/60 s). env = { racing, time (s de course), others: [{ x, y, z }], hz, crateLanes }.
-// Renvoie les événements : ['lap', n], ['fall'], ['crate'], ['critter', k].
+// Renvoie les événements : ['lap', n], ['fall'], ['crate', k], ['critter', k]. env.crateOff(k) : caisse k cassée (état partagé).
 export function botStep(b, track, dt, env) {
   const ev = [];
   const P = b.phys;
@@ -122,9 +144,9 @@ export function botStep(b, track, dt, env) {
   else { b.keys.up = b.keys.down = false; b.keys.steer = 0; }
   const dirt = b.surf === 1;
   if (env.racing && onPad(b, track)) b.boostT = Math.max(b.boostT, PAD_TURBO);
-  // jauge de boost (Maj pour les joueurs) : une charge toutes les 4 s, utilisée dans les lignes droites
-  if (env.racing) b.gauge = Math.min(3, b.gauge + dt / 4);
-  if (env.racing && b.boostOK && b.gauge >= 1 && b.straight && b.onRoad && !b.air && b.spinT <= 0 && b.boostT <= 0 && (b.rnd() < 0.02 || (b.scRoute && !b.sc))) { b.gauge -= 1; b.boostT = 1.3; }
+  // jauge de boost (Maj pour les joueurs) : une charge toutes les 8 s (boost.js), utilisée dans les lignes droites
+  if (env.racing) b.gauge = Math.min(BOOST.max, b.gauge + dt / BOOST.recharge);
+  if (env.racing && b.boostOK && b.gauge >= 1 && b.straight && b.onRoad && !b.air && b.spinT <= 0 && b.boostT <= 0 && (b.rnd() < 0.02 || (b.scRoute && !b.sc))) { b.gauge -= 1; b.boostT = BOOST.time; }
   const boosting = b.boostT > 0;
   b.boostT = Math.max(0, b.boostT - dt);
   b.megaT = Math.max(0, b.megaT - dt);
@@ -132,12 +154,10 @@ export function botStep(b, track, dt, env) {
   b.shieldT = Math.max(0, b.shieldT - dt);
   b.wobT = Math.max(0, b.wobT - dt);
   const spinning = b.spinT > 0;
-  if (spinning) {
-    b.spinT = Math.max(0, b.spinT - dt);
-    b.spinA += dt * 11 * Math.min(1, b.spinT * 3);
+  if (spinStep(b, dt)) {
     b.boostT = 0;
     P.state = 'grip'; P.gauge = 0; P.tier = 0; P.dir = 0; P.r *= Math.exp(-6 * dt);
-  } else b.spinA = 0;
+  }
   // sur le raccourci, pleine vitesse (sinon le saut ne passe pas)
   const mul = b.scRoute ? Math.max(1, b.topMul) : b.topMul;
   const bk = kartBoost(b.boostS || (b.boostS = {}), boosting, dt); // turbo progressif, comme le joueur
@@ -151,9 +171,14 @@ export function botStep(b, track, dt, env) {
       throttle: env.racing && (k.up || boosting) && !spinning ? 1 : 0,
       brake: env.racing && k.down && !boosting && !spinning ? 1 : 0,
       steer,
-      handbrake: false,
-    }, dt, { ...kartSurface(b, grip, max * S, dt), accelMul: 1 + bk, drag: spinning ? 2.6 : 0, noDrift: true });
+      handbrake: env.racing && !!b.drift && !spinning,
+    }, dt, { ...kartSurface(b, grip, max * S, dt), accelMul: 1 + bk, drag: spinning ? 2.6 : 0, noDrift: spinning });
     P.events.length = 0;
+    // mini-turbo à la sortie du dérapage, et la jauge qui se remplit (boost.js), comme pour un joueur
+    if (P.boostOut) {
+      if (env.racing) { b.boostT = Math.max(b.boostT, P.boostOut); b.gauge = Math.min(BOOST.max, b.gauge + driftFeed(TUNING.tierBoost, P.boostOut)); b.minis = (b.minis || 0) + 1; }
+      P.boostOut = 0;
+    }
     b.a = P.a;
     const [vx, vy] = worldVel(P);
     b.vx = vx / S; b.vy = vy / S;
@@ -169,19 +194,21 @@ export function botStep(b, track, dt, env) {
   // les autres karts : on se pousse (chacun ne déplace que lui-même, comme dans le jeu)
   kartPush(b, env.others || [], dt);
 
-  // obstacles : caisses (solides) et Bougons (tête-à-queue)
+  // obstacles : caisses (elles éclatent) et Bougons (tête-à-queue)
   const hz = env.hz;
   if (hz && env.racing && !b.air) {
-    for (const c of hz.crates) {
-      if (Math.abs(c.h - b.z) > 2.5) continue;
-      const dx = b.x - c.x, dy = b.y - c.y, d = Math.hypot(dx, dy), R = CRATE_R + CAR_R;
-      if (d >= R || d === 0) continue;
-      if (b.megaT > 0) continue;
-      const nx = dx / d, ny = dy / d;
-      b.x += nx * (R - d); b.y += ny * (R - d);
-      const into = b.vx * nx + b.vy * ny;
-      if (into < 0) { b.vx -= into * nx * 1.3; b.vy -= into * ny * 1.3; b.vx *= 0.7; b.vy *= 0.7; b.boostT = 0; ev.push(['crate']); }
-    }
+    // caisse touchée : elle éclate (pour ce kart, elle n'est plus là pendant 10 s, comme chez les joueurs) ;
+    // gros coup de frein et un tour sur soi-même, sauf en méga turbo ou avec le bouclier
+    // env.crateOff(i) : état partagé du serveur (audit #12) ; sans lui, chaque kart a ses propres caisses
+    hz.crates.forEach((c, i) => {
+      if (env.crateOff) { if (env.crateOff(i)) return; } else if ((b.crateCd[i] || 0) > 0) { b.crateCd[i] -= dt; return; }
+      if (Math.abs(c.h - b.z) > 2.5 || Math.hypot(b.x - c.x, b.y - c.y) >= CRATE_R + CAR_R) return;
+      b.crateCd[i] = 10;
+      ev.push(['crate', i]);
+      if (b.megaT > 0 || b.shieldT > 0) return;
+      b.vx *= 0.55; b.vy *= 0.55; b.boostT = 0;
+      b.spinT = Math.max(b.spinT || 0, 0.75);
+    });
     hz.critters.forEach((c, i) => {
       if ((b.critCd[i] || 0) > 0) { b.critCd[i] -= dt; return; }
       const p = critterAt(track, c, env.time);
