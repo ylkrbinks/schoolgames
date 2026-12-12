@@ -525,3 +525,6 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   final de 159° (Bougon), −137° (huile), −73° (fusée), 58° (bombe), 39° (éclair). Autres karts : le tour en cours
   se termine au lieu de revenir d'un coup. Test : `tests/spin.test.mjs` (saut final 0,00° à 30/60/144 img/s,
   deuxième coup en plein tête-à-queue sans saut).
+- [fait] #8 Touche R (et bouton ↺) : à garder 0,6 s (`RESET_HOLD`), anneau de progression au centre, relâcher
+  annule, un seul retour par appui. Vérifié dans le navigateur : appui de 0,25 s sans effet, appui long → retour.
+  Le pilote auto `?diag` garde R 0,7 s.

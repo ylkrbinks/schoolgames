@@ -50,6 +50,7 @@ const SLIP_ANGLE = (12 * Math.PI) / 180;
 const TRICK_WINDOW = 0.45;
 const TRICK_AIR = 0.35;
 const TRICK_TIME = 0.5; // durée du tonneau
+const RESET_HOLD = 0.6; // s : temps à garder R enfoncée pour revenir au point de contrôle
 const HOP_TIME = 0.18; // petit sautillement visuel à l'entrée du dérapage (la physique ne saute pas)
 // Réseau : les autres karts sont affichés 100 ms dans le passé (entre deux états reçus), au plus 300 ms d'avance prédite.
 
@@ -190,7 +191,7 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     const help = el('div', 't-keys');
-    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], ['E', 'Objet'], ['S + E', 'Objet derrière'], ['R', 'Point de contrôle'], ['C', 'Caméra'], ['P', 'Pause'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
+    const KEYS_HELP = [['Z ↑', 'Accélérer'], ['S ↓', 'Freiner'], ['Q D', 'Tourner'], ['Espace + Q/D', 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], ['E', 'Objet'], ['S + E', 'Objet derrière'], ['R (garder)', 'Point de contrôle'], ['C', 'Caméra'], ['P', 'Pause'], ['Souris', 'Regarder'], ['H', 'Cacher l\'aide']];
     help.append(el('div', 'ttl', 'Commandes'));
     for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
@@ -210,6 +211,10 @@ export default {
     const touch = el('div', 't-touch');
     // aspiration (traînées sur les côtés), message de tour, spectateur, bouton pause
     const slipBox = el('div', 't-slip');
+    // anneau qui se remplit pendant qu'on garde R (retour au point de contrôle)
+    const resetRing = el('div', 't-reset');
+    resetRing.innerHTML = `<i></i><span>Garde ${(() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })() ? '↺' : 'R'} : retour au point de contrôle</span>`;
+    let resetShown = -1;
     const lapMsg = el('div', 't-lapmsg');
     const specBox = el('div', 't-spec');
     const pauseBtn = el('button', 't-pausebtn');
@@ -223,7 +228,7 @@ export default {
     pauseBox.hidden = true;
     // fin de course : podium (scène 3D course/podium.js) + ma place et le compte à rebours
     const podBox = el('div', 't-podium');
-    hud.append(tl, tr, speedo, ink, slipBox, big, lapMsg, specBox, help, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
+    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
     root.append(canvas, hud);
     // effets plein écran (éclair, bombe, confettis, turbo…), sous le reste de l'interface
     const scrFx = createScreenFx(hud, canvas);
@@ -268,7 +273,7 @@ export default {
     let startAt = 0;
     const me = { x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0, lap: -1, cp1: false, cp2: false, finished: false, place: 0, finishTime: 0, wrongWay: 0, steer: 0, slip: 0, accel: 0,
       gauge: 1, boostT: 0, driftDir: 0, onPad: false, rankPos: 1, boostWas: false,
-      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false,
+      item: null, uses: 0, rollT: 0, itemWas: false, spinT: 0, slowT: 0, shieldT: 0, megaT: 0, spinA: 0, phys: createCar(0), respawnT: 0, resetWas: false, resetHold: 0,
       recent: [], inkT: 0, bombT: 0, bombGrace: 0, badK: null, badT: 0,
       lapStart: 0, best: 0, started: false, startHold: 0, stallT: 0, slipT: 0, trick: false, trickT: 0, trickWin: 0, airTime: 0, driftWas: false, raceRecord: false };
     initRide(me); // altitude, saut, raccourci, point de contrôle (course/ride.js)
@@ -476,8 +481,13 @@ export default {
       me.driftWas = keys.drift;
       me.trickT = Math.max(0, me.trickT - dt);
       me.respawnT = Math.max(0, (me.respawnT || 0) - dt);
-      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) { me.resetWas = true; diag?.on('reset'); backToCheckpoint('Retour au point de contrôle'); return; }
-      me.resetWas = keys.reset;
+      // R (ou ↺) : à garder enfoncée RESET_HOLD s (un appui par erreur à côté de E ne fait plus rien) ;
+      // relâcher avant annule. Un seul retour par appui.
+      if (racing && keys.reset && !me.resetWas && me.respawnT <= 0) {
+        me.resetHold += dt;
+        if (me.resetHold >= RESET_HOLD) { me.resetWas = true; me.resetHold = 0; diag?.on('reset'); backToCheckpoint('Retour au point de contrôle'); return; }
+      } else me.resetHold = 0;
+      if (!keys.reset) me.resetWas = false;
       // la vitesse a pu changer hors de la physique (mur, autre kart, reprise) : on repart de vx, vy
       kartPre(me, { reverse: racing && keys.down });
       // Où suis-je ? (piste ou raccourci, sol, dévers)
@@ -1420,6 +1430,9 @@ export default {
       renderer.render(circuit.scene, camera);
       screenStep(dt, speed3d());
       updateDriftGauge();
+      // anneau de la touche R (écrit seulement quand il change)
+      const rk = me.resetHold > 0 ? Math.min(1, me.resetHold / RESET_HOLD) : 0, rq = Math.round(rk * 50);
+      if (rq !== resetShown) { resetShown = rq; resetRing.classList.toggle('on', rq > 0); resetRing.style.setProperty('--k', String(rq / 50)); }
       if (debugOn) updateDebug(dt);
       updateTune(dt);
       diag?.frame(dt, n);

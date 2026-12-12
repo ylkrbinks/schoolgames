@@ -719,6 +719,10 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pausebtn { pointer-events: auto; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(10, 11, 24, 0.72); color: #fff; cursor: pointer; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
 .t-pausebtn:hover { background: rgba(10, 11, 24, 0.9); color: #c8ff3d; }
 .t-rank .bot { margin-left: auto; font: 700 0.6rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.14); color: #cfd3ef; }
+.t-reset { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+.t-reset.on { opacity: 1; }
+.t-reset i { width: 54px; height: 54px; border-radius: 50%; background: conic-gradient(#c8ff3d calc(var(--k, 0) * 360deg), rgba(255, 255, 255, 0.18) 0); -webkit-mask: radial-gradient(circle, transparent 18px, #000 19px); mask: radial-gradient(circle, transparent 18px, #000 19px); }
+.t-reset span { font: 700 0.85rem var(--head, sans-serif); color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); background: rgba(10, 12, 20, 0.55); padding: 3px 10px; border-radius: 8px; }
 .t-slip { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
   background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.0) 46px 47px),
     linear-gradient(90deg, rgba(160, 225, 255, 0.35), transparent 18%, transparent 82%, rgba(160, 225, 255, 0.35)); }
