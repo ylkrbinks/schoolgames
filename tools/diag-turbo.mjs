@@ -21,6 +21,7 @@ import { respawn } from '../public/js/games/course/ride.js';
 import { pickItem } from '../public/js/games/course/items.js';
 import { topBonus } from '../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../public/js/games/course/rocket.js';
+import { POS_BUDGET } from '../server/games/course.js';
 import { INTERP_MS, createClock, pushSample, sampleOther } from '../public/js/games/course/net.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -471,6 +472,33 @@ async function cheaterRun() {
   pos(b.x, b.y, 'finish', { p: 3.5 });
   await sleep(600);
   res.push(['Fausse arrivée ignorée (le serveur compte les tours lui-même)', !msgs.some(([, m]) => m.t === 'g' && m.d.type === 'finish'), '']);
+  // tricheur rapide (audit #2) : 50 positions/s le long de la piste, bien plus vite qu'un kart ; il repart de
+  // chaque correction du serveur. On mesure la vitesse que le serveur retient durablement (de 1 s à 5 s).
+  const seg = trk.length / trk.N;
+  const srvPos = () => { for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i][1]; if (m.t === 'g' && m.d.type === 'cars') { const e = m.d.c.find((q) => q[0] === me); if (e) return [...e, m.d.t]; } } return null; };
+  for (const V of [2000, 1200]) {
+    let fi = nearest(trk, b.x, b.y).i, fixSeen = msgs.length, fixes = 0;
+    const t0 = now();
+    let p1 = null;
+    while (now() - t0 < 5000) {
+      // correction reçue : le tricheur repart de là où le serveur l'a remis
+      for (let i = fixSeen; i < msgs.length; i++) { const m = msgs[i][1]; if (m.t === 'g' && m.d.type === 'fix') { fi = nearest(trk, m.d.x, m.d.y).i; fixes++; } }
+      fixSeen = msgs.length;
+      fi += (V * 0.02) / seg;
+      const q = trk.pts[Math.floor(fi) % trk.N];
+      pos(q[0], q[1]);
+      if (!p1 && now() - t0 >= 1000) p1 = srvPos();
+      await sleep(20);
+    }
+    const p3 = srvPos();
+    const along = p1 && p3 ? ((nearest(trk, p3[1], p3[2]).i - nearest(trk, p1[1], p1[2]).i + trk.N) % trk.N) * seg : NaN;
+    const vAcc = along / Math.max(0.5, (p3?.at(-1) - p1?.at(-1)) / 1000); // entre les heures (serveur) des deux relevés
+    res.push([`Tricheur rapide (${V} unités/s, 50 envois/s) : vitesse retenue ≤ ${Math.round(POS_BUDGET * 1.1)}`, vAcc <= POS_BUDGET * 1.1,
+      `${Math.round(vAcc)} unités/s retenues (${Math.round(vAcc * KMH)} km/h ; honnête max ${Math.round(650 * KMH)} km/h) · ${fixes} correction(s)`]);
+    // retour à la position retenue par le serveur, pour la suite
+    const pz = srvPos(); if (pz) { b.x = pz[1]; b.y = pz[2]; }
+    await sleep(1200);
+  }
   // rafale de fusées
   const n1 = msgs.length;
   for (let i = 0; i < 6; i++) c.g({ a: 'rocket', dir: 1 });

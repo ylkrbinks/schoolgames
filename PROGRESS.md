@@ -557,3 +557,13 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   réglable F4) au lieu de s'allumer dès qu'on mord le vibreur. Ville néon : 158 pas / 32 bascules (audit) →
   138 / 22 (après #7) → 72 / 14 ; à-coup latéral max 1 598 → 1 415 m/s³ ; tours inchangés, 0 chute.
   Si l'aide paraît trop discrète hors piste : `aidRamp` 20 ; trop présente : 45.
+- [fait] #2 Anti-triche : budget de distance sur une fenêtre glissante d'1 s, comptée à l'heure de prise de chaque
+  position (`stamp`, bornée par le serveur) : 1,3 × 650 (méga turbo + rattrapage) + 80 de marge = 925 unités/s
+  (`HONEST_MAX`, `POS_MARGIN`, `server/games/course.js`). Faille trouvée en passant : un « retour au point de
+  contrôle » jusqu'à 25 points devant était gratuit, un tricheur rapide en enchaînait. Il se paie maintenant
+  sur le budget ; un retour en arrière reste libre.
+  Vitesse acceptée (tricheur à 50 envois/s) : avant ≈ 4 000 unités/s (2 200 à 20/s) → 917 (envoi 2 000) et
+  693 (envoi 1 200) ; honnête max 650. Diagnostic sur 6 circuits, fibre/wifi/4G/wifi chargé : 0 joueur honnête
+  corrigé, 0 kart coincé. Tests : `tests/turbo-server.test.mjs` (tricheur 2 000 unités/s ; joueur au méga turbo
+  dont le réseau gèle 0,9 s puis livre 18 positions d'un coup : 0 refus), `tools/diag-turbo.mjs` (tricheur rapide).
+  Limite connue : au méga turbo, un gel réseau de plus d'≈ 1,4 s peut valoir une correction (avant aussi).

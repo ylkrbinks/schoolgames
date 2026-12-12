@@ -24,9 +24,17 @@ const MAX_RACE_MS = 7 * 60000;
 const MAX_PAUSE_MS = 10 * 60000;
 const MAX_KARTS = 8;
 const DEFAULT_KARTS = 6; // on complète jusqu'à 6 karts avec l'ordinateur (réglable par l'hôte au vote)
-// Anti-triche : vitesse maximale crédible entre deux positions (un kart en méga turbo va à ~650 unités/s)
-export const MAX_UNITS_PER_S = 1000;
-const POS_SLACK = 60;
+// Anti-triche (audit #2) : budget de distance sur une fenêtre glissante d'une seconde, comptée à l'heure où
+// chaque position a été prise (stamp : bornée par le serveur, jamais dans le futur ni plus d'1 s en arrière).
+// Budget = 1,3 × la vitesse honnête maximale (méga turbo avec le bonus de rattrapage : ≈ 650 unités/s) + une
+// marge fixe. Un réseau qui gèle puis livre tout d'un coup passe (les positions gardent leur heure) ; un
+// tricheur ne dépasse pas ≈ 925 unités/s, quelle que soit sa cadence d'envoi (avant : 1 000 unités/s + 60 par
+// message, soit ≈ 2 200 unités/s à 20 envois/s et 4 000 à 50/s).
+export const HONEST_MAX = 650;
+export const MAX_UNITS_PER_S = HONEST_MAX * 1.3;
+export const POS_MARGIN = 80;
+export const POS_BUDGET = MAX_UNITS_PER_S + POS_MARGIN; // unités sur toute fenêtre d'une seconde
+const POS_WIN_MS = 1000;
 const CP_AHEAD = 25; // un retour au point de contrôle peut avancer de 25 points au plus (départ)
 const CUBE_R = 30, BOMB_R = 40;
 
@@ -158,7 +166,7 @@ export class CourseGame {
         this.humans.set(id, {
           x: px - ty * g.lat, y: py + tx * g.lat, z: this.trk.h[g.i], a: Math.atan2(ty, tx), vx: 0, vy: 0, f: 0,
           ts: this.srvT(), last: Date.now(), idx: g.i, sc: false, scIdx: 0, lap: -1, cp1: false, cp2: false,
-          lapStart: this.startAt, best: 0, strikes: 0, fixAt: 0,
+          lapStart: this.startAt, best: 0, strikes: 0, fixAt: 0, win: [], winSum: 0,
         });
       }
     });
@@ -391,22 +399,31 @@ export class CourseGame {
     const z = num(d.z, -50, 60) ?? 0;
     const now = Date.now();
     const trk = this.trk, N = trk.N;
-    const dt = Math.min(0.5, Math.max(0.02, (now - h.last) / 1000));
+    // heure de la position, puis ce qui a déjà été parcouru dans la seconde qui la précède
+    const ts = this.stamp(h, num(d.ct, 0, 1e12));
+    const win = h.win || (h.win = []);
+    while (win.length && win[0][0] <= ts - POS_WIN_MS) h.winSum -= win.shift()[1];
+    if (!win.length) h.winSum = 0;
+    const budget = POS_BUDGET - (h.winSum || 0);
     const dist = Math.hypot(x - h.x, y - h.y);
     let cpJump = null;
-    if (dist > MAX_UNITS_PER_S * dt + POS_SLACK) {
+    if (dist > budget) {
       const cp = trk.cps.find((ci) => Math.hypot(x - trk.pts[ci][0], y - trk.pts[ci][1]) < 70);
       const ahead = cp === undefined ? Infinity : (cp - h.idx + N) % N;
-      if (cp === undefined || (ahead > CP_AHEAD && ahead < N / 2)) {
+      // un retour un peu en avant (départ) se paie sur le budget : sinon un tricheur rapide passerait
+      // gratuitement de point de contrôle en point de contrôle
+      const cost = cp !== undefined && ahead <= CP_AHEAD ? (ahead * trk.length) / N : 0;
+      if (cp === undefined || (ahead > CP_AHEAD && ahead < N / 2) || cost > budget) {
         h.strikes++;
         // on remet le kart là où le serveur l'a vu en dernier (au plus deux fois par seconde)
         if (now - h.fixAt > 500) { h.fixAt = now; this.room.gsend(id, { type: 'fix', x: h.x, y: h.y, a: h.a, z: h.z }); }
         return;
       }
       cpJump = cp;
-    }
+      if (cost) { win.push([ts, cost]); h.winSum = (h.winSum || 0) + cost; }
+    } else { win.push([ts, dist]); h.winSum = (h.winSum || 0) + dist; }
     h.last = now;
-    h.ts = this.stamp(h, num(d.ct, 0, 1e12));
+    h.ts = ts;
     h.x = x; h.y = y; h.z = z; h.a = a;
     h.vx = num(d.vx, -2000, 2000) ?? 0;
     h.vy = num(d.vy, -2000, 2000) ?? 0;
