@@ -490,8 +490,20 @@ Tests après corrections :
 - Nouveau préréglage par défaut, à mi-chemin entre « Équilibré » et « Arcade nerveux » ; « Équilibré » reste disponible dans F4.
 - Toutes les cibles du banc restent tenues (direction 133/133/100 ms, contre-braquage 217/267/300 ms, 0 oscillation) ; tous les tests passent.
 
-## Turbo — podium, chocs entre karts, effets à l'écran (en attente du OK)
+## Turbo — podium, chocs entre karts, effets à l'écran : fait (fusionné)
 - Fin de course : le serveur annonce le podium (3 premiers : arrivés puis plus avancés) et affiche le tableau des scores 9 s après. Scène 3D à part (`course/podium.js`) : boîtes 1-2-3, personnages qui célèbrent, coupe, confettis, canons, fanfare, ta place.
 - Chocs entre karts (`kartPush`) : vitesse relative seulement, petit écartement plafonné, le cap suit la nouvelle direction. Choc par l'arrière 27 → 21 m/s : 21,3 m/s perdus avant, 4,0 après. Frottement sur le côté : plus de rebond ni de toupie (vérifié dans `npm run feel` et `tests/pilotage.test.mjs`).
 - Effets plein écran (`course/screenfx.js`) pour l'éclair (reçu / lancé), la bombe (compte à rebours, explosion), la fusée, l'huile, les Bougons, le bouclier, le turbo et le méga turbo ; sons associés dans `course/fx.js`.
 - Malus « Commandes inversées » et « Pneu crevé » retirés (jeu, ordis du serveur, diagnostic, tests) : il reste le Pot d'encre et la Bombe (malus ≈ 19 % des tirages en tête, 8 % derniers).
+
+## Turbo — zooms brusques de la caméra, caisses qui explosent (en attente du OK)
+- Cause des zooms avant-arrière (mesurée image par image avec le pilote auto) : la caméra suivait une position en
+  retard et restait collée à sa distance maximale (≈ 7,6 m au lieu de 5,6 m) ; au moindre mouvement de la souris
+  capturée, elle passait en suivi rigide et sautait de 2 m en avant en une image (8,1 → 6,0 m), puis repartait en
+  arrière. Un choc brusque (caisse, mur) ou une correction du serveur faisait pareil.
+- Correctif (`placeCamera`) : la caméra est « en laisse » : distance voulue selon la vitesse, lissée à part (≈ 0,4 s),
+  angle lissé à part ; le regard à la souris s'ajoute à l'angle sans rien changer à la distance. Même distance
+  qu'avant à vitesse de croisière. Mesure après : plus aucun saut (coup de souris : 7,63 → 7,62 m).
+- Caisses en bois : elles volent en éclats (planches et copeaux, son de bois) et disparaissent 10 s. Sans
+  protection : vitesse × 0,55 et un tour sur soi-même. Bouclier (qui reste) ou Méga turbo : on passe à travers
+  sans rien perdre. Les ordis du serveur font pareil (`course/bot.js`).

@@ -62,6 +62,7 @@ export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {})
     gauge: 1, boostOK: true, straight: false,
     stuck: 0, wrongT: 0, topMul: skill, useSc: false, scRoute: false, finished: false,
     critCd: [],
+    crateCd: [],
   });
 }
 
@@ -169,19 +170,20 @@ export function botStep(b, track, dt, env) {
   // les autres karts : on se pousse (chacun ne déplace que lui-même, comme dans le jeu)
   kartPush(b, env.others || [], dt);
 
-  // obstacles : caisses (solides) et Bougons (tête-à-queue)
+  // obstacles : caisses (elles éclatent) et Bougons (tête-à-queue)
   const hz = env.hz;
   if (hz && env.racing && !b.air) {
-    for (const c of hz.crates) {
-      if (Math.abs(c.h - b.z) > 2.5) continue;
-      const dx = b.x - c.x, dy = b.y - c.y, d = Math.hypot(dx, dy), R = CRATE_R + CAR_R;
-      if (d >= R || d === 0) continue;
-      if (b.megaT > 0) continue;
-      const nx = dx / d, ny = dy / d;
-      b.x += nx * (R - d); b.y += ny * (R - d);
-      const into = b.vx * nx + b.vy * ny;
-      if (into < 0) { b.vx -= into * nx * 1.3; b.vy -= into * ny * 1.3; b.vx *= 0.7; b.vy *= 0.7; b.boostT = 0; ev.push(['crate']); }
-    }
+    // caisse touchée : elle éclate (pour ce kart, elle n'est plus là pendant 10 s, comme chez les joueurs) ;
+    // gros coup de frein et un tour sur soi-même, sauf en méga turbo ou avec le bouclier
+    hz.crates.forEach((c, i) => {
+      if ((b.crateCd[i] || 0) > 0) { b.crateCd[i] -= dt; return; }
+      if (Math.abs(c.h - b.z) > 2.5 || Math.hypot(b.x - c.x, b.y - c.y) >= CRATE_R + CAR_R) return;
+      b.crateCd[i] = 10;
+      ev.push(['crate']);
+      if (b.megaT > 0 || b.shieldT > 0) return;
+      b.vx *= 0.55; b.vy *= 0.55; b.boostT = 0;
+      b.spinT = Math.max(b.spinT || 0, 0.75);
+    });
     hz.critters.forEach((c, i) => {
       if ((b.critCd[i] || 0) > 0) { b.critCd[i] -= dt; return; }
       const p = critterAt(track, c, env.time);

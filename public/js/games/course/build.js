@@ -1910,8 +1910,74 @@ export function buildHazards(scene, hz) {
     feet: keep(new THREE.MeshStandardMaterial({ color: 0xff8a1f, roughness: 0.6 })),
   };
   const critters = hz.critters.map((_, k) => { const c = buildCritter(mats); c.root.userData.critter = k; scene.add(c.root); return c; });
+  // Caisse qui explose : planches (même bois que la caisse) et copeaux projetés, qui rebondissent puis s'effacent.
+  const PL = 14, CH = 10, MAXB = 4; // planches et copeaux par caisse, caisses qui volent en éclats en même temps
+  const plankGeo = keep(new RoundedBoxGeometry(0.85, 0.12, 0.3, 1, 0.03));
+  const chipGeo = keep(new THREE.BoxGeometry(0.18, 0.12, 0.16));
+  const chipMat = keep(new THREE.MeshStandardMaterial({ color: 0x8a5524, roughness: 0.9 }));
+  const planks = new THREE.InstancedMesh(plankGeo, crateMat, PL * MAXB);
+  const chips = new THREE.InstancedMesh(chipGeo, chipMat, CH * MAXB);
+  const bits = [];
+  for (const [mesh, per] of [[planks, PL], [chips, CH]]) {
+    mesh.frustumCulled = false; mesh.castShadow = true;
+    for (let i = 0; i < per * MAXB; i++) bits.push({ mesh, i, life: 9, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), g: 0 });
+    scene.add(mesh);
+  }
+  let nextBurst = 0;
+  const pop = new Map(); // caisse qui revient : petit « pop » d'apparition
+  const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(), zero = new THREE.Vector3(0, 0, 0);
+  const hideAll = () => { for (const b of bits) { mtx.compose(b.p, q.identity(), zero); b.mesh.setMatrixAt(b.i, mtx); } planks.instanceMatrix.needsUpdate = chips.instanceMatrix.needsUpdate = true; };
+  hideAll();
   return {
-    showCrate(k, v) { if (crates[k]) crates[k].visible = v; },
+    showCrate(k, v) {
+      if (!crates[k]) return;
+      crates[k].visible = v;
+      if (v) { pop.set(k, 0); crates[k].scale.setScalar(0.01); }
+    },
+    // la caisse k vole en éclats ; (vx, vz) : vitesse du kart (m/s), les morceaux partent un peu dans son sens
+    breakCrate(k, vx = 0, vz = 0) {
+      const c = crates[k];
+      if (!c) return;
+      c.visible = false;
+      const slot = nextBurst++ % MAXB;
+      const sel = bits.filter((b) => (b.mesh === planks ? Math.floor(b.i / PL) : Math.floor(b.i / CH)) === slot);
+      const sp = Math.min(30, Math.hypot(vx, vz)), dx = sp > 0.1 ? vx / Math.hypot(vx, vz) : 0, dz = sp > 0.1 ? vz / Math.hypot(vx, vz) : 0;
+      for (const b of sel) {
+        const big = b.mesh === planks;
+        b.life = 0; b.g = c.position.y - 0.7;
+        b.p.set(c.position.x + (Math.random() - 0.5) * 1.1, c.position.y + (Math.random() - 0.3) * 1.0, c.position.z + (Math.random() - 0.5) * 1.1);
+        const a = Math.random() * Math.PI * 2, out = (big ? 3 : 4.5) + Math.random() * 4;
+        b.v.set(Math.cos(a) * out + dx * sp * (0.35 + Math.random() * 0.3), (big ? 4 : 5) + Math.random() * 5, Math.sin(a) * out + dz * sp * (0.35 + Math.random() * 0.3));
+        b.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        b.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
+      }
+    },
+    update(dt) {
+      for (const [k, t] of pop) {
+        const nt = t + dt / 0.25;
+        if (nt >= 1) { crates[k].scale.setScalar(1); pop.delete(k); continue; }
+        pop.set(k, nt);
+        crates[k].scale.setScalar(Math.max(0.01, 1 + Math.sin(nt * Math.PI) * 0.18 - (1 - nt) * (1 - nt)));
+      }
+      let dirty = false;
+      for (const b of bits) {
+        if (b.life > 1.8) continue;
+        dirty = true;
+        b.life += dt;
+        b.v.y -= 16 * dt;
+        b.p.addScaledVector(b.v, dt);
+        b.r.x += b.w.x * dt; b.r.y += b.w.y * dt; b.r.z += b.w.z * dt;
+        if (b.p.y < b.g + 0.06) { // rebond sur la route
+          b.p.y = b.g + 0.06;
+          if (b.v.y < 0) b.v.y *= -0.3;
+          b.v.x *= 0.55; b.v.z *= 0.55; b.w.multiplyScalar(0.5);
+        }
+        const s = b.life > 1.8 ? 0 : b.life > 1.3 ? (1.8 - b.life) / 0.5 : 1;
+        mtx.compose(b.p, q.setFromEuler(b.r), one.setScalar(s));
+        b.mesh.setMatrixAt(b.i, mtx);
+      }
+      if (dirty) planks.instanceMatrix.needsUpdate = chips.instanceMatrix.needsUpdate = true;
+    },
     // squash : 0 = normal, 1 = aplati (écrasé par un kart en méga turbo)
     setCritter(k, x, y, z, a, walk, squash = 0) {
       const c = critters[k];
@@ -1927,6 +1993,7 @@ export function buildHazards(scene, hz) {
     dispose() {
       for (const m of crates) scene.remove(m);
       for (const c of critters) scene.remove(c.root);
+      scene.remove(planks); scene.remove(chips); planks.dispose(); chips.dispose();
       for (const d of owned) d.dispose();
     },
   };

@@ -267,7 +267,7 @@ export default {
     initRide(me); // altitude, saut, raccourci, point de contrôle (course/ride.js)
     let prevX = 0, prevY = 0, prevA = 0, prevZ = 0; // état au pas précédent (affichage interpolé)
     const view = { x: 0, y: 0, a: 0, z: 0 }; // position affichée (interpolée)
-    let driftFx = null, shake = 0, camSide = 0, camYaw = 0, camDw = 0, camFov = 0, debugOn = false;
+    let driftFx = null, shake = 0, camSide = 0, camYaw = 0, camDw = 0, camFov = 0, camAng = null, camDist = null, debugOn = false;
     const cubeT = []; // temps avant le retour de chaque cube
     const oils = new Map(); // id -> { x, y, mesh, t }
     let myCar = null;
@@ -299,7 +299,7 @@ export default {
       if (down && !e.repeat && track && (e.code === 'KeyP' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
       if (menuOpen || !track) return;
       if (down && !e.repeat && me.finished && spec !== null && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) { cycleSpec(e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1); return; }
-      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; settings.cam = camMode; saveSettings(); return; }
+      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
       if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
       if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
       if (down && e.code === 'F4' && !e.repeat) { toggleTune(); e.preventDefault(); return; }
@@ -436,7 +436,7 @@ export default {
       respawn(me, track);
       // Reprise avant d'avoir franchi la ligne : le point de contrôle 0 est au-delà, le tour 1 commence donc ici.
       if (me.lap === -1) { me.lap = 0; me.cp1 = me.cp2 = false; }
-      prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
+      prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z; camAng = null;
       me.boostT = 0; me.driftDir = 0; me.spinT = 0; me.wrongWay = 0;
       me.lastU = 0;
       me.respawnT = 0.8; // court moment sans pouvoir être poussé ni ramasser d'objet
@@ -787,9 +787,11 @@ export default {
     }
 
     // ---------- monde 3D ----------
-    // Obstacles : caisses (solides ; on les casse en méga turbo) et Bougons qui traversent la route
+    // Obstacles : caisses en bois (on les fait exploser : ça freine et fait faire un tour, sauf en méga turbo
+    // ou avec le bouclier) et Bougons qui traversent la route
     // (les toucher fait partir en tête-à-queue, sauf avec le bouclier ou en méga turbo, qui les écrase).
     let hz = null, hzMesh = null, crateT = [], critT = [];
+    const CRATE_SPIN = 0.75; // durée du tête-à-queue (≈ un tour complet)
     const raceTime = () => (Date.now() - startAt) / 1000;
     function hazardStep(dt) {
       if (!hz || me.respawnT > 0 || me.air) return;
@@ -799,19 +801,19 @@ export default {
         if (Math.abs(c.h - me.z) > 2.5) continue;
         const dx = me.x - c.x, dy = me.y - c.y, d = Math.hypot(dx, dy), R = CRATE_R + CAR_R;
         if (d >= R || d === 0) continue;
-        if (me.megaT > 0) { crateT[k] = 10; hzMesh.showCrate(k, false); shake = Math.max(shake, 0.4); driftFx?.sound.thud?.(0.8); continue; }
-        const nx = dx / d, ny = dy / d;
-        me.x += nx * (R - d); me.y += ny * (R - d);
-        const into = me.vx * nx + me.vy * ny;
-        if (into < 0) {
-          me.vx -= into * nx * 1.3; me.vy -= into * ny * 1.3; // rebond
-          me.vx *= 0.7; me.vy *= 0.7;
-          diag?.on('crate');
-          me.boostT = 0;
-          shake = Math.max(shake, Math.min(1, -into / 250));
-          driftFx?.sound.thud?.(Math.min(1, -into / 300));
-          vib(50);
-        }
+        // la caisse vole en éclats et disparaît (elle revient au bout de 10 s)
+        crateT[k] = 10;
+        hzMesh.breakCrate(k, me.vx * S, me.vy * S);
+        driftFx?.sound.crack?.();
+        diag?.on('crate');
+        // méga turbo ou bouclier : on passe à travers sans rien perdre (le bouclier reste)
+        if (me.megaT > 0 || me.shieldT > 0) { shake = Math.max(shake, 0.35); vib(30); continue; }
+        // sinon : gros coup de frein et un tour sur soi-même
+        me.vx *= 0.55; me.vy *= 0.55; me.boostT = 0;
+        me.spinT = Math.max(me.spinT, CRATE_SPIN);
+        shake = Math.max(shake, 0.7);
+        scrFx.spin('#c98a4b');
+        vib([50, 30, 50]);
       }
       const t = raceTime();
       for (let k = 0; k < hz.critters.length; k++) {
@@ -824,8 +826,9 @@ export default {
         if (spinOut(1.0)) { showBig('Bougon !', 1000); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
       }
     }
-    function drawHazards() {
+    function drawHazards(dt) {
       if (!hz) return;
+      hzMesh.update(dt);
       const t = raceTime();
       hz.critters.forEach((c, k) => {
         const p = critterAt(track, c, t);
@@ -990,10 +993,12 @@ export default {
       if (!ids.length) { spec = null; return; }
       const i = ids.indexOf(spec);
       spec = ids[(i + dir + ids.length) % ids.length];
+      camAng = null; // autre kart suivi : la caméra se place directement derrière lui
     }
     function pickSpec() {
       const ids = [...others.keys()];
       spec = ids.find((id) => !finishedIds.has(id)) ?? ids[0] ?? null;
+      camAng = null;
     }
 
     function placeCamera(instant, dt = 0) {
@@ -1020,34 +1025,39 @@ export default {
         const kr = instant ? 1 : 1 - Math.exp(-dt * 2.5);
         look.yaw -= look.yaw * kr; look.pitch -= look.pitch * kr;
       }
-      const ca = src.a + camYaw + look.yaw;
+      // Caméra « en laisse » : elle suit le kart à une distance et sous un angle lissés à part.
+      // (Avant, elle suivait une position en retard et butait contre une distance maximale :
+      // au moindre coup de souris, choc ou correction, elle sautait d'un coup de 2 m en avant puis en arrière.)
+      const head = src.a + camYaw;
+      if (instant || camAng === null || camMode === 2) camAng = head;
+      else camAng += Math.atan2(Math.sin(head - camAng), Math.cos(head - camAng)) * (1 - Math.exp(-dt * 6));
+      const ca = camAng + look.yaw;
       const fx = Math.cos(ca), fz = Math.sin(ca);
       const x = src.x * S, z = src.y * S;
-      let back, up, ahead, lookUp;
-      if (camMode === 2) { back = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
-      else if (camMode === 1) { back = 8.5 + speed * 0.05; up = 3.6; ahead = 4; lookUp = 0.9; }
-      else if (target) { back = 7.5; up = 3; ahead = 4; lookUp = 0.9; } // spectateur : un peu plus haut et plus loin
-      else { back = 4.6 + speed * 0.035; up = 1.9; ahead = 3; lookUp = 0.8; }
+      // distance voulue selon la vitesse (en ville : près ; lancé : plus loin), puis lissée
+      let backT, up, ahead, lookUp;
+      if (camMode === 2) { backT = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
+      else if (camMode === 1) { backT = Math.min(8.5 + speed * 0.2, 11.5 + speed * 0.07); up = 3.6; ahead = 4; lookUp = 0.9; }
+      else if (target) { backT = Math.min(7.5 + speed * 0.14, 9 + speed * 0.04); up = 3; ahead = 4; lookUp = 0.9; } // spectateur : un peu plus haut et plus loin
+      else { backT = Math.min(4.6 + speed * 0.143, 6.2 + speed * 0.047); up = 1.9; ahead = 3; lookUp = 0.8; }
+      if (instant || camDist === null || camMode === 2) camDist = backT;
+      else camDist += (backT - camDist) * (1 - Math.exp(-dt * 2.5));
+      let back = camDist;
       // regarder vers le haut / le bas : la caméra tourne autour du kart (capot : on lève les yeux)
       if (camMode === 2) lookUp -= look.pitch * 6;
       else if (look.pitch) {
         const dist = Math.hypot(back, up), el = Math.max(0.08, Math.min(1.35, Math.atan2(up, back) + look.pitch));
         back = dist * Math.cos(el); up = dist * Math.sin(el);
       }
-      const looking = Math.abs(look.yaw) > 0.05;
-      const side = camMode === 2 || looking ? 0 : camSide;
-      const tx = x - fx * back - fz * side, tz = z - fz * back + fx * side;
-      const k = instant || camMode === 2 || looking ? 1 : 1 - Math.exp(-dt * 7);
-      camPos.x += (tx - camPos.x) * k;
-      camPos.z += (tz - camPos.z) * k;
+      // en regardant de côté, le décalage de virage s'efface progressivement (pas de saut latéral)
+      const side = camMode === 2 ? 0 : camSide * Math.max(0, 1 - Math.abs(look.yaw) / 0.3);
+      camPos.x = x - fx * back - fz * side;
+      camPos.z = z - fz * back + fx * side;
       const cz = src.z || 0; // altitude de la voiture (m)
       // en hauteur, la caméra suit plus vite (sauts, descentes) pour ne pas passer sous la route
       camPos.y += (cz + up - camPos.y) * (instant ? 1 : 1 - Math.exp(-dt * 10));
       if (camPos.y < cz + 0.6) camPos.y = cz + 0.6;
-      if (instant) camPos.set(tx, cz + up, tz);
-      // la caméra ne s'éloigne jamais trop (rattrapage dans les virages)
-      const dx = camPos.x - x, dz = camPos.z - z, d = Math.hypot(dx, dz);
-      if (camMode !== 2 && d > back * 1.35) { camPos.x = x + (dx / d) * back * 1.35; camPos.z = z + (dz / d) * back * 1.35; }
+      if (instant) camPos.y = cz + up;
       // en regardant autour, on vise le kart lui-même (pas un point devant lui)
       const aim = camMode === 2 ? ahead : ahead * Math.max(0, Math.cos(look.yaw));
       camLook.set(x + fx * aim, cz + lookUp, z + fz * aim);
@@ -1355,7 +1365,7 @@ export default {
       const al = paused ? 1 : input.alpha(ts);
       let dA = me.a - prevA;
       dA = Math.atan2(Math.sin(dA), Math.cos(dA));
-      if (Math.hypot(me.x - prevX, me.y - prevY) > 200) { prevX = me.x; prevY = me.y; } // téléportation
+      if (Math.hypot(me.x - prevX, me.y - prevY) > 200) { prevX = me.x; prevY = me.y; camAng = null; } // téléportation : la caméra se replace d'un coup
       view.x = prevX + (me.x - prevX) * al;
       view.y = prevY + (me.y - prevY) * al;
       view.a = prevA + dA * al;
@@ -1399,7 +1409,7 @@ export default {
       const ov = TEST && window.__turbo?.camOverride;
       if (ov) { camera.position.set(ov[0], ov[1], ov[2]); camera.lookAt(ov[3], ov[4], ov[5]); }
       circuit.followSun(view.x * S, view.y * S, dt, view.z || 0);
-      drawHazards();
+      drawHazards(dt);
       renderer.render(circuit.scene, camera);
       screenStep(dt, speed3d());
       updateDriftGauge();
@@ -1444,7 +1454,7 @@ export default {
       const camSel = el('select');
       ['Derrière', 'Plus loin', 'Capot'].forEach((t, i) => { const o = el('option', null, t); o.value = String(i); camSel.append(o); });
       camSel.value = String(camMode);
-      camSel.addEventListener('change', () => { camMode = Number(camSel.value); settings.cam = camMode; saveSettings(); });
+      camSel.addEventListener('change', () => { camMode = Number(camSel.value); camDist = null; settings.cam = camMode; saveSettings(); });
       const camRow = el('label', 'row');
       camRow.append(el('span', null, 'Caméra'), camSel);
       const quit = el('button', 't-btn ghost', 'Quitter la partie');
@@ -1575,7 +1585,7 @@ export default {
       voteTimer = setInterval(tick, 250);
     }
 
-    if (TEST) window.__turbo = { scrFx, startPodium, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; } };
+    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; } };
 
     return {
       onMessage(d) {
