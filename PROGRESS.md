@@ -567,3 +567,13 @@ déterminisme 0,00 m (30/60/144 img/s), lacet 90 % ≤ 150 ms, contre-braquage �
   corrigé, 0 kart coincé. Tests : `tests/turbo-server.test.mjs` (tricheur 2 000 unités/s ; joueur au méga turbo
   dont le réseau gèle 0,9 s puis livre 18 positions d'un coup : 0 refus), `tools/diag-turbo.mjs` (tricheur rapide).
   Limite connue : au méga turbo, un gel réseau de plus d'≈ 1,4 s peut valoir une correction (avant aussi).
+- [fait] #5 Économie du turbo (`course/boost.js`, objet `BOOST`) : une charge Maj toutes les 8 s (avant 4 s), et
+  les mini-turbos remplissent la jauge (+0,1 / +0,25 / +0,5 charge pour bleu / orange / violet). Violet
+  1,45 → 1,9 s (`tierBoost`). Turbo gagné par seconde de dérapage : bleu 0,84, orange 0,83, violet 0,94
+  (avant 0,67 / 0,59 / 0,54 : le violet était le moins rentable). Ordinateurs : même recharge.
+  Ajout lié au #6 : zone neutre de ±0,06 tour dans l'élastique (`rubberDead`, toujours continu). Sans elle,
+  l'élastique tirait en permanence les ordinateurs vers le meilleur humain et le peloton arrivait groupé en 2,6–5,9 s.
+  Diagnostic : temps en turbo 31–40 % → 22–26 % (cible 15–25 %) ; écart à l'arrivée 2,7–13,4 s ; dépassements tenus
+  2 s 13,6–28,4/min (médiane ≈ 18 ; cible 5–15 pas encore atteinte partout). Ce qui reste vient des pilotes
+  ordinateur de niveau presque identique, testeurs du diagnostic compris : on ne pourra juger qu'avec de vrais joueurs.
+  Si le turbo paraît rare : `BOOST.recharge` 7 ; trop présent : 9 ou `driftFeed` plus bas.

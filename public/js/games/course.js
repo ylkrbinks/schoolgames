@@ -20,6 +20,7 @@ import { CAR_R, initRide, placeAt, respawn, onPad } from './course/ride.js';
 import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
 import { topBonus, rechargeMul } from './course/catchup.js';
+import { BOOST, driftFeed } from './course/boost.js';
 import { gridSlot, lapStep } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
@@ -37,10 +38,8 @@ const COLORS = ['#e5484d', '#3b82f6', '#f2b705', '#a855f7', '#f97316', '#14b8a6'
 const MAX_SPEED = 430; // ≈ 103 km/h : assez vite pour s'amuser, assez lent pour bien tourner
 const GRASS_SPEED = 280; // l'herbe ralentit, sans bloquer
 const STEP_DT = 1 / 60; // pas fixe de la physique (l'affichage est interpolé entre deux pas)
-// Boost : 3 charges, une charge revient toutes les BOOST_RECHARGE secondes.
-const BOOST_MAX = 3;
-const BOOST_RECHARGE = 4;
-const BOOST_TIME = 1.3;
+// Boost : 3 charges, une charge revient toutes les BOOST.recharge secondes (voir course/boost.js).
+const BOOST_MAX = BOOST.max;
 const BOOST_SPEED = 1.25; // vitesse max × 1,25 pendant un boost
 // Dérapage : plus on le tient, plus le mini-turbo à la sortie est long (2 niveaux).
 const PAD_TURBO = 0.9; // plaques d'accélération sur la piste
@@ -496,10 +495,10 @@ export default {
 
       const up = racing && keys.up && me.stallT <= 0, down = racing && keys.down;
 
-      // Boost : une charge revient toutes les 4 s (plus vite si on est derrière).
+      // Boost : une charge revient toutes les 8 s (plus vite si on est derrière), et les mini-turbos en rendent.
       const catchUp = rechargeMul(me.rankPos);
-      if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST_RECHARGE) * catchUp);
-      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST_TIME); diag?.on('boost'); }
+      if (racing) me.gauge = Math.min(BOOST_MAX, me.gauge + (dt / BOOST.recharge) * catchUp);
+      if (racing && keys.boost && !me.boostWas && me.gauge >= 1) { me.gauge -= 1; me.boostT = Math.max(me.boostT, BOOST.time); diag?.on('boost'); }
       me.boostWas = keys.boost;
       // Plaques d'accélération (sur la piste principale, au sol)
       const wasPad = me.onPad;
@@ -543,7 +542,11 @@ export default {
       // volant affiché (roues, pilote) = volant filtré de la physique (même lissage)
       me.steer = me.air ? steer * 0.5 : P.sF;
       for (const ev of out.drift) driftEvent(ev, racing);
-      if (out.boostOut && racing) { diag?.on('mini', out.boostOut); me.boostT = Math.max(me.boostT, out.boostOut); }
+      if (out.boostOut && racing) {
+        diag?.on('mini', out.boostOut);
+        me.boostT = Math.max(me.boostT, out.boostOut);
+        me.gauge = Math.min(BOOST_MAX, me.gauge + driftFeed(TUNING.tierBoost, out.boostOut));
+      }
       me.accel = (P.u - u0) / dt;
       // à-coup (jerk, m/s³) : variation de l'accélération (avant + côté), pic qui retombe en 0,5 s (F3 / F4)
       const ay = P.u * P.r;

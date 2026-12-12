@@ -101,7 +101,7 @@ export const TUNING = {
   spinAngle: 1.45, // ≈ 83° : tête-à-queue (ne doit pas arriver en conduite normale)
   // Jauge (secondes de dérapage « pondérées ») et mini-turbos
   tiers: [0.75, 1.6, 2.7], // ≈ 0,6 / 1,2 / 2 s en braquant vers l'intérieur
-  tierBoost: [0.5, 0.95, 1.45], // secondes de turbo à la sortie
+  tierBoost: [0.5, 0.95, 1.9], // secondes de turbo à la sortie (violet 1,45 avant l'audit #5)
   groundW: 13.5, // rad/s : raideur du ressort qui suit le sol (tangage/roulis affichés) ; plus bas = plus doux
   lowSpeed: 3, // m/s : en dessous, modèle cinématique (pas de dérive), mélangé en douceur autour de ce seuil
   subStep: 1 / 240, // pas interne maximal (s) : même résultat à 30, 60 ou 144 images/s

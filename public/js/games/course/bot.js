@@ -7,6 +7,7 @@ import { initRide, placeAt, probe, rideStep, respawn, onPad, CAR_R } from './rid
 import { stepCar, worldVel, setWorldVel } from './drift.js';
 import { critterAt, CRATE_R, CRITTER_R } from './hazards.js';
 import { kartBoost, kartSurface, kartPush, spinStep } from './kart.js';
+import { BOOST } from './boost.js';
 
 export const MAX_SPEED = 430; // mêmes valeurs que dans le jeu (course.js)
 export const GRASS_SPEED = 280;
@@ -123,9 +124,9 @@ export function botStep(b, track, dt, env) {
   else { b.keys.up = b.keys.down = false; b.keys.steer = 0; }
   const dirt = b.surf === 1;
   if (env.racing && onPad(b, track)) b.boostT = Math.max(b.boostT, PAD_TURBO);
-  // jauge de boost (Maj pour les joueurs) : une charge toutes les 4 s, utilisée dans les lignes droites
-  if (env.racing) b.gauge = Math.min(3, b.gauge + dt / 4);
-  if (env.racing && b.boostOK && b.gauge >= 1 && b.straight && b.onRoad && !b.air && b.spinT <= 0 && b.boostT <= 0 && (b.rnd() < 0.02 || (b.scRoute && !b.sc))) { b.gauge -= 1; b.boostT = 1.3; }
+  // jauge de boost (Maj pour les joueurs) : une charge toutes les 8 s (boost.js), utilisée dans les lignes droites
+  if (env.racing) b.gauge = Math.min(BOOST.max, b.gauge + dt / BOOST.recharge);
+  if (env.racing && b.boostOK && b.gauge >= 1 && b.straight && b.onRoad && !b.air && b.spinT <= 0 && b.boostT <= 0 && (b.rnd() < 0.02 || (b.scRoute && !b.sc))) { b.gauge -= 1; b.boostT = BOOST.time; }
   const boosting = b.boostT > 0;
   b.boostT = Math.max(0, b.boostT - dt);
   b.megaT = Math.max(0, b.megaT - dt);
