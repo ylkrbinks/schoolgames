@@ -134,6 +134,20 @@ body.in-game #bg { display: none; }
 #lobby-hint { margin: var(--sp-3) 0; font-weight: 700; }
 #btn-start { font-size: var(--fs-xl); }
 #btn-leave { display: flex; margin: 0 auto; }
+/* ordinateur : deux colonnes (code et joueurs à gauche, choix du jeu et « Lancer » à droite), tout tient sans défiler */
+@media (min-width: 1100px) {
+  #lobby:not(.is-arena) {
+    /* de côté, la place du bouton Accueil (fixe en haut à gauche, 74 px) */
+    width: min(1120px, calc(100% - 2 * 80px)); display: grid; column-gap: var(--sp-5); align-items: start;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); grid-template-rows: auto auto auto 1fr;
+    grid-template-areas: 'head game' 'results game' 'players game' 'leave game';
+  }
+  #lobby .lobby-head { grid-area: head; }
+  #lobby #results { grid-area: results; }
+  #lobby .lobby-players { grid-area: players; }
+  #lobby .lobby-game { grid-area: game; }
+  #lobby #btn-leave { grid-area: leave; margin: 0; justify-self: start; }
+}
 
 ol.results { margin: 0; padding: 0; list-style: none; counter-reset: r; display: grid; gap: var(--sp-2); }
 ol.results li { counter-increment: r; display: flex; align-items: center; gap: 0.7em; padding: 0.45em 0.6em; background: rgba(14, 6, 36, 0.45); border-radius: var(--r-sm); }
