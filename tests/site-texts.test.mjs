@@ -15,5 +15,14 @@ ok(num(desc('fps'), 'cartes') === MAPS.length, `Arène : « ${desc('fps')} » an
 const readme = fs.readFileSync('README.md', 'utf8');
 ok(num(readme.split('\n').find((l) => l.startsWith('| **Turbo**')) || '', 'circuits') === TRACKS.length, `README : le Turbo annonce ${TRACKS.length} circuits`);
 
+// Nom du site : « Cool Games » (l'ancien nom ne doit plus apparaître dans ce que l'on voit)
+const NAME = 'Cool Games';
+const index = fs.readFileSync('public/index.html', 'utf8');
+ok(index.includes(`<title>${NAME}</title>`), `onglet du navigateur : « ${NAME} »`);
+ok(index.includes(`aria-label="${NAME}"`), `logo de l'accueil : « ${NAME} »`);
+ok(readme.startsWith(`# ${NAME}`), `README : titre « ${NAME} »`);
+const old = ['public/index.html', 'public/arene.html', 'public/js/app.js', 'README.md'].filter((f) => /jeux entre potes/i.test(fs.readFileSync(f, 'utf8')));
+ok(old.length === 0, `plus de « Jeux entre potes » ${old.length ? 'dans ' + old.join(', ') : ''}`);
+
 console.log(bad ? `\n${bad} échec(s)` : '\nTextes du site : tout est bon');
 process.exit(bad ? 1 : 0);

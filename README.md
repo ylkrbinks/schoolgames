@@ -1,4 +1,4 @@
-# Jeux entre potes
+# Cool Games
 
 Des petits jeux à plusieurs dans le navigateur, **sans inscription**. On entre d'abord son prénom, puis on a trois choix :
 

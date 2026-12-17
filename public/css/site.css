@@ -1,4 +1,4 @@
-/* Site « Jeux entre potes » : accueil, salon, barre de jeu, fenêtres, messages.
+/* Site « Cool Games » : accueil, salon, barre de jeu, fenêtres, messages.
    Même direction artistique que l'Arène (public/ui/ui-tokens.css), en version simple. */
 body {
   margin: 0; min-height: 100vh;
@@ -23,7 +23,7 @@ body.in-game #bg { display: none; }
 /* ---------- en-tête : logo + prénom ---------- */
 .site-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-5); }
 .site-logo { font-size: clamp(54px, 9vw, 92px); flex-direction: row; align-items: flex-end; flex-wrap: wrap; }
-.site-logo small { flex-basis: 100%; font-size: 0.32em; margin: 0 0 0.45em 0.35em; }
+.site-logo small { flex-basis: 100%; font-size: 0.4em; letter-spacing: 0.3em; margin: 0 0 0.4em 0.3em; }
 .me-chip {
   display: inline-flex; align-items: center; gap: 0.5em; padding: 0.3em 0.9em 0.3em 0.3em; cursor: pointer;
   font: inherit; font-weight: 800; color: var(--white);
