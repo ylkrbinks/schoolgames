@@ -276,6 +276,16 @@ $('btn-quit-game').onclick = () => {
   const r = state.room;
   const host = r && r.hostId === state.me;
   const groupOk = r && (host || !r.public);
+  // seul humain dans la partie (les ordis ne comptent pas) : pas de « groupe », deux sorties claires
+  const alone = r && r.players.filter((p) => p.connected).length <= 1;
+  if (alone) {
+    ask('Quitter la partie ?', (r.public ? 'Retour au salon : la partie s’arrête et tu attends d’autres joueurs.' : 'Retour au salon : tu peux changer de jeu ou inviter des potes.') + ' Retour à l’accueil : tu quittes la partie.', [
+      { label: 'Retour au salon', cls: 'btn--accent', fn: () => net.send({ t: 'stop' }) },
+      { label: 'Retour à l’accueil', fn: () => net.send({ t: 'leave' }) },
+      { label: 'Annuler', cls: 'btn--ghost' },
+    ]);
+    return;
+  }
   ask('Quitter la partie ?', 'Seul : tu reviens à l’accueil et les autres continuent. Avec le groupe : la partie s’arrête et tout le monde revient au salon.', [
     { label: 'Quitter seul', fn: () => net.send({ t: 'leave' }) },
     { label: 'Avec le groupe', cls: 'btn--accent', disabled: !groupOk, note: groupOk ? '' : 'Partie rapide : seul l’hôte peut ramener tout le monde.', fn: () => net.send({ t: 'stop' }) },

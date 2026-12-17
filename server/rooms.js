@@ -350,8 +350,9 @@ export function handleConnection(ws) {
         break;
       }
       case 'stop':
-        // « Quitter avec le groupe » : tout le monde revient au salon (partie rapide : seulement l'hôte).
-        if (room.game && (player.id === room.hostId || !room.public)) room.endGame(null);
+        // « Quitter avec le groupe » : tout le monde revient au salon (partie rapide : seulement l'hôte,
+        // ou le dernier joueur encore connecté, par exemple quand l'hôte vient de partir).
+        if (room.game && (player.id === room.hostId || !room.public || room.connectedCount() <= 1)) room.endGame(null);
         break;
       case 'g':
         if (room.game && room.game.playerIds.includes(player.id)) room.game.onMessage(player.id, msg.d || {});

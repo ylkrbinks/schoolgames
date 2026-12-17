@@ -181,7 +181,7 @@ ol.results li:first-child::before { background: var(--accent); color: var(--text
 .modal-box h2 { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-xl); text-transform: uppercase; color: var(--white); text-shadow: 0 3px 0 var(--outline); margin: 0 0 0.4em; }
 .modal-box p { margin: 0 0 var(--sp-4); line-height: 1.45; }
 .modal-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.modal-actions .btn { flex: 1 1 120px; }
+.modal-actions .btn { flex: 1 1 auto; min-width: 120px; } /* largeur du texte : les libellés longs ne sont jamais coupés */
 
 /* ---------- anciens boutons des jeux (btn primary / small / big / ghost) dans la nouvelle DA ---------- */
 .btn.primary { --b: var(--accent); --b-l: var(--accent-l); --b-d: var(--accent-d); --ink: var(--text-on-accent); --glow: var(--glow-accent); text-shadow: 0 2px 0 rgba(255, 255, 255, 0.45); }
