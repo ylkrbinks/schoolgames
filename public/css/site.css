@@ -164,6 +164,7 @@ body.in-game #bg { display: none; }
   #lobby #btn-leave { grid-area: leave; margin: 0; justify-self: start; }
 }
 
+#btn-again { margin-top: var(--sp-3); }
 ol.results { margin: 0; padding: 0; list-style: none; counter-reset: r; display: grid; gap: var(--sp-2); }
 ol.results li { counter-increment: r; display: flex; align-items: center; gap: 0.7em; padding: 0.45em 0.6em; background: rgba(14, 6, 36, 0.45); border-radius: var(--r-sm); }
 ol.results li::before { content: counter(r); width: 1.8em; height: 1.8em; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); background: var(--ink-600); border: 2px solid var(--outline); }

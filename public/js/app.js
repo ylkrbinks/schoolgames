@@ -456,6 +456,25 @@ function renderLobby() {
       ol.append(li);
     });
     res.append(ol);
+    // Rejouer en un clic : l'hôte relance tout de suite le même jeu ; les autres se mettent prêts
+    if (!r.playing && mine) {
+      const canStart = isHost && n >= g.min && n <= g.max;
+      const again = el('button', 'btn btn--accent btn--lg btn--block btn--play');
+      again.id = 'btn-again';
+      again.innerHTML = canStart
+        ? '<svg class="ico" data-i="play"></svg>Rejouer'
+        : mine.ready
+          ? '<svg class="ico" data-i="check"></svg>Prêt pour la revanche'
+          : `<svg class="ico" data-i="play"></svg><span class="btn-stack">Rejouer<span class="btn-sub">${isHost ? 'je suis prêt' : 'l’hôte voit que tu es prêt'}</span></span>`;
+      if (!canStart && mine.ready) again.disabled = true;
+      again.onclick = () => {
+        sfx.play('confirm');
+        if (canStart) net.send({ t: 'start' });
+        else if (!mine.ready) net.send({ t: 'ready', on: true });
+      };
+      hydrateIcons(again);
+      res.append(again);
+    }
     res.classList.remove('hidden');
   } else {
     res.classList.add('hidden');
