@@ -223,8 +223,8 @@ $('btn-play').onclick = () => {
   const name = pseudo();
   if (!name) return;
   if (picked === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
-  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'quick', gameId: picked, name, token, ...who() });
+  const game = picked;
+  whenOnline(() => net.send({ t: 'quick', gameId: game, name, token, ...who() }), `partie rapide de ${GAMES[game].name}`);
 };
 
 // Paramètres (mêmes réglages que l'Arène)
@@ -241,8 +241,7 @@ for (const [id, k] of [['o-reduce', 'reduce'], ['o-eco', 'eco'], ['o-cb', 'cb']]
 $('btn-create').onclick = () => {
   const name = pseudo();
   if (!name) return;
-  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'create', name, token, ...who() });
+  whenOnline(() => net.send({ t: 'create', name, token, ...who() }), 'création de la partie privée');
 };
 
 function join() {
@@ -250,8 +249,7 @@ function join() {
   if (!name) return;
   const code = $('code').value.trim();
   if (!/^\d{5}$/.test(code)) { toast('Le code fait 5 chiffres.'); $('code').focus(); return; }
-  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'join', code, name, token, ...who() });
+  whenOnline(() => net.send({ t: 'join', code, name, token, ...who() }), `partie ${code}`);
 }
 $('btn-join').onclick = join;
 $('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 5); });
@@ -575,21 +573,64 @@ net.onOpen(() => {
   }
 });
 
-let slowTimer;
+// ---------- réveil du serveur ----------
+// Hébergement gratuit : le serveur s'endort sans joueurs et met 30 à 60 s à se réveiller.
+// Une carte d'attente s'affiche si la connexion tarde ; l'action demandée (jouer, créer, rejoindre) part dès qu'il répond.
+const wake = { since: 0, shown: false, everOk: false, pending: null, timer: 0, tick: 0 };
+function whenOnline(fn, label) {
+  if (net.isConnected()) return fn();
+  wake.pending = { fn, label };
+  showWake();
+}
+function showWake() {
+  wake.shown = true;
+  $('wake').classList.remove('hidden');
+  $('wake-title').textContent = wake.everOk ? 'Connexion perdue, on se reconnecte…' : 'Le serveur se réveille…';
+  $('wake-text').textContent = wake.everOk
+    ? 'Vérifie ta connexion internet. Si le serveur vient de redémarrer, il revient en quelques secondes.'
+    : 'Le site est hébergé gratuitement : quand personne ne joue, le serveur s’endort. Il se réveille en 30 à 60 secondes.';
+  $('wake-next').classList.toggle('hidden', !wake.pending);
+  $('wake-cancel').classList.toggle('hidden', !wake.pending);
+  if (wake.pending) $('wake-next').textContent = `Ensuite : ${wake.pending.label}`;
+  updateWake();
+  clearInterval(wake.tick);
+  wake.tick = setInterval(updateWake, 250);
+}
+function updateWake() {
+  const s = (Date.now() - wake.since) / 1000;
+  $('wake-time').textContent = `${Math.floor(s)} s`;
+  // barre qui avance vite puis ralentit (on ne sait pas exactement quand il répondra)
+  $('wake-fill').style.width = `${Math.round(100 * (1 - Math.exp(-s / 25)))}%`;
+}
+function hideWake() {
+  wake.shown = false;
+  clearInterval(wake.tick);
+  $('wake').classList.add('hidden');
+}
+$('wake-cancel').onclick = () => { wake.pending = null; sfx.play('back'); showWake(); };
 net.onStatus((s) => {
   const st = $('status');
-  clearTimeout(slowTimer);
-  if (s === 'ok') { st.classList.add('hidden'); return; }
+  if (s !== 'connecting') { clearTimeout(wake.timer); wake.timer = 0; }
+  if (s === 'ok') {
+    wake.everOk = true;
+    wake.since = 0;
+    st.classList.add('hidden');
+    hideWake();
+    const p = wake.pending;
+    wake.pending = null;
+    p?.fn();
+    return;
+  }
   if (s === 'replaced') {
+    hideWake();
     st.textContent = 'Tu as ouvert le jeu dans un autre onglet.';
     st.classList.remove('hidden');
     return;
   }
-  st.textContent = 'Connexion au serveur…';
-  st.classList.remove('hidden');
-  slowTimer = setTimeout(() => {
-    st.textContent = 'Le serveur se réveille, ça peut prendre jusqu’à une minute…';
-  }, 4000);
+  // connexion en cours : la carte n'apparaît que si ça tarde (ou tout de suite si une action attend)
+  if (!wake.since) wake.since = Date.now();
+  if (wake.shown || wake.pending) showWake();
+  else if (!wake.timer) wake.timer = setTimeout(() => { wake.timer = 0; showWake(); }, 1500); // chaque nouvel essai ne relance pas l'attente
 });
 
 if (intent) {

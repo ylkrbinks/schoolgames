@@ -193,6 +193,22 @@ ol.results li:first-child::before { background: var(--accent); color: var(--text
 .loading { color: var(--text-dim); padding: 24px; font-weight: 700; }
 
 /* ---------- messages ---------- */
+.wake {
+  position: fixed; left: 0; right: 0; top: max(12px, env(safe-area-inset-top)); z-index: 92; width: min(460px, calc(100vw - 24px));
+  display: flex; gap: var(--sp-3); align-items: flex-start; margin: 0 auto !important; padding: var(--sp-3) var(--sp-4); animation: pop-in 260ms var(--ease-back);
+}
+.wake { background: linear-gradient(180deg, #2e1a66, #170b36) !important; }
+.wake-body { flex: 1; min-width: 0; display: grid; gap: 0.45em; }
+.wake-body b { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-lg); text-transform: uppercase; color: var(--white); text-shadow: 0 2px 0 var(--outline); }
+.wake-body p { margin: 0; font-size: var(--fs-sm); line-height: 1.4; }
+.wake-bar { height: 12px; border-radius: var(--r-pill); background: var(--ink-900); border: 2px solid var(--outline); overflow: hidden; }
+.wake-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: inherit; transition: width 250ms linear; }
+.wake-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-sm); }
+.wake-next { flex: 1; font-weight: 700; color: var(--accent-l); }
+.wake-ico { flex: none; width: 2.6em; height: 2.6em; border-radius: 50%; background: var(--ink-900); border: 2px solid var(--outline); position: relative; font-family: var(--font-display); color: var(--secondary-l); }
+.wake-ico span { position: absolute; left: 45%; top: 45%; animation: wake-z 2.4s ease-in infinite; opacity: 0; }
+.wake-ico span:nth-child(2) { animation-delay: 0.8s; } .wake-ico span:nth-child(3) { animation-delay: 1.6s; }
+@keyframes wake-z { 0% { opacity: 0; transform: translate(-50%, 20%) scale(0.6); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(40%, -110%) scale(1.15); } }
 .status {
   position: fixed; top: 0; left: 0; right: 0; z-index: 90; text-align: center; padding: 0.55em; font-weight: 700;
   background: var(--accent); color: var(--text-on-accent); border-bottom: var(--bw) solid var(--outline);
