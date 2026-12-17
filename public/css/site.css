@@ -202,3 +202,7 @@ ol.results li:first-child::before { background: var(--accent); color: var(--text
   .site-home { position: absolute; }
   .screen { padding-top: calc(max(14px, env(safe-area-inset-top)) + 64px); }
 }
+
+/* Jeu qui demande clavier et souris, vu depuis un écran tactile : grisé, non choisissable */
+.pick.is-off, .game-card.is-off { opacity: 0.5; filter: saturate(0.4); }
+.pick.is-off:hover, .game-card.is-off:hover { transform: none; }

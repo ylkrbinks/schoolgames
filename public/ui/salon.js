@@ -20,7 +20,8 @@ const COUNT_FROM = 5; // le grand compte à rebours couvre les 5 dernières seco
 let portraitsMod = null; // chargé à la demande (moteur 3D)
 
 // send(msg) : envoie au serveur ; onLeave() : quitter ; onCopy() : copier le lien ; onOtherGame() : choisir un autre jeu (sinon absent)
-export function mountSalon(root, { send, onLeave, onCopy, onOtherGame }) {
+// deviceNote() : texte si cet appareil ne peut pas jouer à l'Arène (téléphone sans souris), sinon null.
+export function mountSalon(root, { send, onLeave, onCopy, onOtherGame, deviceNote = () => null }) {
   root.innerHTML = `
     <header class="sal-top">
       <button class="btn-icon btn-icon--round back" id="sal-back" data-sfx="back" aria-label="Quitter le salon"><svg class="ico" data-i="back"></svg></button>
@@ -182,6 +183,7 @@ export function mountSalon(root, { send, onLeave, onCopy, onOtherGame }) {
   function toggleReady() {
     const m = mine();
     if (!m || room.playing) return;
+    if (deviceNote() && !m.ready) return; // appareil qui ne peut pas jouer : on peut seulement annuler
     sfx.play(m.ready ? 'back' : 'confirm');
     send({ t: 'ready', on: !m.ready });
   }
@@ -202,10 +204,12 @@ export function mountSalon(root, { send, onLeave, onCopy, onOtherGame }) {
     b.innerHTML = m?.ready
       ? `${icon('check')}<span class="btn-stack">Prêt !<span class="btn-sub">appuie pour annuler</span></span>`
       : `${icon('play')}<span class="btn-stack">Prêt<span class="btn-sub">${ready}/${n} joueurs prêts</span></span>`;
-    b.disabled = room.playing;
+    const note = deviceNote();
+    b.disabled = room.playing || (!!note && !m?.ready);
     $('#sal-force').classList.toggle('hidden', !isHost() || room.playing || n < min || n > max);
     let hint;
-    if (room.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
+    if (note) hint = note;
+    else if (room.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
     else if (n > max) hint = `${MODES[room.options?.mode]?.name ?? 'Ce mode'} se joue à ${max} maximum : changez de mode.`;
     else if (deadline && !counting()) hint = `Lancement automatique dans ${Math.ceil((deadline - Date.now()) / 1000)} s`;
     else if (room.public && n < 2) hint = 'En attente d’autres joueurs…';

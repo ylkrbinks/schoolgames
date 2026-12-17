@@ -179,8 +179,14 @@ bindTabs(tabList, (id) => {
 openTab = (id) => tabList.querySelector(`[data-tab="${id}"]`).click();
 if (/^\d{5}$/.test(hashCode) && localStorage.getItem('pseudo')) openTab('amis');
 
+// Jeux qui demandent un clavier et une souris : sur un écran tactile sans souris, on les grise.
+const PC_ONLY = new Set(['fps']);
+const TOUCH_ONLY = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+const offHere = (id) => TOUCH_ONLY && PC_ONLY.has(id);
+const PC_ONLY_MSG = (id) => `${id === 'fps' ? 'L’Arène' : GAMES[id].name} se joue au clavier et à la souris\u00a0: ouvre le site sur un ordinateur.`;
+
 // Jouer : on choisit un jeu, puis le gros bouton lance une partie rapide
-let picked = GAMES[localStorage.getItem('site-game')] ? localStorage.getItem('site-game') : 'cartes';
+let picked = GAMES[localStorage.getItem('site-game')] && !offHere(localStorage.getItem('site-game')) ? localStorage.getItem('site-game') : 'cartes';
 const picks = {};
 function pick(id) {
   picked = id;
@@ -191,14 +197,20 @@ function pick(id) {
 for (const [id, g] of Object.entries(GAMES)) {
   const b = el('button', 'pick');
   b.setAttribute('role', 'radio');
-  b.append(icon(id), el('b', null, g.name), el('span', null, g.players + ' joueurs'));
-  b.onclick = () => pick(id);
-  b.ondblclick = () => $('btn-play').click();
+  b.append(icon(id), el('b', null, g.name), el('span', null, g.players + ' joueurs' + (offHere(id) ? ' · sur ordinateur' : '')));
+  if (offHere(id)) {
+    b.classList.add('is-off');
+    b.setAttribute('aria-disabled', 'true');
+    b.onclick = () => toast(PC_ONLY_MSG(id), 4000);
+  } else {
+    b.onclick = () => pick(id);
+    b.ondblclick = () => $('btn-play').click();
+  }
   picks[id] = b;
   $('quick-list').append(b);
 }
 $('quick-list').addEventListener('keydown', (e) => {
-  const ids = Object.keys(GAMES);
+  const ids = Object.keys(GAMES).filter((id) => !offHere(id));
   const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (!d) return;
   e.preventDefault();
@@ -279,6 +291,7 @@ const salon = mountSalon($('salon'), {
   send: (m) => net.send(m),
   onLeave: () => net.send({ t: 'leave' }),
   onCopy: () => $('btn-copy').onclick(),
+  deviceNote: () => (offHere('fps') ? PC_ONLY_MSG('fps') : null),
   onOtherGame: fromArena() ? null : () => net.send({ t: 'select', gameId: 'cartes' }),
 });
 net.on('chat', (m) => salon.chat(m));
@@ -291,6 +304,8 @@ function renderLobby() {
   $('btn-home').classList.toggle('hidden', arena); // le salon de l'Arène a son propre bouton retour
   $('salon').classList.toggle('hidden', !arena);
   if (arena) {
+    // un hôte sur ordinateur a choisi l'Arène alors que je suis sur téléphone : je suis prévenu une fois
+    if (offHere('fps') && !renderLobby.warned) { renderLobby.warned = true; toast(PC_ONLY_MSG('fps'), 5000); }
     // « Rejouer » cliqué à la fin de la partie : on revient au salon déjà prêt
     if (!r.playing && sessionStorage.getItem('arena-replay')) {
       sessionStorage.removeItem('arena-replay');
@@ -322,10 +337,14 @@ function renderLobby() {
   gl.replaceChildren();
   for (const [id, g] of Object.entries(GAMES)) {
     if (r.public && r.gameId !== id) continue; // partie rapide : le jeu est fixé
-    const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : ''));
+    const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : '') + (offHere(id) ? ' is-off' : ''));
     card.disabled = !isHost || r.public;
-    card.append(icon(id), el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
+    card.append(icon(id), el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : g.players + ' joueurs'), el('span', 'desc', g.desc));
     card.onclick = () => net.send({ t: 'select', gameId: id });
+    if (offHere(id)) { // grisée mais appuyable : un appui explique pourquoi
+      card.setAttribute('aria-disabled', 'true');
+      card.onclick = () => toast(PC_ONLY_MSG(id), 4000);
+    }
     gl.append(card);
   }
 
