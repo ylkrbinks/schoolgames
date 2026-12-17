@@ -96,6 +96,7 @@ console.log('1 bis. Niveau de l\'ordinateur');
   ok(g.botLevel === 'normal', "seul l'hôte choisit le niveau");
   g.onMessage('a', { a: 'level', v: 'impossible' });
   g.onMessage('a', { a: 'level', v: '__proto__' });
+  g.onMessage('a', { a: 'level', v: ['facile'] });
   ok(g.botLevel === 'normal', 'niveau inconnu ignoré');
   g.onMessage('a', { a: 'level', v: 'facile' });
   ok(g.botLevel === 'facile' && of(sent, 'vote').at(-1).level === 'facile', 'Facile choisi et annoncé à tous');

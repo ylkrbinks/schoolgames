@@ -344,7 +344,7 @@ export class CourseGame {
         this.botCount = n;
         this.sendVote();
       } else if (d.a === 'level' && id === this.room.hostId) {
-        if (!Object.hasOwn(BOT_LEVELS, d.v)) return;
+        if (typeof d.v !== 'string' || !Object.hasOwn(BOT_LEVELS, d.v)) return; // un texte seulement (pas un tableau)
         this.botLevel = d.v;
         this.sendVote();
       }
