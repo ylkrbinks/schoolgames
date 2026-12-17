@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { handleConnection } from './rooms.js';
+import { originOf } from './origin.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -16,6 +17,7 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
@@ -61,10 +63,16 @@ const server = http.createServer((req, res) => {
   const ext = path.extname(full);
   const type = TYPES[ext] || 'application/octet-stream';
   const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && COMPRESS.has(ext);
-  readFile(full, gzipOk, (err, data) => {
+  // Les pages HTML portent %ORIGIN% (aperçu des liens : l'image doit avoir une adresse complète).
+  const isHtml = ext === '.html';
+  readFile(full, gzipOk && !isHtml, (err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Page introuvable');
       return;
+    }
+    if (isHtml) {
+      data = Buffer.from(data.toString('utf8').replaceAll('%ORIGIN%', originOf(req)));
+      if (gzipOk) data = zlib.gzipSync(data, { level: 6 });
     }
     const headers = { 'Content-Type': type, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' };
     if (gzipOk) headers['Content-Encoding'] = 'gzip';
