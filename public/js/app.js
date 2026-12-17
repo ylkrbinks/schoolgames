@@ -304,7 +304,51 @@ const salon = mountSalon($('salon'), {
   deviceNote: () => (offHere('fps') ? PC_ONLY_MSG('fps') : null),
   onOtherGame: fromArena() ? null : () => net.send({ t: 'select', gameId: 'cartes' }),
 });
-net.on('chat', (m) => salon.chat(m));
+net.on('chat', (m) => { salon.chat(m); lobbyChat(m); });
+
+// ---------- chat et « Prêt » du salon (Chromo, Bombe, Turbo ; l'Arène a son propre salon) ----------
+const LOBBY_QUICK = ['Salut !', 'Prêt ?', 'On y va !', 'GG'];
+$('lobby-quick').replaceChildren(...LOBBY_QUICK.map((q) => { const b = el('button', 'chip sal-q', q); b.type = 'button'; b.dataset.q = q; return b; }));
+function lobbyLine(l) {
+  const li = el('li');
+  if (l.sys) { li.className = 'is-sys'; li.textContent = l.text; }
+  else {
+    const players = state.room?.players ?? [];
+    const i = players.findIndex((p) => p.id === l.id);
+    const b = el('b', null, l.name);
+    if (i >= 0) b.style.color = SEAT_COLORS[i % SEAT_COLORS.length];
+    if (l.id === state.me) li.className = 'is-me';
+    li.append(b, document.createTextNode(' ' + l.text));
+  }
+  const box = $('lobby-msgs');
+  box.append(li);
+  while (box.children.length > 40) box.firstChild.remove();
+  box.scrollTop = box.scrollHeight;
+  $('lobby-quick').classList.toggle('is-quiet', box.querySelector('li:not(.is-sys)') != null);
+}
+function lobbyChat(m) {
+  if (m.lines) { $('lobby-msgs').replaceChildren(); m.lines.forEach(lobbyLine); }
+  if (m.line) {
+    lobbyLine(m.line);
+    if (!m.line.sys && m.line.id !== state.me && state.room?.gameId !== 'fps' && !$('lobby').classList.contains('hidden')) sfx.play('tick');
+  }
+}
+const lobbySay = (text) => { text = text.trim(); if (text) net.send({ t: 'chat', text }); };
+$('lobby-say').onsubmit = (e) => { e.preventDefault(); lobbySay($('lobby-input').value); $('lobby-input').value = ''; };
+$('lobby-quick').onclick = (e) => { const q = e.target.closest('.sal-q'); if (q) { sfx.play('tick'); lobbySay(q.dataset.q); } };
+$('btn-ready').onclick = () => {
+  const mine = state.room?.players.find((p) => p.id === state.me);
+  if (!mine || state.room.playing) return;
+  sfx.play(mine.ready ? 'back' : 'confirm');
+  net.send({ t: 'ready', on: !mine.ready });
+};
+// compte à rebours affiché dans l'indication du salon (lancement auto ou tout le monde prêt)
+let lobbyDeadline = 0;
+setInterval(() => {
+  if (!lobbyDeadline || $('lobby').classList.contains('hidden')) return;
+  const left = Math.max(0, Math.ceil((lobbyDeadline - Date.now()) / 1000));
+  $('lobby-hint').textContent = `Lancement dans ${left} s`;
+}, 250);
 
 function renderLobby() {
   const r = state.room;
@@ -337,6 +381,7 @@ function renderLobby() {
     av.style.background = SEAT_COLORS[i % SEAT_COLORS.length];
     li.append(av);
     li.append(el('span', 'pname', p.name));
+    if (p.ready && !r.playing) li.append(el('span', 'tag ok', 'prêt'));
     if (p.id === r.hostId) li.append(el('span', 'tag', 'hôte'));
     if (p.id === state.me) li.append(el('span', 'tag me', 'toi'));
     if (!p.connected) li.append(el('span', 'tag', 'déconnecté'));
@@ -380,9 +425,22 @@ function renderLobby() {
   const g = { ...GAMES[r.gameId], ...(r.limits || {}) };
   const n = r.players.filter((p) => p.connected).length;
   $('btn-start').classList.toggle('hidden', !isHost || r.playing);
+  const mine = r.players.find((p) => p.id === state.me);
+  const nReady = r.players.filter((p) => p.connected && p.ready).length;
+  const rb = $('btn-ready');
+  rb.classList.toggle('hidden', r.playing || !mine);
+  rb.classList.toggle('btn--green', !!mine?.ready);
+  rb.classList.toggle('btn--secondary', !mine?.ready);
+  rb.classList.toggle('is-ready', !!mine?.ready);
+  rb.innerHTML = mine?.ready
+    ? `<svg class="ico" data-i="check"></svg><span class="btn-stack">Prêt !<span class="btn-sub">appuie pour annuler</span></span>`
+    : `<svg class="ico" data-i="check"></svg><span class="btn-stack">Prêt<span class="btn-sub">${nReady}/${n} prêts</span></span>`;
+  hydrateIcons(rb);
+  lobbyDeadline = !r.playing && r.autoAt > 0 ? Date.now() + r.autoAt : 0;
   let hint = '';
   if (r.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
-  else if (r.public && r.autoAt > 0) hint = `Lancement automatique dans ${Math.ceil(r.autoAt / 1000)} s`;
+  else if (lobbyDeadline) hint = `Lancement dans ${Math.ceil(r.autoAt / 1000)} s`;
+  else if (nReady > 0 && nReady < n) hint = `${nReady}/${n} prêts : la partie démarre quand tout le monde est prêt${isHost ? ' (ou lance-la)' : ''}.`;
   else if (r.public && n < 2) hint = 'En attente d’autres joueurs… (l’hôte peut lancer seul pour s’entraîner)';
   else if (!isHost) hint = "En attente de l'hôte pour lancer la partie.";
   else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code !`;
@@ -441,14 +499,6 @@ net.on('joined', (m) => {
   history.replaceState(null, '', '#' + m.code);
 });
 
-// Compte à rebours de la partie rapide (mis à jour chaque seconde)
-let autoDeadline = 0;
-setInterval(() => {
-  if (!state.room || state.game || !state.room.public || !autoDeadline) return;
-  const left = Math.max(0, Math.ceil((autoDeadline - Date.now()) / 1000));
-  if (!state.room.playing) $('lobby-hint').textContent = `Lancement automatique dans ${left} s`;
-}, 250);
-
 net.on('room', (m) => {
   state.room = m;
   if (selectFps && m.hostId === state.me) {
@@ -461,7 +511,6 @@ net.on('room', (m) => {
     }
   }
   if (m.playing && m.gameId === 'fps' && m.gamePlayers.includes(state.me)) rememberArena(m);
-  autoDeadline = m.autoAt > 0 ? Date.now() + m.autoAt : 0;
   const inGame = m.playing && m.gamePlayers.includes(state.me);
   if (inGame) {
     if (!state.game) mountGame(m.gameId);

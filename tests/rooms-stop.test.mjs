@@ -30,6 +30,15 @@ ok(playing(C) === true, 'partie privée lancée');
 C.say({ t: 'stop' });
 ok(playing(C) === false, 'retour au salon');
 
-for (const w of [A, B, C]) w.emit('close');
+console.log('Salon : « Prêt » et changement de jeu');
+const D = sock();
+D.say({ t: 'join', code: [...C.got].find((m) => m.t === 'joined').code, name: 'Dan', token: 'dddddddd1' });
+const ready = (w, name) => [...w.got].reverse().find((m) => m.t === 'room')?.players.find((p) => p.name === name)?.ready;
+D.say({ t: 'ready', on: true });
+ok(ready(C, 'Dan') === true, "l'invité se déclare prêt");
+C.say({ t: 'select', gameId: 'cartes' });
+ok(ready(C, 'Dan') === false, "l'hôte change de jeu : chacun revalide");
+
+for (const w of [A, B, C, D]) w.emit('close');
 console.log(fails ? `\n${fails} échec(s)` : '\nSalle : tout est bon');
 process.exit(fails ? 1 : 0);

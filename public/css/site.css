@@ -116,6 +116,7 @@ body.in-game #bg { display: none; }
 .pname { font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-family: var(--font-display); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; padding: 0.2em 0.7em; border-radius: var(--r-pill); background: var(--ink-600); border: 2px solid var(--outline); color: var(--ink-100); }
 .tag.me { background: var(--accent); color: var(--text-on-accent); }
+.tag.ok { background: var(--green); color: #063a1a; }
 
 .game-list { display: grid; gap: var(--sp-2); }
 .game-card {
@@ -132,20 +133,34 @@ body.in-game #bg { display: none; }
 .game-card .desc { grid-column: 2 / -1; color: var(--text-dim); font-size: var(--fs-sm); }
 .game-card.selected { background: linear-gradient(180deg, rgba(123, 47, 247, 0.55), rgba(74, 20, 168, 0.55)); box-shadow: 0 0 0 3px var(--primary-l) inset, var(--glow-primary); }
 #lobby-hint { margin: var(--sp-3) 0; font-weight: 700; }
-#btn-start { font-size: var(--fs-xl); }
+#btn-start { font-size: var(--fs-xl); flex: 1 1 12em; }
+/* « Prêt » à côté de « Lancer la partie » (ou seul pour les invités) */
+.lobby-go { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: stretch; }
+#btn-ready { flex: 1 1 10em; justify-content: center; }
+#btn-ready .btn-sub { white-space: nowrap; }
+/* chat du salon : mêmes bulles que le salon de l'Arène */
+.lobby-chat { display: grid; gap: var(--sp-2); }
+.lobby-chat .ribbon { justify-self: start; }
+.lobby-chat .sal-msgs { min-height: 4.5em; max-height: 9.5em; }
+.lobby-chat .sal-q {
+  display: inline-flex; align-items: center; padding: 0.35em 0.8em; white-space: nowrap; font: inherit; font-weight: 700; color: var(--white);
+  background: rgba(23, 11, 54, 0.7); border: 2px solid var(--outline); border-radius: var(--r-pill);
+  cursor: pointer; font-size: var(--fs-xs); transition: transform var(--t-fast) var(--ease-out), background var(--t-fast); }
+.lobby-chat .sal-q:hover { background: var(--primary); transform: translateY(-2px); }
 #btn-leave { display: flex; margin: 0 auto; }
 /* ordinateur : deux colonnes (code et joueurs à gauche, choix du jeu et « Lancer » à droite), tout tient sans défiler */
 @media (min-width: 1100px) {
   #lobby:not(.is-arena) {
     /* de côté, la place du bouton Accueil (fixe en haut à gauche, 74 px) */
     width: min(1120px, calc(100% - 2 * 80px)); display: grid; column-gap: var(--sp-5); align-items: start;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); grid-template-rows: auto auto auto 1fr;
-    grid-template-areas: 'head game' 'results game' 'players game' 'leave game';
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas: 'head game' 'results game' 'players game' 'chat game' 'leave game';
   }
   #lobby .lobby-head { grid-area: head; }
   #lobby #results { grid-area: results; }
   #lobby .lobby-players { grid-area: players; }
   #lobby .lobby-game { grid-area: game; }
+  #lobby .lobby-chat { grid-area: chat; }
   #lobby #btn-leave { grid-area: leave; margin: 0; justify-self: start; }
 }
 

@@ -121,7 +121,20 @@
       <div id="game-list" class="game-list"></div>
       <div id="game-options" class="game-options hidden"></div>
       <p id="lobby-hint" class="muted center"></p>
-      <button id="btn-start" class="btn btn--accent btn--xl btn--block btn--play hidden" data-sfx="confirm"><svg class="ico" data-i="play"></svg>Lancer la partie</button>
+      <div class="lobby-go">
+        <button id="btn-ready" class="btn btn--secondary btn--lg hidden"></button>
+        <button id="btn-start" class="btn btn--accent btn--xl btn--play hidden" data-sfx="confirm"><svg class="ico" data-i="play"></svg>Lancer la partie</button>
+      </div>
+    </div>
+
+    <div class="panel lobby-chat" aria-label="Chat du salon">
+      <div class="ribbon"><svg class="ico" data-i="chat"></svg>Chat</div>
+      <ol id="lobby-msgs" class="sal-msgs" aria-live="polite"></ol>
+      <div id="lobby-quick" class="sal-quick"></div>
+      <form id="lobby-say" class="sal-say" autocomplete="off">
+        <input class="field" id="lobby-input" maxlength="120" placeholder="Écris un message…" aria-label="Message">
+        <button class="btn btn--sm" aria-label="Envoyer"><svg class="ico" data-i="next"></svg></button>
+      </form>
     </div>
 
     <button id="btn-leave" class="btn btn--ghost btn--sm" data-sfx="back"><svg class="ico" data-i="back"></svg>Quitter</button>

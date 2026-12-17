@@ -303,7 +303,7 @@ export function handleConnection(ws) {
       }
       case 'select':
         if (player.id === room.hostId && !room.game && !room.public && GAMES[msg.gameId]) {
-          if (room.gameId !== msg.gameId) room.options = defaultOptions(msg.gameId);
+          if (room.gameId !== msg.gameId) { room.options = defaultOptions(msg.gameId); room.unready(); } // autre jeu : chacun revalide
           room.gameId = msg.gameId;
           room.sync();
         }
