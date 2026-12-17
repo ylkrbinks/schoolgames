@@ -21,7 +21,7 @@ import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
 import { topBonus, rechargeMul } from './course/catchup.js';
 import { BOOST, driftFeed } from './course/boost.js';
-import { gridSlot, lapStep } from './course/bot.js';
+import { gridSlot, lapStep, BOT_LEVELS } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
 import { nearest } from './course/tracks.js';
@@ -308,7 +308,7 @@ export default {
     let music = null;
     let spec = null, specT = 0; // spectateur après l'arrivée : kart suivi
     let quality = 1, perfT = 0, perfN = 0, perfGood = 0; // qualité adaptative (résolution)
-    let voteState = null, voteTimer = 0, testVoted = false;
+    let voteState = null, voteTimer = 0, testVoted = false, levelSent = false;
     let raf = 0, last = 0, sendTimer = 0, bigTimer = 0, bigText = '';
     let podium = null, podiumEnd = 0, podiumSec = -1;
     // Touches horodatées, pas de physique sur une grille fixe de 1/60 s : même suite d'appuis = même trajectoire,
@@ -1676,6 +1676,27 @@ export default {
         botRow.append(el('span', null, 'Adversaires ordinateur'), inp, out);
       } else botRow.append(el('span', null, v.bots ? `Adversaires ordinateur : ${v.bots}` : "Pas d'adversaire ordinateur"));
       card.append(botRow);
+      // niveau de l'ordinateur : l'hôte choisit (mémorisé pour ses prochaines parties), les autres le voient
+      if (v.bots > 0 || (v.host === api.me && v.maxBots > 0)) {
+        const lvRow = el('div', 'bots levels');
+        const cur = BOT_LEVELS[v.level] ? v.level : 'normal';
+        lvRow.append(el('span', null, 'Niveau'));
+        if (v.host === api.me) {
+          const seg = el('div', 'seg');
+          seg.setAttribute('role', 'radiogroup');
+          seg.setAttribute('aria-label', "Niveau de l'ordinateur");
+          for (const [k, L] of Object.entries(BOT_LEVELS)) {
+            const b = el('button', k === cur ? 'on' : '', L.label);
+            b.type = 'button';
+            b.setAttribute('role', 'radio');
+            b.setAttribute('aria-checked', String(k === cur));
+            b.addEventListener('click', () => { localStorage.setItem('turbo-bot-level', k); api.send({ a: 'level', v: k }); });
+            seg.append(b);
+          }
+          lvRow.append(seg);
+        } else lvRow.append(el('b', null, BOT_LEVELS[cur].label));
+        card.append(lvRow);
+      }
       voteBox.replaceChildren(card);
       const tick = () => {
         const left = Math.max(0, Math.ceil((v.endsIn - (Date.now() - v.recvAt)) / 1000));
@@ -1695,6 +1716,13 @@ export default {
           voteBox.hidden = false;
           // en test seulement : ?track=N vote tout seul, ?bots=N règle l'ordinateur
           // (et en mode diagnostic : vote « Au hasard » si aucun circuit n'est donné)
+          // l'hôte retrouve le niveau d'ordinateur qu'il avait choisi la dernière fois
+          if (d.host === api.me && !levelSent) {
+            levelSent = true;
+            const q = new URLSearchParams(location.search);
+            const want = (TEST || DIAG) && q.has('level') ? q.get('level') : localStorage.getItem('turbo-bot-level');
+            if (want && BOT_LEVELS[want] && want !== d.level) api.send({ a: 'level', v: want });
+          }
           if ((TEST || DIAG) && !testVoted) {
             testVoted = true;
             const q = new URLSearchParams(location.search);

@@ -793,6 +793,12 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-vote .bots { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font: 700 0.95rem var(--font-body); color: var(--text-dim); }
 .t-vote .bots output { color: var(--accent); font-weight: 800; min-width: 1.2em; }
 .t-vote .bots input { max-width: 240px; accent-color: var(--accent); }
+.t-vote .levels b { color: var(--accent); font-weight: 800; }
+.t-vote .seg { display: inline-flex; border: var(--bw, 3px) solid var(--outline); border-radius: var(--r-pill); overflow: hidden; background: var(--ink-900); }
+.t-vote .seg button { appearance: none; border: 0; margin: 0; padding: 6px 14px; min-height: 36px; font: 800 0.9rem var(--font-body); color: var(--text-dim); background: transparent; cursor: pointer; }
+.t-vote .seg button + button { border-left: 2px solid var(--outline); }
+.t-vote .seg button.on { color: var(--outline); background: var(--accent); }
+.t-vote .seg button:focus-visible { outline: 3px solid var(--accent-l); outline-offset: -3px; }
 @media (max-width: 600px) { .t-vote .tracks { grid-template-columns: repeat(2, 1fr); } .t-vote .card { padding: 16px; } }
 
 /* Turbo : mode diagnostic (?diag) */
