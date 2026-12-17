@@ -22,10 +22,11 @@ const TYPES = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 // Fichiers texte compressés (gzip) une seule fois puis gardés en mémoire.
-const COMPRESS = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt']);
+const COMPRESS = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt', '.webmanifest']);
 const cache = new Map();
 function readFile(full, gzip, cb) {
   fs.stat(full, (err, st) => {

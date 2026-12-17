@@ -641,3 +641,8 @@ if (intent) {
   show('home');
 }
 net.connect();
+
+// Appli installable : service worker minimal (voir sw.js ; il ne garde pas le jeu en cache)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
