@@ -133,21 +133,27 @@
 
   <!-- Salon d'attente -->
   <main id="lobby" class="screen hidden">
-    <div class="panel panel--accent lobby-head">
+    <header class="lobby-top"><h1 class="game-logo site-logo" aria-label="Cool Games">COOL<small>GAMES</small></h1></header>
+    <div class="panel lobby-head">
       <div id="lobby-kind" class="muted">Code de la partie : donne-le à tes potes</div>
-      <div id="lobby-code" class="big-code"></div>
+      <div id="lobby-code" class="keys keys--big big-code"></div>
       <button id="btn-copy" class="btn btn--secondary btn--sm"><svg class="ico" data-i="copy"></svg>Copier le lien</button>
     </div>
 
-    <div id="results" class="panel panel--green hidden"></div>
+    <div id="results" class="panel hidden"></div>
 
     <div class="panel lobby-players">
       <div class="ribbon"><svg class="ico" data-i="users"></svg>Joueurs <span id="player-count"></span></div>
       <ul id="player-list" class="player-list"></ul>
     </div>
 
-    <div class="panel panel--pink lobby-game">
-      <div class="ribbon"><svg class="ico" data-i="play"></svg>Jeu</div>
+    <div class="lobby-game">
+      <div class="lobby-stage">
+        <div class="lobby-shot-wrap"><div id="lobby-shot" class="lobby-shot"></div></div>
+        <div class="pedestal lobby-pedestal" aria-hidden="true"></div>
+        <h2 id="lobby-game-name" class="lobby-game-name"></h2>
+        <p id="lobby-game-desc" class="muted"></p>
+      </div>
       <div id="game-list" class="game-list"></div>
       <div id="game-options" class="game-options hidden"></div>
       <p id="lobby-hint" class="muted center"></p>

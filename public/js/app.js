@@ -15,13 +15,6 @@ hydrateIcons();
 for (const id of ['home', 'lobby', 'modal']) bindSounds(document.getElementById(id));
 bindSounds(document.querySelector('.game-bar'));
 
-// Pictogrammes des jeux (traits simples, pas d'emoji)
-const ICONS = {
-  cartes: '<svg viewBox="0 0 32 32"><rect x="5" y="7" width="13" height="19" rx="2" transform="rotate(-10 11 16)"/><rect x="14" y="6" width="13" height="19" rx="2" transform="rotate(8 20 15)"/></svg>',
-  bombe: '<svg viewBox="0 0 32 32"><circle cx="14" cy="19" r="9"/><path d="M19.5 12.5q3-6 8-5"/><path d="M27 3v2M30 6h-2M29.5 3.5l-1.2 1.2"/></svg>',
-  course: '<svg viewBox="0 0 32 32"><path d="M7 28V5"/><path d="M7 6h18l-4 5 4 5H7"/></svg>',
-  fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
-};
 const GAMES = {
   // partie rapide : 2 à 8 (pas d'ordinateurs) ; partie privée : 1 à 8, contre l'ordinateur si on veut (priv)
   cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
@@ -96,7 +89,7 @@ function show(screen) {
     const end = (e) => { if (e.target !== sc) return; sc.classList.remove('screen-in'); sc.removeEventListener('animationend', end); };
     sc.addEventListener('animationend', end);
   }
-  if (screen === 'home') lobbySeen = null; // de retour à l'accueil : le prochain salon repart de zéro
+  if (screen === 'home') { lobbySeen = null; document.body.dataset.game = picked; } // de retour à l'accueil : le prochain salon repart de zéro
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
   document.body.classList.toggle('in-game', screen === 'game');
   $('btn-home').classList.toggle('hidden', screen !== 'lobby'); // l'accueil a son propre en-tête
@@ -121,7 +114,6 @@ function ask(title, text, actions) {
 }
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').classList.add('hidden'); });
-const icon = (id) => { const i = el('span', 'gico c-' + GAMES[id].color); i.innerHTML = ICONS[id]; return i; };
 
 // ---------- venue de l'accueil de l'Arène (arene.html) ----------
 // #arene-jouer : partie rapide · #arene-mode : partie privée réglée sur l'Arène (mode + carte) · #arene-code-12345 : rejoindre
@@ -455,6 +447,7 @@ function renderLobby() {
   const fresh = lobbyArrivals(r);
   const isHost = r.hostId === state.me;
   const arena = r.gameId === 'fps';
+  document.body.dataset.game = r.gameId; // la scène prend la couleur du jeu choisi dans le salon
   $('lobby').classList.toggle('is-arena', arena);
   $('btn-home').classList.toggle('hidden', arena); // le salon de l'Arène a son propre bouton retour
   $('salon').classList.toggle('hidden', !arena);
@@ -471,7 +464,11 @@ function renderLobby() {
     salon.render(r, state.me);
     return;
   }
-  $('lobby-code').replaceChildren(...[...r.code].map((d) => el('span', null, d)));
+  $('lobby-code').replaceChildren(...[...r.code].map((d) => el('kbd', null, d)));
+  const cur = (!r.public && GAMES[r.gameId].priv) || GAMES[r.gameId];
+  $('lobby-shot').style.backgroundImage = `url(img/home/${r.gameId}.jpg)`;
+  $('lobby-game-name').textContent = GAMES[r.gameId].name;
+  $('lobby-game-desc').textContent = `${cur.desc} ${cur.players} joueurs.`;
   $('lobby-kind').textContent = r.public ? 'Partie rapide · ouverte à tous' : 'Partie privée · donne le code à tes potes';
   $('player-count').textContent = `(${r.players.length}/8)`;
 
@@ -492,12 +489,16 @@ function renderLobby() {
 
   const gl = $('game-list');
   gl.replaceChildren();
+  gl.classList.toggle('hidden', r.public); // partie rapide : le jeu est fixé, la scène suffit
   for (const [id, g] of Object.entries(GAMES)) {
     if (r.public && r.gameId !== id) continue; // partie rapide : le jeu est fixé
     const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : '') + (offHere(id) ? ' is-off' : ''));
     card.disabled = !isHost || r.public;
     const t = (!r.public && g.priv) || g; // textes du salon privé (ordinateurs possibles) ou de la partie rapide
-    card.append(icon(id), el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : t.players + ' joueurs'), el('span', 'desc', t.desc));
+    const shot = el('span', 'gc-shot');
+    shot.style.backgroundImage = `url(img/home/${id}.jpg)`;
+    card.append(shot, el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : t.players + ' joueurs'));
+    card.title = t.desc;
     card.onclick = () => net.send({ t: 'select', gameId: id });
     if (offHere(id)) { // grisée mais appuyable : un appui explique pourquoi
       card.setAttribute('aria-disabled', 'true');
