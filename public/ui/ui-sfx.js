@@ -1,5 +1,5 @@
 // Arène — sons d'interface et musique de menu, entièrement synthétisés (WebAudio, aucun fichier).
-// sfx.play('hover' | 'click' | 'confirm' | 'back' | 'error' | 'unlock' | 'tick' | 'whoosh')
+// sfx.play('hover' | 'click' | 'confirm' | 'back' | 'error' | 'unlock' | 'tick' | 'join' | 'leave' | 'count' | 'go' | 'whoosh')
 // music.start() / music.stop() : petite boucle générée (accords + basse + arpège), volume doux.
 // Volumes : setVolume('master' | 'ui' | 'music', 0..1). Le contexte audio ne démarre qu'après un clic (règle des navigateurs).
 
@@ -86,6 +86,12 @@ const SOUNDS = {
   unlock: (o) => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.055, dur: 0.35, v: 0.11 })); noise(o, { at: 0.3, dur: 0.4, v: 0.04, type: 'highpass', f: 6000 }); },
   // compte à rebours
   tick: (o) => tone(o, { f: 1200, type: 'square', dur: 0.03, v: 0.05 }),
+  // salon : un joueur arrive (deux notes qui montent) / s'en va (deux notes qui descendent, plus douces)
+  join: (o) => [784, 1175].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.07, dur: 0.18, v: 0.12 })),
+  leave: (o) => [659, 440].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.08, dur: 0.16, v: 0.08 })),
+  // dernières secondes avant le lancement (bip), puis départ (bip aigu plus long)
+  count: (o) => tone(o, { f: 880, type: 'square', dur: 0.07, v: 0.06 }),
+  go: (o) => tone(o, { f: 1320, type: 'square', dur: 0.22, v: 0.07 }),
   // balayage d'écran
   whoosh: (o) => noise(o, { dur: 0.32, v: 0.12, f: 400, f2: 3500, q: 0.8 }),
 };

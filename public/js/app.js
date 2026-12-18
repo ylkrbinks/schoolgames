@@ -95,7 +95,16 @@ export function toast(msg, ms = 2500) {
   toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
 }
 
+let lobbySeen = null; // joueurs vus au dernier affichage du salon (pour les sons d'arrivée et de départ)
 function show(screen) {
+  // l'accueil et le salon arrivent avec une petite animation, seulement quand on change d'écran
+  if (screen !== 'game' && $(screen).classList.contains('hidden')) {
+    const sc = $(screen);
+    sc.classList.remove('screen-in'); void sc.offsetWidth; sc.classList.add('screen-in');
+    const end = (e) => { if (e.target !== sc) return; sc.classList.remove('screen-in'); sc.removeEventListener('animationend', end); };
+    sc.addEventListener('animationend', end);
+  }
+  if (screen === 'home') lobbySeen = null; // de retour à l'accueil : le prochain salon repart de zéro
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
   document.body.classList.toggle('in-game', screen === 'game');
   $('btn-home').classList.toggle('hidden', screen === 'game');
@@ -351,15 +360,36 @@ $('btn-ready').onclick = () => {
   net.send({ t: 'ready', on: !mine.ready });
 };
 // compte à rebours affiché dans l'indication du salon (lancement auto ou tout le monde prêt)
-let lobbyDeadline = 0;
+let lobbyDeadline = 0, lobbyLeft = 0;
 setInterval(() => {
-  if (!lobbyDeadline || $('lobby').classList.contains('hidden')) return;
+  if (!lobbyDeadline || $('lobby').classList.contains('hidden')) { lobbyLeft = 0; $('lobby-hint').classList.remove('is-count'); return; }
   const left = Math.max(0, Math.ceil((lobbyDeadline - Date.now()) / 1000));
-  $('lobby-hint').textContent = `Lancement dans ${left} s`;
+  const hint = $('lobby-hint');
+  hint.textContent = `Lancement dans ${left} s`;
+  // les 5 dernières secondes : un bip et le texte qui bat, chaque seconde ; à 0, un bip de départ
+  if (left !== lobbyLeft && left <= 5) {
+    sfx.play(left === 0 ? 'go' : 'count');
+    hint.classList.remove('is-count'); void hint.offsetWidth; hint.classList.add('is-count');
+  }
+  lobbyLeft = left;
 }, 250);
+
+// arrivées et départs dans le salon : un son (sauf pour soi), et la ligne du nouveau venu apparaît en douceur
+function lobbyArrivals(r) {
+  const ids = new Set(r.players.map((p) => p.id));
+  const fresh = new Set();
+  if (lobbySeen && lobbySeen.code === r.code) {
+    for (const id of ids) if (!lobbySeen.ids.has(id) && id !== state.me) fresh.add(id);
+    const gone = [...lobbySeen.ids].some((id) => !ids.has(id));
+    if (fresh.size) sfx.play('join'); else if (gone) sfx.play('leave');
+  }
+  lobbySeen = { code: r.code, ids };
+  return fresh;
+}
 
 function renderLobby() {
   const r = state.room;
+  const fresh = lobbyArrivals(r);
   const isHost = r.hostId === state.me;
   const arena = r.gameId === 'fps';
   $('lobby').classList.toggle('is-arena', arena);
@@ -374,6 +404,7 @@ function renderLobby() {
       const mine = r.players.find((p) => p.id === state.me);
       if (mine && !mine.ready) net.send({ t: 'ready', on: true });
     }
+    lobbyDeadline = 0; // le salon de l'Arène affiche son propre compte à rebours : pas de bips ici
     salon.render(r, state.me);
     return;
   }
@@ -384,7 +415,7 @@ function renderLobby() {
   const list = $('player-list');
   list.replaceChildren();
   r.players.forEach((p, i) => {
-    const li = el('li', p.connected ? '' : 'away');
+    const li = el('li', (p.connected ? '' : 'away') + (fresh.has(p.id) ? ' is-new' : ''));
     const av = el('span', 'avatar', p.name.slice(0, 1).toUpperCase());
     av.style.background = SEAT_COLORS[i % SEAT_COLORS.length];
     li.append(av);

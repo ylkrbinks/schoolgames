@@ -186,6 +186,12 @@ body.in-game #bg { display: none; }
 .game-card .desc { grid-column: 2 / -1; color: var(--text-dim); font-size: var(--fs-sm); }
 .game-card.selected { background: linear-gradient(180deg, rgba(123, 47, 247, 0.55), rgba(74, 20, 168, 0.55)); box-shadow: 0 0 0 3px var(--primary-l) inset, var(--glow-primary); }
 #lobby-hint { margin: var(--sp-3) 0; font-weight: 700; }
+/* 4.3 : compte à rebours qui bat, joueur qui arrive, écran qui entre */
+#lobby-hint.is-count { color: var(--accent); animation: hint-beat 420ms var(--ease-back, ease); }
+@keyframes hint-beat { 0% { scale: 1.35; } 100% { scale: 1; } }
+.player-list li.is-new { animation: pop-in 320ms var(--ease-back, ease); }
+.screen-in { animation: screen-in 260ms ease-out; }
+@keyframes screen-in { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }
 #btn-start { font-size: var(--fs-xl); flex: 1 1 12em; }
 /* « Prêt » à côté de « Lancer la partie » (ou seul pour les invités) */
 .lobby-go { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: stretch; }
