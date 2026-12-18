@@ -717,3 +717,54 @@ détail d'un testeur non arrivé).
   pas à l'écran en production. Pas d'accès aux journaux Render.
 
 ### 6. Retour arrière : pas nécessaire
+
+## Site + Turbo — liste d'améliorations, lots 1 à 4 (branche `auto/ameliorations-site`, depuis `main`)
+
+Méthode : pour chaque point, critère de réussite écrit d'abord, modification, `npm test` (+ `npm run feel` /
+`npm run diag` si le Turbo est touché), puis un **sous-agent vérificateur indépendant** (critère + diff seulement,
+tests relancés, captures PC 1366×768 et iPhone 13) qui répond OK ou KO ; 3 essais au plus ; un commit par point.
+Rien n'est poussé ni déployé ; `main` n'est pas touché.
+
+| Point | Sujet | Résultat |
+|---|---|---|
+| 1.1 | Bouton maison sur téléphone | OK |
+| 1.2 | Descriptions des jeux à jour + test | OK |
+| 1.3 | Arène grisée sur téléphone | OK (3e essai) |
+| 1.4 | Écran de vote du Turbo au style du site | OK (2e essai) |
+| 1.5 | Quitter seul : retour salon / accueil | OK (2e essai) |
+| 1.6 | Aperçu des liens partagés | OK |
+| 1.7 | Le site s'appelle « Cool Games » | OK (l'adresse Render garde l'ancien nom) |
+| 2.1 | Salon sur deux colonnes sur PC | OK |
+| 2.2 | Chat + « Prêt » dans tous les salons | OK |
+| 2.3 | Écran d'attente au réveil du serveur | OK |
+| 2.4 | Installable (manifeste, icônes, hors ligne) | OK |
+| 2.5 | « Rejouer » en un clic | OK |
+| 3.1 | Caméra du Turbo qui évite le décor | KO au 1er essai (murs ignorés), KO au 2e (0,3 à 0,8 ms par rayon) ; corrigé, contrôlé par moi en mode économe : 0,04 à 0,07 ms, kart visible |
+| 3.2 | Niveau des ordis du Turbo | OK |
+| 3.3 | Ordis dans Chromo | OK (2e essai) |
+| 3.4.1 | Bourg-les-Moulins refait | OK (2e essai) |
+| 3.4.2 | Ravin des Pépites (remplace Canyon Cuivré) | OK |
+| 3.4.3 | Station des Cimes (remplace Col du Givre) | OK (2e essai : pont au-dessus du départ) |
+| 3.4.4 | Port-Soleil (remplace Côte ensoleillée) | KO au 1er essai (jetée sous l'eau) ; jetée montée à 2,1 m et à plat, contrôlée par moi : 0 bord sous l'eau |
+| 3.4.5 | Mesa du Couchant (remplace Canyon du coucher de soleil) | OK (un seul vérificateur, plus léger, pour 3.4.5 et 3.4.6) |
+| 3.4.6 | Néon-City (remplace Ville de nuit néon) | OK |
+| 4.1 | Vignettes animées sur l'accueil | OK (2e essai) |
+| 4.2 | Écrans du Turbo au style du site, tactile revu | OK (3e essai) |
+| 4.3 | Sons et animations du salon | OK (2e essai) |
+
+Mesures du Turbo (nouveaux circuits) : déterminisme 0,00 m ; diag de chaque circuit : 0 faux positif
+anti-triche, 0 kart coincé, 0 problème ; tour d'ordi 46,6 à 62,5 s selon le circuit ; aucun tour non fini aux
+trois niveaux.
+
+Reste du lot 3 (3.5 à 3.9) : plan proposé, pas codé (attend ton accord).
+
+Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et plus légers pour 3.1, 3.4.4 à 3.4.6.
+
+À tester à la main :
+- Turbo sur un vrai téléphone (portrait et paysage) : case d'objet, compteur, boutons tactiles, pause.
+- Les 6 nouveaux circuits en course réelle à plusieurs ; les records du Turbo repartent de zéro (noms changés).
+- Caméra : passer sous les ponts, le passage couvert de Néon-City, près des murs ; dans un rocher elle se rapproche à 1,75 m.
+- Salon : sons d'arrivée, compte à rebours ; installation sur l'écran d'accueil (2.4) ; « Rejouer ».
+- L'adresse Render garde l'ancien nom (jeux-entre-potes) ; sur iPhone le bouton JOUER de l'accueil est sous la ligne de flottaison.
+- Remarques mineures des vérificateurs : deux toits qui se touchent (Station, Port-Soleil), `mouse.test` fragile sous forte charge,
+  panneau de diagnostic au-dessus des boutons tactiles.
