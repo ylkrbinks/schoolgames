@@ -23,24 +23,24 @@ const THEMES = [
     grass: ['#5fb043', '#6abc4c'], shoulder: 0xd9c79a, wall: ['#2f7cf6', '#f4f6fb'], kerb: ['#ff5a36', '#ffffff'],
     sky: [0x3f8cf0, 0xd6ecff], fog: 0xd6ecff, hemiGround: 0x5d7a3a, trees: 'round', props: 'farm', hills: [0x4e9a3c, 0x6fb54e], hillsSnow: false,
   },
-  { // Canyon Cuivré
+  { // Ravin des Pépites
     town: 'western',
     grass: ['#d7a46a', '#ddae76'], shoulder: 0xc58a55, wall: ['#ff8a1f', '#fff3e0'], kerb: ['#1e6bff', '#ffffff'],
     sky: [0x4a9be6, 0xffe2c0], fog: 0xf6d9b8, hemiGround: 0xa36a3a, trees: 'cactus', props: 'rocks', hills: [0xc4643a, 0xd9814a], hillsSnow: false,
   },
-  { // Col du Givre
+  { // Station des Cimes
     town: 'chalet',
     grass: ['#eef4fa', '#e2ebf4'], shoulder: 0xb7c5d4, wall: ['#e23b3b', '#ffffff'], kerb: ['#e23b3b', '#ffffff'],
     sky: [0x5b8fd6, 0xe9f2fb], fog: 0xe9f2fb, hemiGround: 0x9fb2c8, trees: 'pine', props: 'snowmen', hills: [0x8f9db0, 0xa7b4c4], hillsSnow: true,
   },
-  { // Côte ensoleillée : falaises calcaires, mer turquoise, pins parasols et palmiers, villas blanches
+  { // Port-Soleil : falaises calcaires, mer turquoise, pins parasols et palmiers, villas blanches
     town: 'harbour',
     grass: ['#74c24e', '#7fcb58'], shoulder: 0xeadbb4, wall: ['#14a3c7', '#ffffff'], kerb: ['#ff6a3d', '#ffffff'],
     sky: [0x1f7fe8, 0xcdeeff], fog: 0xd3ecfb, hemiGround: 0x6f8f45, hemiSky: 0xe3f3ff, trees: 'palm', props: 'villa', treeCount: 420,
     hills: [0x5c9e46, 0x79b65a], hillsSnow: false, skirt: ['#e6dcc4', '#d8caa9', '#cbbb98'], slope: 1.3,
     sunColor: 0xfff4de, glow: 0.35, glowColor: 0xfff6d8, sea: 0x1aa2d6, sunSprite: 0.5,
   },
-  { // Canyon du coucher de soleil : roche rouge, mesas, soleil bas et orangé
+  { // Mesa du Couchant : roche rouge, mesas, soleil bas et orangé
     town: 'pueblo',
     grass: ['#cf7a48', '#d6854f'], shoulder: 0xb9683f, wall: ['#2a6f7f', '#ffe7c4'], kerb: ['#ffd23f', '#3b1d4f'],
     sky: [0x3a2d74, 0xff9150], fog: 0xeb8f5c, fogNear: 260, fogFar: 1150, hemiGround: 0x7a3524, hemiSky: 0xffc6a0, hemiI: 1.0,
@@ -48,7 +48,7 @@ const THEMES = [
     skirt: ['#a9492c', '#bd5a36', '#93391f'], slope: 0.85, sunDir: [-70, 20, 38], sunColor: 0xffa865, sunI: 2.3, env: 0.35,
     glow: 1, glowColor: 0xffc070, sunSprite: 1,
   },
-  { // Ville de nuit néon : immeubles aux fenêtres allumées, néons, lampadaires, canal
+  { // Néon-City : immeubles aux fenêtres allumées, néons, lampadaires, canal
     grass: ['#262633', '#2b2b3a'], shoulder: 0x3b3c4c, wall: ['#1a1b2a', '#2c2e44'], kerb: ['#ff2fa8', '#1b1b26'],
     sky: [0x04051a, 0x2c1656], fog: 0x1d1440, fogNear: 140, fogFar: 760, hemiGround: 0x150f24, hemiSky: 0x7a7cff, hemiI: 0.55,
     trees: 'none', props: 'city', ground: 'city', treeCount: 0, hills: [0x15172a, 0x1a1c33], hillsSnow: false,

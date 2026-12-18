@@ -371,6 +371,21 @@ export const LANDMARKS = {
     for (const y of [10.6, 13.8]) mesh(keep(new THREE.TorusGeometry(3.25, 0.12, 6, 20).rotateX(Math.PI / 2)), keep(M(0x333333)), 0, y, 0, g);
     return g;
   },
+  hotel(keep) {
+    // grand hôtel de montagne : trois étages de bois sur un socle de pierre, toit enneigé, balcons, enseigne
+    const g = new THREE.Group();
+    const wood = keep(M(0xb8743f)), stone = keep(M(0xb9b6b0)), snow = keep(M(0xffffff)), dark = keep(M(0x5a3424));
+    mesh(keep(new THREE.BoxGeometry(22, 4, 12)), stone, 0, 2, 0, g);
+    mesh(keep(new THREE.BoxGeometry(22, 8, 12)), wood, 0, 8, 0, g);
+    mesh(keep(gableGeo(26, 15, 5)), dark, 0, 12, 0, g);
+    mesh(keep(gableGeo(25, 13, 4.4)), snow, 0, 12.5, 0, g);
+    const glass = keep(M(0x2e4f86, { emissive: 0xffc870, emissiveIntensity: 0.25 }));
+    for (let fl = 0; fl < 3; fl++) for (let k = -4; k <= 4; k++) mesh(keep(new THREE.BoxGeometry(1.2, 1.5, 0.1)), glass, k * 2.3, 2.2 + fl * 3.3, 6.05, g);
+    for (const y of [4.6, 7.9]) { mesh(keep(new THREE.BoxGeometry(21, 0.2, 1.4)), dark, 0, y, 6.7, g); mesh(keep(new THREE.BoxGeometry(21, 0.9, 0.12)), dark, 0, y + 0.5, 7.35, g); }
+    mesh(keep(new THREE.BoxGeometry(8, 1.4, 0.3)), keep(M(0xe23b3b)), 0, 10.9, 6.2, g);
+    mesh(keep(new THREE.BoxGeometry(1.2, 3, 1.2)), stone, 6, 16, -1, g);
+    return g;
+  },
   minehead(keep, spin) {
     // chevalement de mine : tour en A en bois, grande roue qui tourne, wagonnets sur des rails
     const g = new THREE.Group();
