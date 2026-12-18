@@ -79,7 +79,7 @@ class Room {
       hostId: this.hostId,
       gameId: this.gameId,
       options: this.options,
-      optionDefs: optionDefs(this.gameId, this.options),
+      optionDefs: optionDefs(this.gameId, this.options, this.public),
       limits: limitsOf(this.gameId, this.options),
       playing: !!this.game,
       gamePlayers: this.game ? this.game.playerIds : [],
@@ -199,9 +199,11 @@ class Room {
 }
 
 // Options du jeu proposées dans le salon (certaines dépendent des autres : Arène, cartes selon le mode)
-function optionDefs(gameId, options) {
+// Partie rapide (salon public) : pas les options réservées aux salons privés (ordinateurs de Chromo)
+function optionDefs(gameId, options, isPublic = false) {
   const g = GAMES[gameId];
-  return g.optionsFor?.(options ?? {}) ?? g.options ?? [];
+  const defs = g.optionsFor?.(options ?? {}) ?? g.options ?? [];
+  return isPublic ? defs.filter((d) => !d.privateOnly) : defs;
 }
 
 export function handleConnection(ws) {
@@ -303,13 +305,13 @@ export function handleConnection(ws) {
       }
       case 'select':
         if (player.id === room.hostId && !room.game && !room.public && GAMES[msg.gameId]) {
-          if (room.gameId !== msg.gameId) room.options = defaultOptions(msg.gameId);
+          if (room.gameId !== msg.gameId) { room.options = defaultOptions(msg.gameId); room.unready(); } // autre jeu : chacun revalide
           room.gameId = msg.gameId;
           room.sync();
         }
         break;
       case 'opt': {
-        const defs = optionDefs(room.gameId, room.options);
+        const defs = optionDefs(room.gameId, room.options, room.public);
         const d = defs.find((x) => x.key === msg.key);
         if (player.id !== room.hostId || room.game || !d) break;
         const v = String(msg.value);
@@ -350,8 +352,9 @@ export function handleConnection(ws) {
         break;
       }
       case 'stop':
-        // « Quitter avec le groupe » : tout le monde revient au salon (partie rapide : seulement l'hôte).
-        if (room.game && (player.id === room.hostId || !room.public)) room.endGame(null);
+        // « Quitter avec le groupe » : tout le monde revient au salon (partie rapide : seulement l'hôte,
+        // ou le dernier joueur encore connecté, par exemple quand l'hôte vient de partir).
+        if (room.game && (player.id === room.hostId || !room.public || room.connectedCount() <= 1)) room.endGame(null);
         break;
       case 'g':
         if (room.game && room.game.playerIds.includes(player.id)) room.game.onMessage(player.id, msg.d || {});

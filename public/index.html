@@ -3,8 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Jeux entre potes</title>
+  <title>Cool Games</title>
   <meta name="description" content="Des petits jeux à plusieurs, sans inscription : un pseudo, un code à 5 chiffres, et c'est parti.">
+  <meta name="theme-color" content="#7b2ff7">
+  <!-- appli installable (écran d'accueil) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Cool Games">
+  <meta name="mobile-web-app-capable" content="yes">
+  <!-- aperçu des liens (WhatsApp, Discord…) : le serveur remplace %ORIGIN% par l'adresse du site -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:site_name" content="Cool Games">
+  <meta property="og:title" content="Cool Games">
+  <meta property="og:description" content="Cartes, mots, karts et Arène : des petits jeux à plusieurs dans le navigateur, sans inscription. Un code à 5 chiffres et c'est parti.">
+  <meta property="og:url" content="%ORIGIN%/">
+  <meta property="og:image" content="%ORIGIN%/og.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Cool Games : Chromo, Bombe à mots, Turbo et Arène">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%237b2ff7'/><rect x='22' y='22' width='24' height='24' rx='6' fill='%23ffb320'/><rect x='54' y='22' width='24' height='24' rx='6' fill='%23fff'/><rect x='22' y='54' width='24' height='24' rx='6' fill='%23fff'/><rect x='54' y='54' width='24' height='24' rx='6' fill='%2319cfff'/></svg>">
   <link rel="preload" href="fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="ui/ui-tokens.css">
@@ -17,6 +36,16 @@
 <body class="ui">
   <div id="bg"></div>
   <div id="status" class="status hidden"></div>
+  <!-- serveur endormi (hébergement gratuit) ou connexion coupée : carte d'attente, les actions partent dès qu'il répond -->
+  <div id="wake" class="wake panel hidden" role="status" aria-live="polite">
+    <div class="wake-ico" aria-hidden="true"><span>z</span><span>z</span><span>z</span></div>
+    <div class="wake-body">
+      <b id="wake-title">Le serveur se réveille…</b>
+      <p id="wake-text" class="muted">Le site est hébergé gratuitement : quand personne ne joue, le serveur s’endort. Il se réveille en 30 à 60 secondes.</p>
+      <div class="wake-bar"><i id="wake-fill"></i></div>
+      <div class="wake-foot"><span id="wake-time" class="muted">0 s</span><span id="wake-next" class="wake-next hidden"></span><button id="wake-cancel" class="btn btn--ghost btn--sm hidden">Annuler</button></div>
+    </div>
+  </div>
   <div id="toast" class="toast hidden"></div>
   <!-- bouton maison : revient au début de l'accueil (ou quitte le salon) -->
   <button id="btn-home" class="btn-icon btn-icon--round site-home" data-tip="Accueil" data-sfx="back" aria-label="Accueil"><svg class="ico" data-i="home"></svg></button>
@@ -24,7 +53,7 @@
   <!-- Accueil : 1) le prénom, 2) onglets Jouer / Amis / Paramètres -->
   <main id="home" class="screen">
     <header class="site-top">
-      <h1 class="game-logo site-logo" aria-label="Jeux entre potes"><span style="--i:0">J</span><span style="--i:1">e</span><span style="--i:2">u</span><span style="--i:3">x</span><small>entre potes</small></h1>
+      <h1 class="game-logo site-logo" aria-label="Cool Games"><span style="--i:0">C</span><span style="--i:1">o</span><span style="--i:2">o</span><span style="--i:3">l</span><small>games</small></h1>
       <button id="me-chip" class="me-chip hidden" data-tip="Changer de prénom"><span class="me-av" id="me-av"></span><b id="hello-name"></b></button>
     </header>
 
@@ -97,17 +126,30 @@
 
     <div id="results" class="panel panel--green hidden"></div>
 
-    <div class="panel">
+    <div class="panel lobby-players">
       <div class="ribbon"><svg class="ico" data-i="users"></svg>Joueurs <span id="player-count"></span></div>
       <ul id="player-list" class="player-list"></ul>
     </div>
 
-    <div class="panel panel--pink">
+    <div class="panel panel--pink lobby-game">
       <div class="ribbon"><svg class="ico" data-i="play"></svg>Jeu</div>
       <div id="game-list" class="game-list"></div>
       <div id="game-options" class="game-options hidden"></div>
       <p id="lobby-hint" class="muted center"></p>
-      <button id="btn-start" class="btn btn--accent btn--xl btn--block btn--play hidden" data-sfx="confirm"><svg class="ico" data-i="play"></svg>Lancer la partie</button>
+      <div class="lobby-go">
+        <button id="btn-ready" class="btn btn--secondary btn--lg hidden"></button>
+        <button id="btn-start" class="btn btn--accent btn--xl btn--play hidden" data-sfx="confirm"><svg class="ico" data-i="play"></svg>Lancer la partie</button>
+      </div>
+    </div>
+
+    <div class="panel lobby-chat" aria-label="Chat du salon">
+      <div class="ribbon"><svg class="ico" data-i="chat"></svg>Chat</div>
+      <ol id="lobby-msgs" class="sal-msgs" aria-live="polite"></ol>
+      <div id="lobby-quick" class="sal-quick"></div>
+      <form id="lobby-say" class="sal-say" autocomplete="off">
+        <input class="field" id="lobby-input" maxlength="120" placeholder="Écris un message…" aria-label="Message">
+        <button class="btn btn--sm" aria-label="Envoyer"><svg class="ico" data-i="next"></svg></button>
+      </form>
     </div>
 
     <button id="btn-leave" class="btn btn--ghost btn--sm" data-sfx="back"><svg class="ico" data-i="back"></svg>Quitter</button>

@@ -6,7 +6,12 @@ import { FpsGame } from './fps.js';
 import { OPTIONS as FPS_OPTIONS, MODES, defaultMap, mapsForMode } from '../../public/js/games/fps/shared.js';
 
 export const GAMES = {
-  cartes: { name: 'Chromo', min: 2, max: 8, Game: CartesGame },
+  cartes: {
+    name: 'Chromo', min: 2, max: 8, Game: CartesGame,
+    // joueurs de l'ordinateur : on peut jouer seul contre eux, et ils comptent dans les 8 places
+    options: [{ key: 'bots', label: 'Ordinateurs', privateOnly: true, choices: [['0', 'Aucun'], ['1', '1'], ['2', '2'], ['3', '3']] }],
+    limits: (o) => { const b = Number(o.bots) || 0; return { min: Math.max(1, 2 - b), max: 8 - b }; },
+  },
   bombe: { name: 'Bombe à mots', min: 1, max: 8, Game: BombeGame },
   course: { name: 'Turbo', min: 1, max: 8, Game: CourseGame },
   fps: {

@@ -21,10 +21,10 @@ import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
 import { topBonus, rechargeMul } from './course/catchup.js';
 import { BOOST, driftFeed } from './course/boost.js';
-import { gridSlot, lapStep } from './course/bot.js';
+import { gridSlot, lapStep, BOT_LEVELS } from './course/bot.js';
 import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
-import { nearest } from './course/tracks.js';
+import { nearest, heightAt } from './course/tracks.js';
 import { createClock, pushSample, sampleOther, displayTime } from './course/net.js';
 import { createDiag } from './course/diag.js';
 import { createPodium } from './course/podium.js';
@@ -308,7 +308,7 @@ export default {
     let music = null;
     let spec = null, specT = 0; // spectateur après l'arrivée : kart suivi
     let quality = 1, perfT = 0, perfN = 0, perfGood = 0; // qualité adaptative (résolution)
-    let voteState = null, voteTimer = 0, testVoted = false;
+    let voteState = null, voteTimer = 0, testVoted = false, levelSent = false;
     let raf = 0, last = 0, sendTimer = 0, bigTimer = 0, bigText = '';
     let podium = null, podiumEnd = 0, podiumSec = -1;
     // Touches horodatées, pas de physique sur une grille fixe de 1/60 s : même suite d'appuis = même trajectoire,
@@ -894,6 +894,7 @@ export default {
 
     function setupWorld() {
       circuit = buildCircuit(track, renderer, trackIndex + 1, TRACKS[trackIndex].theme);
+      occluders = findOccluders(circuit.scene); // avant d'ajouter les karts et les obstacles mobiles
       const myColor = colorOf(api.me);
       myCar = buildCar(myColor, Math.max(0, grid.indexOf(api.me)) + 1, { name: names[api.me] || '', look: looks[api.me] });
       circuit.scene.add(myCar.root);
@@ -1057,6 +1058,119 @@ export default {
       camAng = null;
     }
 
+    // Caméra anti-décor : le décor fixe (bâtiments, rochers, arbres, murs) qui peut se mettre entre le kart
+    // et la caméra. Pas le sol, la route ni l'eau (grands et plats), ni le ciel, ni ce qui est transparent.
+    let occluders = [], camPull = Infinity, occAcc = 0;
+    const occRay = new THREE.Raycaster(), occFrom = new THREE.Vector3(), occDir = new THREE.Vector3(), occBox = new THREE.Box3(), occSize = new THREE.Vector3();
+    function findOccluders(scene) {
+      const out = [];
+      scene.updateMatrixWorld(true);
+      scene.traverse((o) => {
+        if (!o.isMesh || o.userData.y0 !== undefined) return; // cubes surprise : ils tournent, petits
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        if (ms.some((m) => !m || m.transparent || m.depthWrite === false || m.side === THREE.BackSide)) return;
+        const g = o.geometry;
+        if (!g.boundingBox) g.computeBoundingBox();
+        // arbres, lampadaires… instanciés : gardés tels quels (le rayon teste chaque exemplaire)
+        if (o.isInstancedMesh) { g.boundingBox.getSize(occSize); if (Math.max(occSize.x, occSize.y, occSize.z) >= 0.6) out.push(...chunkInstances(o, 40)); return; }
+        occBox.copy(g.boundingBox).applyMatrix4(o.matrixWorld).getSize(occSize);
+        if (Math.max(occSize.x, occSize.y, occSize.z) < 0.6) return; // détails minuscules
+        // orientation moyenne des faces (normales échantillonnées, en repère monde) : surfaces tournées vers
+        // le haut = sol, route, eau, rubans, toits plats d'une seule pièce → jamais entre le kart et la caméra
+        const ny = Math.min(faceUp(o), faceUpVerts(o));
+        if (ny > 0.6) return;
+        // très grand et ni plat ni vertical (montagnes du fond, ciel) : loin de la caméra, et coûteux à tester ;
+        // les murs de bord de piste (un seul long maillage par tronçon, faces verticales) restent
+        if (Math.max(occSize.x, occSize.z) > 400 && ny > 0.3) return;
+        // long maillage (murs d'un tronçon entier) : sa boîte englobe tout le circuit, donc chaque rayon
+        // parcourrait tous ses triangles. On le découpe en morceaux de 40 m, testés seulement près du rayon.
+        if (Math.max(occSize.x, occSize.z) > 60) out.push(...chunkMesh(o, 40));
+        else out.push(o);
+      });
+      return out;
+    }
+    const occA = new THREE.Vector3(), occB = new THREE.Vector3(), occC = new THREE.Vector3();
+    // exemplaires regroupés par case de « cell » mètres : le rayon ne parcourt que ceux des cases proches
+    function chunkInstances(o, cell) {
+      const cells = new Map(), mat = new THREE.Matrix4();
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, mat); mat.premultiply(o.matrixWorld); occA.setFromMatrixPosition(mat);
+        const key = Math.floor(occA.x / cell) + ',' + Math.floor(occA.z / cell);
+        let a = cells.get(key); if (!a) cells.set(key, (a = []));
+        a.push(mat.clone());
+      }
+      const parts = [];
+      for (const a of cells.values()) {
+        const m = new THREE.InstancedMesh(o.geometry, o.material, a.length);
+        a.forEach((mm, i) => m.setMatrixAt(i, mm));
+        m.matrixAutoUpdate = false; m.updateMatrixWorld(true); m.computeBoundingSphere();
+        parts.push(m);
+      }
+      return parts;
+    }
+    // copie du maillage en repère monde, triangles rangés par case de « cell » unités (raycast seulement)
+    function chunkMesh(o, cell) {
+      const pos = o.geometry.attributes.position, idx = o.geometry.index;
+      const nTri = (idx ? idx.count : pos.count) / 3, cells = new Map();
+      const v = (k, out) => out.fromBufferAttribute(pos, idx ? idx.getX(k) : k).applyMatrix4(o.matrixWorld);
+      for (let t = 0; t < nTri; t++) {
+        v(3 * t, occA); v(3 * t + 1, occB); v(3 * t + 2, occC);
+        const key = Math.floor((occA.x + occB.x + occC.x) / 3 / cell) + ',' + Math.floor((occA.z + occB.z + occC.z) / 3 / cell);
+        let a = cells.get(key); if (!a) cells.set(key, (a = []));
+        a.push(occA.x, occA.y, occA.z, occB.x, occB.y, occB.z, occC.x, occC.y, occC.z);
+      }
+      const parts = [];
+      for (const a of cells.values()) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
+        g.computeBoundingSphere(); g.computeBoundingBox();
+        const m = new THREE.Mesh(g, o.material);
+        m.matrixAutoUpdate = false; m.updateMatrixWorld(true);
+        parts.push(m);
+      }
+      return parts;
+    }
+    const occN = new THREE.Vector3(), occM = new THREE.Matrix3();
+    // même mesure par sommet : un passage couvert (grand toit plat sur des piliers) a beaucoup de sommets sur
+    // ses faces verticales. Un objet est gardé si l'une des deux mesures le voit surtout vertical.
+    function faceUpVerts(o) {
+      const n = o.geometry.attributes.normal;
+      if (!n) return 0;
+      occM.getNormalMatrix(o.matrixWorld);
+      const step = Math.max(1, Math.floor(n.count / 600));
+      let sum = 0, k = 0;
+      for (let i = 0; i < n.count; i += step, k++) sum += Math.abs(occN.fromBufferAttribute(n, i).applyMatrix3(occM).normalize().y);
+      return k ? sum / k : 0;
+    }
+    // moyenne de |normale y| pondérée par l'aire des triangles (un cylindre a beaucoup de sommets sur ses
+    // couvercles mais l'essentiel de sa surface sur les côtés : il ne doit pas passer pour « plat »)
+    function faceUp(o) {
+      const pos = o.geometry.attributes.position, idx = o.geometry.index;
+      if (!pos) return 0;
+      const nTri = Math.floor((idx ? idx.count : pos.count) / 3), step = Math.max(1, Math.floor(nTri / 2000));
+      const v = (k, out) => out.fromBufferAttribute(pos, idx ? idx.getX(k) : k).applyMatrix4(o.matrixWorld);
+      let up = 0, all = 0;
+      for (let t = 0; t < nTri; t += step) {
+        v(3 * t, occA); v(3 * t + 1, occB); v(3 * t + 2, occC);
+        occN.crossVectors(occB.sub(occA), occC.sub(occA)); // longueur = 2 × aire
+        const area = occN.length(); if (!area) continue;
+        up += Math.abs(occN.y); all += area;
+      }
+      return all ? up / all : 0;
+    }
+    // distance max de la caméra pour que rien ne cache le kart (Infinity : rien ne gêne). Lancé ~20 fois/s.
+    function occlusionLimit(hx, hy, hz, cx, cy, cz) {
+      occFrom.set(hx, hy, hz);
+      occDir.set(cx - hx, cy - hy, cz - hz);
+      const d = occDir.length();
+      if (d < 1 || !occluders.length) return Infinity;
+      occDir.multiplyScalar(1 / d);
+      occRay.set(occFrom, occDir);
+      occRay.near = 0.5; occRay.far = d + 0.3;
+      const hit = occRay.intersectObjects(occluders, false)[0];
+      return hit ? hit.distance : Infinity;
+    }
+
     function placeCamera(instant, dt = 0) {
       const P = me.phys;
       const speed = Math.hypot(me.vx, me.vy) * S;
@@ -1114,10 +1228,41 @@ export default {
       camPos.y += (cz + up - camPos.y) * (instant ? 1 : 1 - Math.exp(-dt * 10));
       if (camPos.y < cz + 0.6) camPos.y = cz + 0.6;
       if (instant) camPos.y = cz + up;
+      // relief : quand la piste remonte derrière le kart (côte, virage relevé), la caméra reste au-dessus
+      // du bitume (recherche autour du kart, pour ne pas prendre l'étage du dessous aux croisements)
+      if (camMode !== 2 && track) {
+        const nr = nearest(track, camPos.x / S, camPos.z / S, target ? null : (me.idx ?? null), 24);
+        if (Math.abs(nr.lat) < track.W + track.band) {
+          const gy = heightAt(track, nr.j, nr.t, Math.max(-track.W, Math.min(track.W, nr.lat))) + 0.7;
+          if (camPos.y < gy) camPos.y = gy;
+        }
+      }
+      // décor entre le kart et la caméra : elle se rapproche vite (le long de la même ligne), puis
+      // revient en douceur quand la vue est dégagée (pas de saut). Pas en vue capot.
+      if (camMode !== 2) {
+        const hy = cz + 0.9;
+        occAcc += dt;
+        if (instant || occAcc >= 0.05) {
+          const step = occAcc; occAcc = 0; // temps écoulé depuis le dernier rayon (le retour ne dépend pas des images/s)
+          const lim = occlusionLimit(x, hy, z, camPos.x, camPos.y, camPos.z);
+          const want = lim === Infinity ? Infinity : Math.max(1.2, lim - 0.45);
+          if (instant || want < camPull) camPull = want;
+          else if (camPull !== Infinity) {
+            camPull += Math.max(2, camPull) * step * 1.6; // rouvre doucement
+            if (want !== Infinity && camPull > want) camPull = want;
+          }
+        }
+        const dist = Math.hypot(camPos.x - x, camPos.y - hy, camPos.z - z);
+        if (camPull !== Infinity && camPull > dist + 1) camPull = Infinity;
+      } else camPull = Infinity;
       // en regardant autour, on vise le kart lui-même (pas un point devant lui)
       const aim = camMode === 2 ? ahead : ahead * Math.max(0, Math.cos(look.yaw));
       camLook.set(x + fx * aim, cz + lookUp, z + fz * aim);
       camera.position.copy(camPos);
+      if (camPull !== Infinity) { // rapprochée le long de la ligne tête du kart → caméra (camPos garde la place voulue)
+        const hy = cz + 0.9, dist = Math.hypot(camPos.x - x, camPos.y - hy, camPos.z - z);
+        if (camPull < dist) camera.position.set(x, hy, z).lerp(camPos, camPull / dist);
+      }
       // légère secousse : glisse, choc contre un mur, mini-turbo
       shake = Math.max(0, shake - dt * 2.5);
       const slideShake = target ? 0 : Math.min(1, Math.abs(P.beta)) * 0.25 * dw;
@@ -1676,6 +1821,27 @@ export default {
         botRow.append(el('span', null, 'Adversaires ordinateur'), inp, out);
       } else botRow.append(el('span', null, v.bots ? `Adversaires ordinateur : ${v.bots}` : "Pas d'adversaire ordinateur"));
       card.append(botRow);
+      // niveau de l'ordinateur : l'hôte choisit (mémorisé pour ses prochaines parties), les autres le voient
+      if (v.bots > 0 || (v.host === api.me && v.maxBots > 0)) {
+        const lvRow = el('div', 'bots levels');
+        const cur = BOT_LEVELS[v.level] ? v.level : 'normal';
+        lvRow.append(el('span', null, 'Niveau'));
+        if (v.host === api.me) {
+          const seg = el('div', 'seg');
+          seg.setAttribute('role', 'radiogroup');
+          seg.setAttribute('aria-label', "Niveau de l'ordinateur");
+          for (const [k, L] of Object.entries(BOT_LEVELS)) {
+            const b = el('button', k === cur ? 'on' : '', L.label);
+            b.type = 'button';
+            b.setAttribute('role', 'radio');
+            b.setAttribute('aria-checked', String(k === cur));
+            b.addEventListener('click', () => { localStorage.setItem('turbo-bot-level', k); api.send({ a: 'level', v: k }); });
+            seg.append(b);
+          }
+          lvRow.append(seg);
+        } else lvRow.append(el('b', null, BOT_LEVELS[cur].label));
+        card.append(lvRow);
+      }
       voteBox.replaceChildren(card);
       const tick = () => {
         const left = Math.max(0, Math.ceil((v.endsIn - (Date.now() - v.recvAt)) / 1000));
@@ -1686,7 +1852,7 @@ export default {
       voteTimer = setInterval(tick, 250);
     }
 
-    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, applyCrate, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; } };
+    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, applyCrate, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; }, get occluders() { return occluders; }, get camPull() { return camPull; }, occlusionLimit };
 
     return {
       onMessage(d) {
@@ -1695,6 +1861,13 @@ export default {
           voteBox.hidden = false;
           // en test seulement : ?track=N vote tout seul, ?bots=N règle l'ordinateur
           // (et en mode diagnostic : vote « Au hasard » si aucun circuit n'est donné)
+          // l'hôte retrouve le niveau d'ordinateur qu'il avait choisi la dernière fois
+          if (d.host === api.me && !levelSent) {
+            levelSent = true;
+            const q = new URLSearchParams(location.search);
+            const want = (TEST || DIAG) && q.has('level') ? q.get('level') : localStorage.getItem('turbo-bot-level');
+            if (want && BOT_LEVELS[want] && want !== d.level) api.send({ a: 'level', v: want });
+          }
           if ((TEST || DIAG) && !testVoted) {
             testVoted = true;
             const q = new URLSearchParams(location.search);

@@ -9,7 +9,7 @@ import { placeHazards } from '../../public/js/games/course/hazards.js';
 import { pickItem } from '../../public/js/games/course/items.js';
 import { rubber } from '../../public/js/games/course/catchup.js';
 import { ROCKET, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
-import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES } from '../../public/js/games/course/bot.js';
+import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES, BOT_LEVELS, levelSkill } from '../../public/js/games/course/bot.js';
 import { sanitizeLook, JACKET_COLORS, PARTS } from '../../public/js/games/fps/skins.js';
 
 export const TRACK_COUNT = TRACKS.length;
@@ -57,6 +57,7 @@ export class CourseGame {
     this.t0 = Date.now();
     this.votes = {};
     this.botCount = Math.max(0, Math.min(MAX_KARTS - ids.length, DEFAULT_KARTS - ids.length));
+    this.botLevel = 'normal'; // niveau de l'ordinateur (BOT_LEVELS), choisi par l'hôte au vote
     this.track = null; // indice du circuit
     this.trk = null; // circuit construit (géométrie)
     this.humans = new Map(); // id -> état suivi par le serveur
@@ -110,6 +111,7 @@ export class CourseGame {
       endsIn: Math.max(0, this.voteEnd - Date.now()),
       votes: this.votes,
       bots: this.botCount,
+      level: this.botLevel,
       maxBots: MAX_KARTS - this.playerIds.length,
       host: this.room.hostId,
       names: Object.fromEntries(this.playerIds.map((p) => [p, this.room.nameOf(p)])),
@@ -160,8 +162,10 @@ export class CourseGame {
     this.grid.forEach((id, slot) => {
       if (this.bots.has(id) || botIds.includes(id)) {
         const k = botIds.indexOf(id);
-        // niveaux variés : de 0,9 à 0,98 de la vitesse maximale (avant l'élastique)
-        const b = createBot(this.trk, slot, { skill: 0.9 + (0.08 * k) / Math.max(1, this.botCount - 1) });
+        // niveaux variés dans la fourchette du niveau choisi (Normal : de 0,9 à 0,98 de la vitesse max, avant l'élastique)
+        const L = BOT_LEVELS[this.botLevel];
+        const b = createBot(this.trk, slot, { skill: levelSkill(this.botLevel, k, this.botCount), drift: L.drift, brakeAng: L.brakeAng });
+        b.slowK = L.slowK; b.itemDelay = L.item;
         Object.assign(b, { id, name: names[k % names.length], item: null, uses: 0, itemT: 0, rollT: 0, pending: null, recent: [], bombT: 0, bombGrace: 0, cubeCd: [], lapStart: this.startAt, best: 0 });
         this.bots.set(id, b);
       } else {
@@ -248,7 +252,8 @@ export class CourseGame {
     for (const b of this.bots.values()) {
       if (b.finished || lead === -Infinity) { b.topMul = b.skill; b.boostOK = true; continue; }
       const d = Math.max(0, b.lap + b.idx / this.trk.N) - lead;
-      b.topMul = b.skill * rubber(d);
+      const r = rubber(d); // devant (r < 1) : l'élastique est plus ou moins fort selon le niveau
+      b.topMul = b.skill * (r < 1 ? 1 - (1 - r) * (b.slowK ?? 1) : r);
       b.boostOK = d < 0.15;
     }
   }
@@ -337,6 +342,10 @@ export class CourseGame {
         const n = Number.isInteger(d.n) ? Math.max(0, Math.min(MAX_KARTS - this.playerIds.length, d.n)) : null;
         if (n === null) return;
         this.botCount = n;
+        this.sendVote();
+      } else if (d.a === 'level' && id === this.room.hostId) {
+        if (typeof d.v !== 'string' || !Object.hasOwn(BOT_LEVELS, d.v)) return; // un texte seulement (pas un tableau)
+        this.botLevel = d.v;
         this.sendVote();
       }
       return;
@@ -576,7 +585,8 @@ export class CourseGame {
       b.rollT -= dt;
       if (b.rollT <= 0) {
         const k = b.pending;
-        b.itemT = 0.8 + Math.random() * 3;
+        const [i0, i1] = b.itemDelay || [0.8, 3.8];
+        b.itemT = i0 + Math.random() * (i1 - i0);
         if (k === 'encre') {
           if (b.shieldT > 0) b.shieldT = 0;
           else b.wobT = 1.5; // encre : il voit mal, il zigzague un peu

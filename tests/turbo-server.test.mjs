@@ -58,6 +58,7 @@ console.log('1. Vote du circuit');
   ok(g.phase === 'race' && g.track === 4, `le circuit le plus demandé gagne (${g.track})`);
   ok(g.bots.size === 2 && g.grid.length === 5, '2 pilotes de l\'ordinateur + 3 joueurs sur la grille');
   ok(g.grid.slice(0, 2).every((id) => g.bots.has(id)), "l'ordinateur part devant");
+  ok([...g.bots.values()].every((b) => b.skill >= 0.9 && b.skill <= 0.98 && b.driftOn), 'niveau Normal par défaut : comme avant (0,9 à 0,98, dérapages)');
   const inits = room.players.size;
   ok(inits === 3, 'chaque joueur reçoit le départ');
   g.destroy();
@@ -83,6 +84,36 @@ console.log("2. L'ordinateur boucle la course (vraie physique)");
   ok(!room.results, 'la course continue tant que le joueur n\'a pas fini');
   void t0;
   g.destroy();
+}
+
+console.log('1 bis. Niveau de l\'ordinateur');
+{
+  const { room, sent } = fakeRoom(['a', 'b']);
+  const g = new CourseGame(room, ['a', 'b']);
+  g.start();
+  ok(of(sent, 'vote').at(-1).level === 'normal', 'le vote annonce le niveau (Normal par défaut)');
+  g.onMessage('b', { a: 'level', v: 'facile' });
+  ok(g.botLevel === 'normal', "seul l'hôte choisit le niveau");
+  g.onMessage('a', { a: 'level', v: 'impossible' });
+  g.onMessage('a', { a: 'level', v: '__proto__' });
+  g.onMessage('a', { a: 'level', v: ['facile'] });
+  ok(g.botLevel === 'normal', 'niveau inconnu ignoré');
+  g.onMessage('a', { a: 'level', v: 'facile' });
+  ok(g.botLevel === 'facile' && of(sent, 'vote').at(-1).level === 'facile', 'Facile choisi et annoncé à tous');
+  g.onMessage('a', { a: 'bots', n: 4 });
+  g.closeVote();
+  clearInterval(g.tick);
+  const bs = [...g.bots.values()];
+  ok(bs.length === 4 && bs.every((b) => b.skill >= 0.8 && b.skill <= 0.86 && !b.driftOn), 'Facile : plus lents (0,8 à 0,86) et sans dérapage');
+  const { room: r2 } = fakeRoom(['a']);
+  const g2 = new CourseGame(r2, ['a']);
+  g2.start();
+  g2.onMessage('a', { a: 'level', v: 'difficile' });
+  g2.closeVote();
+  clearInterval(g2.tick);
+  ok([...g2.bots.values()].every((b) => b.skill >= 0.97 && b.driftOn && b.brakeAng > 0.75 && b.slowK < 1), 'Difficile : plus rapides, freinent plus tard, élastique plus faible');
+  g.destroy();
+  g2.destroy();
 }
 
 console.log('3. Anti-triche : positions impossibles, tours vraiment faits');

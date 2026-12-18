@@ -22,11 +22,21 @@ const ICONS = {
   course: '<svg viewBox="0 0 32 32"><path d="M7 28V5"/><path d="M7 6h18l-4 5 4 5H7"/></svg>',
   fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
 };
+// Vignettes animées de l'accueil (SVG + CSS, aucune image) : l'animation tourne sur le jeu choisi et au survol
+const THUMBS = {
+  cartes: '<svg viewBox="0 0 80 52"><g class="th-fan"><rect class="th-c1" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c2" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c3" x="31" y="9" width="19" height="28" rx="3"/></g><circle class="th-dot" cx="40.5" cy="23" r="5"/><rect class="th-pile" x="6" y="30" width="14" height="19" rx="2"/><rect class="th-pile2" x="61" y="30" width="14" height="19" rx="2"/></svg>',
+  bombe: '<svg viewBox="0 0 80 52"><g class="th-bomb"><circle cx="34" cy="31" r="14"/><circle class="th-shine" cx="29" cy="26" r="3.5"/><path class="th-neck" d="M41.3 12.8L47 16.8L43.6 21.8L37.8 17.7Z"/><path class="th-fuse" d="M44 15q6-10 14-8"/></g><g class="th-spark"><path d="M58 3v8M54 7h8M55 4l6 6M61 4l-6 6"/></g><g class="th-bubble"><rect x="52" y="30" width="24" height="15" rx="5"/><text x="64" y="41.5">OU</text></g></svg>',
+  course: '<svg viewBox="0 0 80 52"><rect class="th-sky" width="80" height="26"/><path class="th-hill" d="M0 26l14-10 12 7 14-12 16 11 10-6 14 10z"/><rect class="th-road" y="26" width="80" height="26"/><g class="th-dash"><rect x="0" y="37" width="10" height="3" rx="1.5"/><rect x="24" y="37" width="10" height="3" rx="1.5"/><rect x="48" y="37" width="10" height="3" rx="1.5"/><rect x="72" y="37" width="10" height="3" rx="1.5"/><rect x="96" y="37" width="10" height="3" rx="1.5"/></g><g class="th-kart"><rect class="th-body" x="26" y="29" width="26" height="9" rx="3"/><rect class="th-seat" x="33" y="23" width="8" height="8" rx="2"/><circle class="th-wheel" cx="31" cy="40" r="4.5"/><circle class="th-wheel" cx="48" cy="40" r="4.5"/></g><g class="th-speed"><path d="M6 30h12M2 35h10M8 44h12"/></g></svg>',
+  fps: '<svg viewBox="0 0 80 52"><rect class="th-wall" x="4" y="34" width="72" height="14" rx="2"/><g class="th-target th-t1"><circle cx="20" cy="24" r="8"/><circle cx="20" cy="24" r="4"/></g><g class="th-target th-t2"><circle cx="60" cy="22" r="8"/><circle cx="60" cy="22" r="4"/></g><g class="th-aim"><circle cx="40" cy="24" r="7"/><path d="M40 13v6M40 29v6M29 24h6M45 24h6"/></g></svg>',
+};
+const thumb = (id) => { const t = el('span', 'thumb th-' + id + ' c-' + GAMES[id].color); t.innerHTML = THUMBS[id]; t.setAttribute('aria-hidden', 'true'); return t; };
 const GAMES = {
-  cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
+  // partie rapide : 2 à 8 (pas d'ordinateurs) ; partie privée : 1 à 8, contre l'ordinateur si on veut (priv)
+  cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
+    priv: { desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier. Seul : contre l’ordinateur.', players: '1 à 8' } },
   bombe: { name: 'Bombe à mots', color: 'b', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
-  course: { name: 'Turbo', color: 'v', desc: 'Course de karts en 3D : boost, dérapages, 3 grands circuits.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
-  fps: { name: 'Arène', color: 'j', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 5 cartes, 3 classes. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
+  course: { name: 'Turbo', color: 'v', desc: 'Course de karts en 3D : boost, dérapages, objets, 6 circuits.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
+  fps: { name: 'Arène', color: 'j', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 7 cartes, 3 classes. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
 };
 
 // Jeu chargé seulement quand on le lance (les jeux en 3D pèsent lourd).
@@ -85,7 +95,16 @@ export function toast(msg, ms = 2500) {
   toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
 }
 
+let lobbySeen = null; // joueurs vus au dernier affichage du salon (pour les sons d'arrivée et de départ)
 function show(screen) {
+  // l'accueil et le salon arrivent avec une petite animation, seulement quand on change d'écran
+  if (screen !== 'game' && $(screen).classList.contains('hidden')) {
+    const sc = $(screen);
+    sc.classList.remove('screen-in'); void sc.offsetWidth; sc.classList.add('screen-in');
+    const end = (e) => { if (e.target !== sc) return; sc.classList.remove('screen-in'); sc.removeEventListener('animationend', end); };
+    sc.addEventListener('animationend', end);
+  }
+  if (screen === 'home') lobbySeen = null; // de retour à l'accueil : le prochain salon repart de zéro
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
   document.body.classList.toggle('in-game', screen === 'game');
   $('btn-home').classList.toggle('hidden', screen === 'game');
@@ -179,8 +198,14 @@ bindTabs(tabList, (id) => {
 openTab = (id) => tabList.querySelector(`[data-tab="${id}"]`).click();
 if (/^\d{5}$/.test(hashCode) && localStorage.getItem('pseudo')) openTab('amis');
 
+// Jeux qui demandent un clavier et une souris : sur un écran tactile sans souris, on les grise.
+const PC_ONLY = new Set(['fps']);
+const TOUCH_ONLY = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+const offHere = (id) => TOUCH_ONLY && PC_ONLY.has(id);
+const PC_ONLY_MSG = (id) => `${id === 'fps' ? 'L’Arène' : GAMES[id].name} se joue au clavier et à la souris\u00a0: ouvre le site sur un ordinateur.`;
+
 // Jouer : on choisit un jeu, puis le gros bouton lance une partie rapide
-let picked = GAMES[localStorage.getItem('site-game')] ? localStorage.getItem('site-game') : 'cartes';
+let picked = GAMES[localStorage.getItem('site-game')] && !offHere(localStorage.getItem('site-game')) ? localStorage.getItem('site-game') : 'cartes';
 const picks = {};
 function pick(id) {
   picked = id;
@@ -191,14 +216,20 @@ function pick(id) {
 for (const [id, g] of Object.entries(GAMES)) {
   const b = el('button', 'pick');
   b.setAttribute('role', 'radio');
-  b.append(icon(id), el('b', null, g.name), el('span', null, g.players + ' joueurs'));
-  b.onclick = () => pick(id);
-  b.ondblclick = () => $('btn-play').click();
+  b.append(thumb(id), el('b', null, g.name), el('span', null, g.players + ' joueurs' + (offHere(id) ? ' · sur ordinateur' : '')));
+  if (offHere(id)) {
+    b.classList.add('is-off');
+    b.setAttribute('aria-disabled', 'true');
+    b.onclick = () => toast(PC_ONLY_MSG(id), 4000);
+  } else {
+    b.onclick = () => pick(id);
+    b.ondblclick = () => $('btn-play').click();
+  }
   picks[id] = b;
   $('quick-list').append(b);
 }
 $('quick-list').addEventListener('keydown', (e) => {
-  const ids = Object.keys(GAMES);
+  const ids = Object.keys(GAMES).filter((id) => !offHere(id));
   const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (!d) return;
   e.preventDefault();
@@ -211,8 +242,8 @@ $('btn-play').onclick = () => {
   const name = pseudo();
   if (!name) return;
   if (picked === 'fps') { location.href = 'arene.html'; return; } // l'Arène a son propre accueil
-  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'quick', gameId: picked, name, token, ...who() });
+  const game = picked;
+  whenOnline(() => net.send({ t: 'quick', gameId: game, name, token, ...who() }), `partie rapide de ${GAMES[game].name}`);
 };
 
 // Paramètres (mêmes réglages que l'Arène)
@@ -229,8 +260,7 @@ for (const [id, k] of [['o-reduce', 'reduce'], ['o-eco', 'eco'], ['o-cb', 'cb']]
 $('btn-create').onclick = () => {
   const name = pseudo();
   if (!name) return;
-  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'create', name, token, ...who() });
+  whenOnline(() => net.send({ t: 'create', name, token, ...who() }), 'création de la partie privée');
 };
 
 function join() {
@@ -238,8 +268,7 @@ function join() {
   if (!name) return;
   const code = $('code').value.trim();
   if (!/^\d{5}$/.test(code)) { toast('Le code fait 5 chiffres.'); $('code').focus(); return; }
-  if (!net.isConnected()) return toast('Connexion au serveur en cours, réessaie dans un instant.');
-  net.send({ t: 'join', code, name, token, ...who() });
+  whenOnline(() => net.send({ t: 'join', code, name, token, ...who() }), `partie ${code}`);
 }
 $('btn-join').onclick = join;
 $('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 5); });
@@ -264,6 +293,16 @@ $('btn-quit-game').onclick = () => {
   const r = state.room;
   const host = r && r.hostId === state.me;
   const groupOk = r && (host || !r.public);
+  // seul humain dans la partie (les ordis ne comptent pas) : pas de « groupe », deux sorties claires
+  const alone = r && r.players.filter((p) => p.connected).length <= 1;
+  if (alone) {
+    ask('Quitter la partie ?', (r.public ? 'Retour au salon : la partie s’arrête et tu attends d’autres joueurs.' : 'Retour au salon : tu peux changer de jeu ou inviter des potes.') + ' Retour à l’accueil : tu quittes la partie.', [
+      { label: 'Retour au salon', cls: 'btn--accent', fn: () => net.send({ t: 'stop' }) },
+      { label: 'Retour à l’accueil', fn: () => net.send({ t: 'leave' }) },
+      { label: 'Annuler', cls: 'btn--ghost' },
+    ]);
+    return;
+  }
   ask('Quitter la partie ?', 'Seul : tu reviens à l’accueil et les autres continuent. Avec le groupe : la partie s’arrête et tout le monde revient au salon.', [
     { label: 'Quitter seul', fn: () => net.send({ t: 'leave' }) },
     { label: 'Avec le groupe', cls: 'btn--accent', disabled: !groupOk, note: groupOk ? '' : 'Partie rapide : seul l’hôte peut ramener tout le monde.', fn: () => net.send({ t: 'stop' }) },
@@ -279,24 +318,93 @@ const salon = mountSalon($('salon'), {
   send: (m) => net.send(m),
   onLeave: () => net.send({ t: 'leave' }),
   onCopy: () => $('btn-copy').onclick(),
+  deviceNote: () => (offHere('fps') ? PC_ONLY_MSG('fps') : null),
   onOtherGame: fromArena() ? null : () => net.send({ t: 'select', gameId: 'cartes' }),
 });
-net.on('chat', (m) => salon.chat(m));
+net.on('chat', (m) => { salon.chat(m); lobbyChat(m); });
+
+// ---------- chat et « Prêt » du salon (Chromo, Bombe, Turbo ; l'Arène a son propre salon) ----------
+const LOBBY_QUICK = ['Salut !', 'Prêt ?', 'On y va !', 'GG'];
+$('lobby-quick').replaceChildren(...LOBBY_QUICK.map((q) => { const b = el('button', 'chip sal-q', q); b.type = 'button'; b.dataset.q = q; return b; }));
+function lobbyLine(l) {
+  const li = el('li');
+  if (l.sys) { li.className = 'is-sys'; li.textContent = l.text; }
+  else {
+    const players = state.room?.players ?? [];
+    const i = players.findIndex((p) => p.id === l.id);
+    const b = el('b', null, l.name);
+    if (i >= 0) b.style.color = SEAT_COLORS[i % SEAT_COLORS.length];
+    if (l.id === state.me) li.className = 'is-me';
+    li.append(b, document.createTextNode(' ' + l.text));
+  }
+  const box = $('lobby-msgs');
+  box.append(li);
+  while (box.children.length > 40) box.firstChild.remove();
+  box.scrollTop = box.scrollHeight;
+  $('lobby-quick').classList.toggle('is-quiet', box.querySelector('li:not(.is-sys)') != null);
+}
+function lobbyChat(m) {
+  if (m.lines) { $('lobby-msgs').replaceChildren(); m.lines.forEach(lobbyLine); }
+  if (m.line) {
+    lobbyLine(m.line);
+    if (!m.line.sys && m.line.id !== state.me && state.room?.gameId !== 'fps' && !$('lobby').classList.contains('hidden')) sfx.play('tick');
+  }
+}
+const lobbySay = (text) => { text = text.trim(); if (text) net.send({ t: 'chat', text }); };
+$('lobby-say').onsubmit = (e) => { e.preventDefault(); lobbySay($('lobby-input').value); $('lobby-input').value = ''; };
+$('lobby-quick').onclick = (e) => { const q = e.target.closest('.sal-q'); if (q) { sfx.play('tick'); lobbySay(q.dataset.q); } };
+$('btn-ready').onclick = () => {
+  const mine = state.room?.players.find((p) => p.id === state.me);
+  if (!mine || state.room.playing) return;
+  sfx.play(mine.ready ? 'back' : 'confirm');
+  net.send({ t: 'ready', on: !mine.ready });
+};
+// compte à rebours affiché dans l'indication du salon (lancement auto ou tout le monde prêt)
+let lobbyDeadline = 0, lobbyLeft = 0;
+setInterval(() => {
+  if (!lobbyDeadline || $('lobby').classList.contains('hidden')) { lobbyLeft = 0; $('lobby-hint').classList.remove('is-count'); return; }
+  const left = Math.max(0, Math.ceil((lobbyDeadline - Date.now()) / 1000));
+  const hint = $('lobby-hint');
+  hint.textContent = `Lancement dans ${left} s`;
+  // les 5 dernières secondes : un bip et le texte qui bat, chaque seconde ; à 0, un bip de départ
+  if (left !== lobbyLeft && left <= 5) {
+    sfx.play(left === 0 ? 'go' : 'count');
+    hint.classList.remove('is-count'); void hint.offsetWidth; hint.classList.add('is-count');
+  }
+  lobbyLeft = left;
+}, 250);
+
+// arrivées et départs dans le salon : un son (sauf pour soi), et la ligne du nouveau venu apparaît en douceur
+function lobbyArrivals(r) {
+  const ids = new Set(r.players.map((p) => p.id));
+  const fresh = new Set();
+  if (lobbySeen && lobbySeen.code === r.code) {
+    for (const id of ids) if (!lobbySeen.ids.has(id) && id !== state.me) fresh.add(id);
+    const gone = [...lobbySeen.ids].some((id) => !ids.has(id));
+    if (fresh.size) sfx.play('join'); else if (gone) sfx.play('leave');
+  }
+  lobbySeen = { code: r.code, ids };
+  return fresh;
+}
 
 function renderLobby() {
   const r = state.room;
+  const fresh = lobbyArrivals(r);
   const isHost = r.hostId === state.me;
   const arena = r.gameId === 'fps';
   $('lobby').classList.toggle('is-arena', arena);
   $('btn-home').classList.toggle('hidden', arena); // le salon de l'Arène a son propre bouton retour
   $('salon').classList.toggle('hidden', !arena);
   if (arena) {
+    // un hôte sur ordinateur a choisi l'Arène alors que je suis sur téléphone : je suis prévenu une fois
+    if (offHere('fps') && !renderLobby.warned) { renderLobby.warned = true; toast(PC_ONLY_MSG('fps'), 5000); }
     // « Rejouer » cliqué à la fin de la partie : on revient au salon déjà prêt
     if (!r.playing && sessionStorage.getItem('arena-replay')) {
       sessionStorage.removeItem('arena-replay');
       const mine = r.players.find((p) => p.id === state.me);
       if (mine && !mine.ready) net.send({ t: 'ready', on: true });
     }
+    lobbyDeadline = 0; // le salon de l'Arène affiche son propre compte à rebours : pas de bips ici
     salon.render(r, state.me);
     return;
   }
@@ -307,11 +415,12 @@ function renderLobby() {
   const list = $('player-list');
   list.replaceChildren();
   r.players.forEach((p, i) => {
-    const li = el('li', p.connected ? '' : 'away');
+    const li = el('li', (p.connected ? '' : 'away') + (fresh.has(p.id) ? ' is-new' : ''));
     const av = el('span', 'avatar', p.name.slice(0, 1).toUpperCase());
     av.style.background = SEAT_COLORS[i % SEAT_COLORS.length];
     li.append(av);
     li.append(el('span', 'pname', p.name));
+    if (p.ready && !r.playing) li.append(el('span', 'tag ok', 'prêt'));
     if (p.id === r.hostId) li.append(el('span', 'tag', 'hôte'));
     if (p.id === state.me) li.append(el('span', 'tag me', 'toi'));
     if (!p.connected) li.append(el('span', 'tag', 'déconnecté'));
@@ -322,10 +431,15 @@ function renderLobby() {
   gl.replaceChildren();
   for (const [id, g] of Object.entries(GAMES)) {
     if (r.public && r.gameId !== id) continue; // partie rapide : le jeu est fixé
-    const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : ''));
+    const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : '') + (offHere(id) ? ' is-off' : ''));
     card.disabled = !isHost || r.public;
-    card.append(icon(id), el('b', null, g.name), el('span', 'players', g.players + ' joueurs'), el('span', 'desc', g.desc));
+    const t = (!r.public && g.priv) || g; // textes du salon privé (ordinateurs possibles) ou de la partie rapide
+    card.append(icon(id), el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : t.players + ' joueurs'), el('span', 'desc', t.desc));
     card.onclick = () => net.send({ t: 'select', gameId: id });
+    if (offHere(id)) { // grisée mais appuyable : un appui explique pourquoi
+      card.setAttribute('aria-disabled', 'true');
+      card.onclick = () => toast(PC_ONLY_MSG(id), 4000);
+    }
     gl.append(card);
   }
 
@@ -351,12 +465,25 @@ function renderLobby() {
   const g = { ...GAMES[r.gameId], ...(r.limits || {}) };
   const n = r.players.filter((p) => p.connected).length;
   $('btn-start').classList.toggle('hidden', !isHost || r.playing);
+  const mine = r.players.find((p) => p.id === state.me);
+  const nReady = r.players.filter((p) => p.connected && p.ready).length;
+  const rb = $('btn-ready');
+  rb.classList.toggle('hidden', r.playing || !mine);
+  rb.classList.toggle('btn--green', !!mine?.ready);
+  rb.classList.toggle('btn--secondary', !mine?.ready);
+  rb.classList.toggle('is-ready', !!mine?.ready);
+  rb.innerHTML = mine?.ready
+    ? `<svg class="ico" data-i="check"></svg><span class="btn-stack">Prêt !<span class="btn-sub">appuie pour annuler</span></span>`
+    : `<svg class="ico" data-i="check"></svg><span class="btn-stack">Prêt<span class="btn-sub">${nReady}/${n} prêts</span></span>`;
+  hydrateIcons(rb);
+  lobbyDeadline = !r.playing && r.autoAt > 0 ? Date.now() + r.autoAt : 0;
   let hint = '';
   if (r.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
-  else if (r.public && r.autoAt > 0) hint = `Lancement automatique dans ${Math.ceil(r.autoAt / 1000)} s`;
-  else if (r.public && n < 2) hint = 'En attente d’autres joueurs… (l’hôte peut lancer seul pour s’entraîner)';
+  else if (lobbyDeadline) hint = `Lancement dans ${Math.ceil(r.autoAt / 1000)} s`;
+  else if (nReady > 0 && nReady < n) hint = `${nReady}/${n} prêts : la partie démarre quand tout le monde est prêt${isHost ? ' (ou lance-la)' : ''}.`;
+  else if (r.public && n < 2) hint = 'En attente d’autres joueurs…' + (g.min <= 1 ? ' (l’hôte peut lancer seul pour s’entraîner)' : '');
   else if (!isHost) hint = "En attente de l'hôte pour lancer la partie.";
-  else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code !`;
+  else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code${r.optionDefs?.some((d) => d.key === 'bots') ? ' ou ajoute un ordinateur' : ''} !`;
   else if (n > g.max) hint = `${g.name} se joue à ${g.max} maximum${r.optionDefs?.length ? ' dans ce mode' : ''}.`;
   $('lobby-hint').textContent = hint;
   $('btn-start').disabled = n < g.min || n > g.max;
@@ -371,6 +498,25 @@ function renderLobby() {
       ol.append(li);
     });
     res.append(ol);
+    // Rejouer en un clic : l'hôte relance tout de suite le même jeu ; les autres se mettent prêts
+    if (!r.playing && mine) {
+      const canStart = isHost && n >= g.min && n <= g.max;
+      const again = el('button', 'btn btn--accent btn--lg btn--block btn--play');
+      again.id = 'btn-again';
+      again.innerHTML = canStart
+        ? '<svg class="ico" data-i="play"></svg>Rejouer'
+        : mine.ready
+          ? '<svg class="ico" data-i="check"></svg>Prêt pour la revanche'
+          : `<svg class="ico" data-i="play"></svg><span class="btn-stack">Rejouer<span class="btn-sub">${isHost ? 'je suis prêt' : 'l’hôte voit que tu es prêt'}</span></span>`;
+      if (!canStart && mine.ready) again.disabled = true;
+      again.onclick = () => {
+        sfx.play('confirm');
+        if (canStart) net.send({ t: 'start' });
+        else if (!mine.ready) net.send({ t: 'ready', on: true });
+      };
+      hydrateIcons(again);
+      res.append(again);
+    }
     res.classList.remove('hidden');
   } else {
     res.classList.add('hidden');
@@ -412,14 +558,6 @@ net.on('joined', (m) => {
   history.replaceState(null, '', '#' + m.code);
 });
 
-// Compte à rebours de la partie rapide (mis à jour chaque seconde)
-let autoDeadline = 0;
-setInterval(() => {
-  if (!state.room || state.game || !state.room.public || !autoDeadline) return;
-  const left = Math.max(0, Math.ceil((autoDeadline - Date.now()) / 1000));
-  if (!state.room.playing) $('lobby-hint').textContent = `Lancement automatique dans ${left} s`;
-}, 250);
-
 net.on('room', (m) => {
   state.room = m;
   if (selectFps && m.hostId === state.me) {
@@ -432,7 +570,6 @@ net.on('room', (m) => {
     }
   }
   if (m.playing && m.gameId === 'fps' && m.gamePlayers.includes(state.me)) rememberArena(m);
-  autoDeadline = m.autoAt > 0 ? Date.now() + m.autoAt : 0;
   const inGame = m.playing && m.gamePlayers.includes(state.me);
   if (inGame) {
     if (!state.game) mountGame(m.gameId);
@@ -497,21 +634,64 @@ net.onOpen(() => {
   }
 });
 
-let slowTimer;
+// ---------- réveil du serveur ----------
+// Hébergement gratuit : le serveur s'endort sans joueurs et met 30 à 60 s à se réveiller.
+// Une carte d'attente s'affiche si la connexion tarde ; l'action demandée (jouer, créer, rejoindre) part dès qu'il répond.
+const wake = { since: 0, shown: false, everOk: false, pending: null, timer: 0, tick: 0 };
+function whenOnline(fn, label) {
+  if (net.isConnected()) return fn();
+  wake.pending = { fn, label };
+  showWake();
+}
+function showWake() {
+  wake.shown = true;
+  $('wake').classList.remove('hidden');
+  $('wake-title').textContent = wake.everOk ? 'Connexion perdue, on se reconnecte…' : 'Le serveur se réveille…';
+  $('wake-text').textContent = wake.everOk
+    ? 'Vérifie ta connexion internet. Si le serveur vient de redémarrer, il revient en quelques secondes.'
+    : 'Le site est hébergé gratuitement : quand personne ne joue, le serveur s’endort. Il se réveille en 30 à 60 secondes.';
+  $('wake-next').classList.toggle('hidden', !wake.pending);
+  $('wake-cancel').classList.toggle('hidden', !wake.pending);
+  if (wake.pending) $('wake-next').textContent = `Ensuite : ${wake.pending.label}`;
+  updateWake();
+  clearInterval(wake.tick);
+  wake.tick = setInterval(updateWake, 250);
+}
+function updateWake() {
+  const s = (Date.now() - wake.since) / 1000;
+  $('wake-time').textContent = `${Math.floor(s)} s`;
+  // barre qui avance vite puis ralentit (on ne sait pas exactement quand il répondra)
+  $('wake-fill').style.width = `${Math.round(100 * (1 - Math.exp(-s / 25)))}%`;
+}
+function hideWake() {
+  wake.shown = false;
+  clearInterval(wake.tick);
+  $('wake').classList.add('hidden');
+}
+$('wake-cancel').onclick = () => { wake.pending = null; sfx.play('back'); showWake(); };
 net.onStatus((s) => {
   const st = $('status');
-  clearTimeout(slowTimer);
-  if (s === 'ok') { st.classList.add('hidden'); return; }
+  if (s !== 'connecting') { clearTimeout(wake.timer); wake.timer = 0; }
+  if (s === 'ok') {
+    wake.everOk = true;
+    wake.since = 0;
+    st.classList.add('hidden');
+    hideWake();
+    const p = wake.pending;
+    wake.pending = null;
+    p?.fn();
+    return;
+  }
   if (s === 'replaced') {
+    hideWake();
     st.textContent = 'Tu as ouvert le jeu dans un autre onglet.';
     st.classList.remove('hidden');
     return;
   }
-  st.textContent = 'Connexion au serveur…';
-  st.classList.remove('hidden');
-  slowTimer = setTimeout(() => {
-    st.textContent = 'Le serveur se réveille, ça peut prendre jusqu’à une minute…';
-  }, 4000);
+  // connexion en cours : la carte n'apparaît que si ça tarde (ou tout de suite si une action attend)
+  if (!wake.since) wake.since = Date.now();
+  if (wake.shown || wake.pending) showWake();
+  else if (!wake.timer) wake.timer = setTimeout(() => { wake.timer = 0; showWake(); }, 1500); // chaque nouvel essai ne relance pas l'attente
 });
 
 if (intent) {
@@ -522,3 +702,8 @@ if (intent) {
   show('home');
 }
 net.connect();
+
+// Appli installable : service worker minimal (voir sw.js ; il ne garde pas le jeu en cache)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}

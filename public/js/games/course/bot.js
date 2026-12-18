@@ -49,7 +49,21 @@ export function crateLanes(track, hz) {
   return out;
 }
 
-export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {}) {
+// Niveaux de l'ordinateur (l'hôte choisit sur l'écran de vote). Normal = le réglage d'avant les niveaux.
+// skill : fraction de la vitesse max (du plus lent au plus rapide des ordinateurs de la course) ;
+// drift : dérape dans les virages (mini-turbos) ; slowK : force de l'élastique quand il est devant
+// (plus fort = il lève plus le pied) ; item : délai avant d'utiliser un objet (s, min + aléa) ;
+// brakeAng : virage devant (rad) à partir duquel il freine (0,75 par défaut).
+export const BOT_LEVELS = {
+  facile: { label: 'Facile', skill: [0.8, 0.86], drift: false, slowK: 1.4, item: [2, 5] },
+  normal: { label: 'Normal', skill: [0.9, 0.98], drift: true, slowK: 1, item: [0.8, 3.8] },
+  difficile: { label: 'Difficile', skill: [0.97, 1.01], drift: true, slowK: 0.5, item: [0.4, 1.4], brakeAng: 0.95 },
+};
+export const levelOf = (v) => (Object.hasOwn(BOT_LEVELS, v) ? v : 'normal');
+// niveau du k-ième ordinateur sur n : réparti de skill[0] à skill[1]
+export const levelSkill = (level, k, n) => { const [a, b] = BOT_LEVELS[levelOf(level)].skill; return a + ((b - a) * k) / Math.max(1, n - 1); };
+
+export function createBot(track, slot, { skill = 0.95, rnd = Math.random, drift = true, brakeAng = 0.75 } = {}) {
   const b = initRide({ x: 0, y: 0, a: 0, vx: 0, vy: 0, idx: 0 });
   const g = gridSlot(track, slot);
   placeAt(b, track, g.i, g.lat);
@@ -61,7 +75,7 @@ export function createBot(track, slot, { skill = 0.95, rnd = Math.random } = {})
     lap: -1, cp1: false, cp2: false,
     boostT: 0, spinT: 0, spinA: 0, slowT: 0, shieldT: 0, wobT: 0, megaT: 0,
     gauge: 1, boostOK: true, straight: false,
-    stuck: 0, wrongT: 0, topMul: skill, useSc: false, scRoute: false, finished: false,
+    stuck: 0, wrongT: 0, topMul: skill, useSc: false, scRoute: false, finished: false, driftOn: drift, brakeAng,
     critCd: [],
     crateCd: [],
   });
@@ -105,7 +119,7 @@ export function pilot(b, track, env, dt) {
   // malus « commandes inversées » : le pilote zigzague
   if (b.wobT > 0) steer = clamp(steer + Math.sin(env.time * 5 + b.seed) * 0.7, -1, 1);
   const far = ang(target(Math.round(look * 2.6)));
-  let brake = Math.abs(far) > 0.75 && sp > 15;
+  let brake = Math.abs(far) > (b.brakeAng ?? 0.75) && sp > 15; // Difficile : freine plus tard
   b.straight = Math.abs(far) < 0.25 && Math.abs(err) < 0.2;
   // Dérapage (audit #11) : la route tourne fort devant (cap qui change de plus de BOT_DRIFT.curve sur les
   // points 8 à 30 devant), assez vite, sur la route : il garde le dérapage tant que le virage dure,
@@ -114,7 +128,7 @@ export function pilot(b, track, env, dt) {
   const t0 = track.tangents[(b.idx + 8) % N], t1 = track.tangents[(b.idx + 30) % N];
   const bend = wrapA(Math.atan2(t1[1], t1[0]) - Math.atan2(t0[1], t0[0]));
   const near = wrapA(Math.atan2(track.tangents[(b.idx + 14) % N][1], track.tangents[(b.idx + 14) % N][0]) - Math.atan2(track.tangents[b.idx][1], track.tangents[b.idx][0]));
-  if (!b.drift && BOT_DRIFT.on && !onSc && b.onRoad && !b.air && b.wobT <= 0 && b.spinT <= 0 && sp > BOT_DRIFT.minSpeed &&
+  if (!b.drift && BOT_DRIFT.on && b.driftOn !== false && !onSc && b.onRoad && !b.air && b.wobT <= 0 && b.spinT <= 0 && sp > BOT_DRIFT.minSpeed &&
       b.driftCd <= 0 && Math.abs(bend) > BOT_DRIFT.curve && Math.sign(bend) === Math.sign(err || bend)) {
     b.drift = true; b.driftDir = Math.sign(bend); b.driftT = 0;
   }
