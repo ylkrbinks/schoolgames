@@ -55,7 +55,7 @@ export function mountModes(root, { onGo, onToggle, pick }) {
         <button class="btn btn--accent btn--xl btn--play btn--block" id="m-quick" data-sfx="confirm">
           <svg class="ico" data-i="play"></svg><span class="btn-stack">Partie rapide<span class="btn-sub">avec les joueurs en ligne</span></span>
         </button>
-        <button class="btn btn--pink btn--block" id="m-private" data-sfx="confirm">
+        <button class="btn btn--secondary btn--block" id="m-private" data-sfx="confirm">
           <svg class="ico" data-i="key"></svg><span class="btn-stack">Partie privée<span class="btn-sub">un code à donner à tes potes</span></span>
         </button>
       </div>

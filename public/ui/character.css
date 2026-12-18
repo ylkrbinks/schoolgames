@@ -3,7 +3,7 @@ body.chr-open .home, body.chr-open #hero3d { visibility: hidden; }
 .chr-screen {
   position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-4) var(--sp-4); overflow: auto;
-  background: radial-gradient(ellipse 80% 70% at 35% 45%, rgba(23, 11, 54, 0.1), rgba(23, 11, 54, 0.55));
+  background: radial-gradient(ellipse 80% 70% at 35% 45%, transparent, rgba(5, 5, 6, 0.6));
 }
 .chr-top { display: flex; align-items: center; gap: var(--sp-4); }
 .chr-top .back { font-size: var(--fs-sm); flex: none; }
@@ -72,3 +72,8 @@ body.chr-open .home, body.chr-open #hero3d { visibility: hidden; }
   .chr-item .chr-art { width: 3.4em; height: 3.4em; }
   .chr-grid { min-height: 0; }
 }
+
+/* direction « studio » (refonte DA, étape 4) : titres en grand italique condensé, sans contour */
+.chr-title, .chr-name b { font-weight: 900; font-style: italic; font-stretch: 62%; -webkit-text-stroke: 0; text-shadow: none; transform: none; }
+.chr-title { font-size: clamp(40px, 3.6vw, 88px); line-height: 0.9; }
+.chr-info { border-top: 1px solid var(--line); }

@@ -15,11 +15,11 @@ function setup() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
   scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xe6dcff, 0x3a1a70, 1.7));
+  scene.add(new THREE.HemisphereLight(0xe4e6ee, 0x1a1a1f, 1.7));
   const key = new THREE.DirectionalLight(0xfff4e6, 2.4);
   key.position.set(-2, 3.5, -4);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xff3d9a, 1.8);
+  const rim = new THREE.DirectionalLight(0xffffff, 1.3);
   rim.position.set(3, 2.5, 3);
   scene.add(rim);
   camera = new THREE.PerspectiveCamera(24, 1, 0.1, 20);

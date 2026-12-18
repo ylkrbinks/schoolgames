@@ -221,6 +221,7 @@
 .btn--block { display: flex; width: 100%; }
 
 .btn--play { animation: none; }
+.btn--play.btn--accent { --b: var(--game); --ink: var(--game-ink); } /* gros bouton « Jouer » : couleur du jeu, jamais blanc */
 .btn .btn-sub {
   display: block; font-family: var(--font-body); font-style: normal; font-weight: 500; font-stretch: 100%;
   font-size: 0.42em; letter-spacing: 0; text-transform: none; opacity: 0.75; margin-top: 0.35em;
