@@ -39,6 +39,17 @@ ok(ready(C, 'Dan') === true, "l'invité se déclare prêt");
 C.say({ t: 'select', gameId: 'cartes' });
 ok(ready(C, 'Dan') === false, "l'hôte change de jeu : chacun revalide");
 
-for (const w of [A, B, C, D]) w.emit('close');
+console.log('Chromo : ordinateurs dans les salons privés seulement');
+const room = (w) => [...w.got].reverse().find((m) => m.t === 'room');
+const Q = sock();
+Q.say({ t: 'quick', gameId: 'cartes', name: 'Quentin', token: 'qqqqqqqq1' });
+ok(!room(Q).optionDefs.some((d) => d.key === 'bots'), "partie rapide : pas d'option « Ordinateurs »");
+Q.say({ t: 'opt', key: 'bots', value: '2' });
+ok((room(Q).options.bots ?? '0') === '0' && room(Q).limits.min === 2, 'partie rapide : ordinateurs refusés par le serveur (2 joueurs au moins)');
+ok(room(C).optionDefs.some((d) => d.key === 'bots'), 'salon privé : option « Ordinateurs » proposée');
+C.say({ t: 'opt', key: 'bots', value: '2' });
+ok(room(C).options.bots === '2', "salon privé : l'hôte ajoute des ordinateurs");
+
+for (const w of [A, B, C, D, Q]) w.emit('close');
 console.log(fails ? `\n${fails} échec(s)` : '\nSalle : tout est bon');
 process.exit(fails ? 1 : 0);

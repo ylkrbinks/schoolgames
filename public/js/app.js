@@ -23,7 +23,9 @@ const ICONS = {
   fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
 };
 const GAMES = {
-  cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes },
+  // partie rapide : 2 à 8 (pas d'ordinateurs) ; partie privée : 1 à 8, contre l'ordinateur si on veut (priv)
+  cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
+    priv: { desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier. Seul : contre l’ordinateur.', players: '1 à 8' } },
   bombe: { name: 'Bombe à mots', color: 'b', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
   course: { name: 'Turbo', color: 'v', desc: 'Course de karts en 3D : boost, dérapages, objets, 6 circuits.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
   fps: { name: 'Arène', color: 'j', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 7 cartes, 3 classes. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
@@ -392,7 +394,8 @@ function renderLobby() {
     if (r.public && r.gameId !== id) continue; // partie rapide : le jeu est fixé
     const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : '') + (offHere(id) ? ' is-off' : ''));
     card.disabled = !isHost || r.public;
-    card.append(icon(id), el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : g.players + ' joueurs'), el('span', 'desc', g.desc));
+    const t = (!r.public && g.priv) || g; // textes du salon privé (ordinateurs possibles) ou de la partie rapide
+    card.append(icon(id), el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : t.players + ' joueurs'), el('span', 'desc', t.desc));
     card.onclick = () => net.send({ t: 'select', gameId: id });
     if (offHere(id)) { // grisée mais appuyable : un appui explique pourquoi
       card.setAttribute('aria-disabled', 'true');
@@ -439,9 +442,9 @@ function renderLobby() {
   if (r.playing) hint = 'Une partie est en cours… tu joueras à la prochaine !';
   else if (lobbyDeadline) hint = `Lancement dans ${Math.ceil(r.autoAt / 1000)} s`;
   else if (nReady > 0 && nReady < n) hint = `${nReady}/${n} prêts : la partie démarre quand tout le monde est prêt${isHost ? ' (ou lance-la)' : ''}.`;
-  else if (r.public && n < 2) hint = 'En attente d’autres joueurs… (l’hôte peut lancer seul pour s’entraîner)';
+  else if (r.public && n < 2) hint = 'En attente d’autres joueurs…' + (g.min <= 1 ? ' (l’hôte peut lancer seul pour s’entraîner)' : '');
   else if (!isHost) hint = "En attente de l'hôte pour lancer la partie.";
-  else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code !`;
+  else if (n < g.min) hint = `Il faut au moins ${g.min} joueurs pour ${g.name}. Partage le code${r.optionDefs?.some((d) => d.key === 'bots') ? ' ou ajoute un ordinateur' : ''} !`;
   else if (n > g.max) hint = `${g.name} se joue à ${g.max} maximum${r.optionDefs?.length ? ' dans ce mode' : ''}.`;
   $('lobby-hint').textContent = hint;
   $('btn-start').disabled = n < g.min || n > g.max;

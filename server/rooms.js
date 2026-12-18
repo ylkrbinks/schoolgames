@@ -79,7 +79,7 @@ class Room {
       hostId: this.hostId,
       gameId: this.gameId,
       options: this.options,
-      optionDefs: optionDefs(this.gameId, this.options),
+      optionDefs: optionDefs(this.gameId, this.options, this.public),
       limits: limitsOf(this.gameId, this.options),
       playing: !!this.game,
       gamePlayers: this.game ? this.game.playerIds : [],
@@ -199,9 +199,11 @@ class Room {
 }
 
 // Options du jeu proposées dans le salon (certaines dépendent des autres : Arène, cartes selon le mode)
-function optionDefs(gameId, options) {
+// Partie rapide (salon public) : pas les options réservées aux salons privés (ordinateurs de Chromo)
+function optionDefs(gameId, options, isPublic = false) {
   const g = GAMES[gameId];
-  return g.optionsFor?.(options ?? {}) ?? g.options ?? [];
+  const defs = g.optionsFor?.(options ?? {}) ?? g.options ?? [];
+  return isPublic ? defs.filter((d) => !d.privateOnly) : defs;
 }
 
 export function handleConnection(ws) {
@@ -309,7 +311,7 @@ export function handleConnection(ws) {
         }
         break;
       case 'opt': {
-        const defs = optionDefs(room.gameId, room.options);
+        const defs = optionDefs(room.gameId, room.options, room.public);
         const d = defs.find((x) => x.key === msg.key);
         if (player.id !== room.hostId || room.game || !d) break;
         const v = String(msg.value);

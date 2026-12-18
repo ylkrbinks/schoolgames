@@ -5,10 +5,17 @@
 // Quand il te reste une carte, crie « CHROMO ! » avant qu'un autre clique sur « Contre ! »
 // (sinon tu pioches 2 cartes). Le bouton reste actif jusqu'à l'action du joueur suivant.
 
+import { BOT_NAMES, chooseCard } from './cartes-bot.js';
+
 const COLORS = ['r', 'b', 'v', 'j']; // rouge, bleu, vert, jaune
 const START_HAND = 7;
 const TURN_MS = 30000;
 const AWAY_TURN_MS = 5000; // tour raccourci si le joueur est déconnecté
+const MAX_PLAYERS = 8;
+// ordinateur (ms) : réflexion, attente quand un joueur doit encore crier, délai pour crier « CHROMO ! »,
+// délai avant « Contre ! », et chance d'oublier de crier (réglable par les tests)
+export const BOT_TIMING = { think: [900, 1700], waitCall: 4500, call: [250, 650], counter: [2500, 4000], forget: 0.15 };
+const between = ([a, b]) => a + Math.random() * (b - a);
 
 const shuffle = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
@@ -35,10 +42,16 @@ function makeDeck() {
 }
 
 export class CartesGame {
-  constructor(room, ids) {
+  constructor(room, ids, options = {}) {
     this.room = room;
     this.playerIds = [...ids];
-    this.order = shuffle([...ids]);
+    // joueurs de l'ordinateur (option « Ordinateurs » du salon), 8 joueurs au plus en tout
+    const nb = Math.max(0, Math.min(MAX_PLAYERS - ids.length, Number(options.bots) || 0));
+    const names = shuffle([...BOT_NAMES]);
+    this.bots = new Map(Array.from({ length: nb }, (_, k) => [`ordi${k + 1}`, `${names[k]} (ordi)`]));
+    this.botTimer = null;
+    this.callTimers = [];
+    this.order = shuffle([...ids, ...this.bots.keys()]);
     this.hands = new Map();
     this.deck = makeDeck();
     this.discard = [];
@@ -66,10 +79,12 @@ export class CartesGame {
     }
     this.discard.push(first);
     this.color = first.c;
-    this.log = `La partie commence ! ${this.room.nameOf(this.current())} joue en premier.`;
+    this.log = `La partie commence ! ${this.nameOf(this.current())} joue en premier.`;
     this.endTurn(true);
   }
 
+  nameOf(id) { return this.bots.get(id) ?? this.room.nameOf(id); }
+  isBot(id) { return this.bots.has(id); }
   current() { return this.order[this.turn]; }
   top() { return this.discard[this.discard.length - 1]; }
   mod(n) { const l = this.order.length; return ((n % l) + l) % l; }
@@ -100,20 +115,20 @@ export class CartesGame {
 
     if (d.a === 'call' && this.call === id) {
       this.call = null;
-      this.flash = `${this.room.nameOf(id)} crie CHROMO !`;
+      this.flash = `${this.nameOf(id)} crie CHROMO !`;
       return this.sendState();
     }
     if (d.a === 'counter' && this.call && this.call !== id && this.order.includes(id)) {
       const target = this.call;
       this.call = null;
       this.give(target, 2);
-      this.flash = `Contre ! ${this.room.nameOf(id)} a été plus rapide : ${this.room.nameOf(target)} pioche 2 cartes.`;
+      this.flash = `Contre ! ${this.nameOf(id)} a été plus rapide : ${this.nameOf(target)} pioche 2 cartes.`;
       return this.sendState();
     }
 
     if (id !== this.current()) return;
     const hand = this.hands.get(id);
-    const name = this.room.nameOf(id);
+    const name = this.nameOf(id);
 
     if (d.a === 'play') {
       const idx = hand.findIndex((c) => c.id === d.card);
@@ -138,7 +153,7 @@ export class CartesGame {
 
       const victim = this.order[this.mod(this.turn + this.dir)];
       if (card.v === 's') {
-        text += ` : ${this.room.nameOf(victim)} passe son tour`;
+        text += ` : ${this.nameOf(victim)} passe son tour`;
         this.next(2);
       } else if (card.v === 'i') {
         if (this.order.length === 2) { this.next(2); } else { this.dir *= -1; this.next(1); }
@@ -146,7 +161,7 @@ export class CartesGame {
       } else if (card.v === 'd2' || card.v === 'w4') {
         const n = card.v === 'd2' ? 2 : 4;
         this.give(victim, n);
-        text += ` : ${this.room.nameOf(victim)} pioche ${n} cartes et passe son tour`;
+        text += ` : ${this.nameOf(victim)} pioche ${n} cartes et passe son tour`;
         this.next(2);
       } else {
         this.next(1);
@@ -190,7 +205,7 @@ export class CartesGame {
   resetTimer() {
     clearTimeout(this.timer);
     if (this.finished) return;
-    const ms = this.room.isConnected(this.current()) ? TURN_MS : AWAY_TURN_MS;
+    const ms = this.isBot(this.current()) || this.room.isConnected(this.current()) ? TURN_MS : AWAY_TURN_MS;
     this.turnEndsAt = Date.now() + ms;
     this.timer = setTimeout(() => this.timeout(), ms);
   }
@@ -200,7 +215,7 @@ export class CartesGame {
     const id = this.current();
     this.call = null;
     if (this.drawn === null) this.give(id, 1);
-    this.log = `${this.room.nameOf(id)} a mis trop de temps : il pioche et passe.`;
+    this.log = `${this.nameOf(id)} a mis trop de temps : il pioche et passe.`;
     this.next(1);
     this.endTurn();
   }
@@ -208,9 +223,10 @@ export class CartesGame {
   sendState(winner = null) {
     const players = this.order.map((id) => ({
       id,
-      name: this.room.nameOf(id),
+      name: this.nameOf(id),
       count: this.hands.get(id).length,
-      connected: this.room.isConnected(id),
+      connected: this.isBot(id) || this.room.isConnected(id),
+      bot: this.isBot(id),
     }));
     const base = {
       type: 'state',
@@ -229,20 +245,61 @@ export class CartesGame {
       winner,
     };
     for (const id of this.order) {
+      if (this.isBot(id)) continue;
       const hand = this.hands.get(id);
       this.room.gsend(id, { ...base, hand, drawn: id === this.current() ? this.drawn : null });
     }
+    this.botsReact();
+  }
+
+  // ---------- ordinateur ----------
+  // Après chaque changement : un ordinateur dont c'est le tour réfléchit puis joue ; celui qui doit crier
+  // « CHROMO ! » le fait (ou l'oublie parfois) ; si un joueur oublie, un ordinateur fait « Contre ! ».
+  botsReact() {
+    if (this.finished || !this.bots.size) return;
+    const cur = this.current();
+    if (this.isBot(cur) && this.botTurn !== this.turnKey()) {
+      this.botTurn = this.turnKey();
+      clearTimeout(this.botTimer);
+      // un joueur doit encore crier « CHROMO ! » : l'ordinateur lui laisse le temps (et aux autres de le contrer)
+      const wait = this.call && !this.isBot(this.call) ? BOT_TIMING.waitCall : between(BOT_TIMING.think);
+      this.botTimer = setTimeout(() => this.botPlay(cur), wait);
+    }
+    if (this.call && this.callFor !== this.call + ':' + this.discard.length) {
+      this.callFor = this.call + ':' + this.discard.length;
+      this.callTimers.forEach(clearTimeout);
+      const who = this.call;
+      if (this.isBot(who)) {
+        if (Math.random() >= BOT_TIMING.forget) this.callTimers = [setTimeout(() => this.onMessage(who, { a: 'call' }), between(BOT_TIMING.call))];
+      } else {
+        // un joueur a une carte : il a 2,5 à 4 s pour crier avant qu'un ordinateur le contre
+        const bot = [...this.bots.keys()].find((b) => this.order.includes(b));
+        if (bot) this.callTimers = [setTimeout(() => this.onMessage(bot, { a: 'counter' }), between(BOT_TIMING.counter))];
+      }
+    }
+  }
+  turnKey() { return `${this.turn}:${this.discard.length}:${this.deck.length}:${this.drawn}`; }
+  botPlay(id) {
+    if (this.finished || id !== this.current()) return;
+    const hand = this.hands.get(id);
+    const nextId = this.order[this.mod(this.turn + this.dir)];
+    const pick = chooseCard(hand, { top: this.top(), color: this.color, nextCount: this.hands.get(nextId).length, players: this.order.length });
+    if (pick) return this.onMessage(id, { a: 'play', card: pick.card.id, color: pick.color });
+    if (this.drawn === null) return this.onMessage(id, { a: 'draw' }); // si la carte piochée se pose, il rejoue juste après
+    return this.onMessage(id, { a: 'pass' });
   }
 
   finish(winnerId) {
     this.finished = true;
     clearTimeout(this.timer);
-    this.flash = `${this.room.nameOf(winnerId)} a gagné !`;
+    clearTimeout(this.botTimer);
+    this.callTimers.forEach(clearTimeout);
+    this.flash = `${this.nameOf(winnerId)} a gagné !`;
     this.sendState(winnerId);
     const ranking = [...this.order].sort((a, b) => this.hands.get(a).length - this.hands.get(b).length);
     const results = ranking.map((id) => {
       const n = this.hands.get(id).length;
-      return { name: this.room.nameOf(id), info: n === 0 ? 'a gagné !' : `${n} carte${n > 1 ? 's' : ''} en main` };
+      return { name: this.nameOf(id), info: n === 0 ? 'a gagné !' : `${n} carte${n > 1 ? 's' : ''} en main` };
     });
     this.endTimer = setTimeout(() => this.room.endGame(results), 4000);
   }
@@ -260,7 +317,8 @@ export class CartesGame {
     if (idx < 0 || this.finished) return;
     this.deck.unshift(...this.hands.get(id));
     this.order.splice(idx, 1);
-    this.log = `${this.room.nameOf(id) === '???' ? 'Un joueur' : this.room.nameOf(id)} a quitté la partie.`;
+    this.log = `${this.nameOf(id) === '???' ? 'Un joueur' : this.nameOf(id)} a quitté la partie.`;
+    if (!this.order.some((p) => !this.isBot(p))) return this.room.endGame(null); // plus que l'ordinateur
     if (this.order.length < 2) {
       if (this.order.length === 1) return this.finish(this.order[0]);
       return this.room.endGame(null);
@@ -273,6 +331,8 @@ export class CartesGame {
   destroy() {
     this.finished = true;
     clearTimeout(this.timer);
+    clearTimeout(this.botTimer);
+    this.callTimers.forEach(clearTimeout);
     clearTimeout(this.endTimer);
   }
 }

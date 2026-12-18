@@ -99,8 +99,10 @@ export default {
     let winShown = false;
 
     const seatColor = (id) => {
-      const i = api.room()?.players.findIndex((p) => p.id === id) ?? 0;
-      return SEAT_COLORS[Math.max(0, i) % SEAT_COLORS.length];
+      const ps = api.room()?.players || [];
+      let i = ps.findIndex((p) => p.id === id);
+      if (i < 0) i = ps.length + Math.max(0, (s?.players || []).filter((p) => p.bot).findIndex((p) => p.id === id)); // ordinateur : couleurs suivantes
+      return SEAT_COLORS[i % SEAT_COLORS.length];
     };
     const nameOf = (id) => s.players.find((p) => p.id === id)?.name ?? '';
 
