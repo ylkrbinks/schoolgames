@@ -371,6 +371,30 @@ export const LANDMARKS = {
     for (const y of [10.6, 13.8]) mesh(keep(new THREE.TorusGeometry(3.25, 0.12, 6, 20).rotateX(Math.PI / 2)), keep(M(0x333333)), 0, y, 0, g);
     return g;
   },
+  minehead(keep, spin) {
+    // chevalement de mine : tour en A en bois, grande roue qui tourne, wagonnets sur des rails
+    const g = new THREE.Group();
+    const wood = keep(M(0x7a4a2a)), dark = keep(M(0x3b2a20));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const m = mesh(keep(new THREE.BoxGeometry(0.5, 15, 0.5)), wood, sx * 2.2, 7.2, sz * 2.2, g);
+      m.rotation.set(-sz * 0.12, 0, sx * 0.12);
+    }
+    for (const y of [4, 8, 12]) for (const sz of [-1, 1]) mesh(keep(new THREE.BoxGeometry(5.5 - y * 0.25, 0.3, 0.3)), wood, 0, y, sz * (2.2 - y * 0.12), g);
+    mesh(keep(new THREE.BoxGeometry(3, 0.4, 3)), wood, 0, 14.6, 0, g);
+    const wheel = new THREE.Group(); wheel.position.set(0, 15.8, 0); g.add(wheel);
+    mesh(keep(new THREE.TorusGeometry(2.4, 0.22, 8, 24)), dark, 0, 0, 0, wheel);
+    for (let k = 0; k < 4; k++) { const sp = mesh(keep(new THREE.BoxGeometry(0.15, 4.8, 0.15)), dark, 0, 0, 0, wheel); sp.rotation.z = (k * Math.PI) / 4; }
+    spin.push({ o: wheel, axis: 'z', v: 0.7 });
+    // cabane et rails
+    mesh(keep(new THREE.BoxGeometry(6, 3.5, 5)), keep(M(0xa86a3a)), 0, 1.75, -6, g);
+    mesh(keep(new THREE.BoxGeometry(6.6, 0.3, 5.6)), keep(M(0x6a3f22)), 0, 3.6, -6, g);
+    for (const sx of [-0.6, 0.6]) mesh(keep(new THREE.BoxGeometry(0.15, 0.15, 14)), keep(M(0x555555, { metalness: 0.5 })), sx, 0.1, 6, g);
+    for (let k = 0; k < 2; k++) {
+      mesh(keep(new THREE.BoxGeometry(1.6, 1.0, 2.0)), keep(M(0x6a6f78, { metalness: 0.4 })), 0, 0.9, 4 + k * 3, g);
+      mesh(keep(new THREE.DodecahedronGeometry(0.6, 0)), keep(M(0xffd24a, { metalness: 0.6, roughness: 0.3 })), 0, 1.5, 4 + k * 3, g);
+    }
+    return g;
+  },
 };
 
 // Butte de relief : un dôme facetté (pour que la campagne ne soit pas plate)
