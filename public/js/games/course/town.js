@@ -410,6 +410,37 @@ export const LANDMARKS = {
     }
     return g;
   },
+  mission(keep) {
+    // mission en adobe : nef à toit plat, clocher-mur à fronton courbe avec deux cloches, contreforts, croix
+    const g = new THREE.Group();
+    const adobe = keep(M(0xe8b48a)), white = keep(M(0xf7ecdc)), wood = keep(M(0x5a3424)), bronze = keep(M(0xb8862e, { metalness: 0.6, roughness: 0.35 }));
+    mesh(keep(new THREE.BoxGeometry(10, 7, 18)), adobe, 0, 3.5, -3, g);
+    mesh(keep(new THREE.BoxGeometry(10.6, 0.6, 18.6)), white, 0, 7.2, -3, g);
+    for (const sx of [-1, 1]) for (const z of [-9, -3, 3]) mesh(keep(new THREE.BoxGeometry(1.2, 5, 1.6)), adobe, sx * 5.4, 2.5, z, g);
+    // façade-clocher : mur plus haut, fronton arrondi, deux baies avec cloches
+    mesh(keep(new THREE.BoxGeometry(12, 11, 1.6)), white, 0, 5.5, 6.4, g);
+    mesh(keep(new THREE.CylinderGeometry(4, 4, 1.6, 20, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2)), white, 0, 11, 6.4, g);
+    for (const sx of [-1.8, 1.8]) {
+      mesh(keep(new THREE.BoxGeometry(1.6, 2.2, 1.7)), wood, sx, 11.6, 6.4, g);
+      mesh(keep(new THREE.CylinderGeometry(0.25, 0.6, 1.1, 10)), bronze, sx, 11.4, 6.4, g);
+    }
+    mesh(keep(new THREE.BoxGeometry(0.3, 2, 0.3)), wood, 0, 16, 6.4, g);
+    mesh(keep(new THREE.BoxGeometry(1.2, 0.3, 0.3)), wood, 0, 16.4, 6.4, g);
+    mesh(keep(new THREE.BoxGeometry(2.6, 4, 0.3)), wood, 0, 2, 7.25, g);
+    mesh(keep(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2)), wood, 0, 4, 7.25, g);
+    return g;
+  },
+  arch(keep) {
+    // arche de roche rouge : deux piliers et un pont de pierre, en strates
+    const g = new THREE.Group();
+    const rock = [keep(M(0xb4532f)), keep(M(0xc8673a)), keep(M(0x9c4426))];
+    for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) mesh(keep(new THREE.CylinderGeometry(3.6 - k * 0.3, 4 - k * 0.3, 4.5, 7)), rock[k % 3], sx * 11, 2.25 + k * 4.5, 0, g);
+    for (let k = -3; k <= 3; k++) {
+      const m = mesh(keep(new THREE.BoxGeometry(5, 3.4 - Math.abs(k) * 0.15, 5.5)), rock[(k + 3) % 3], k * 3.2, 19.5 + Math.cos(k * 0.45) * 1.6, 0, g);
+      m.rotation.z = -k * 0.06;
+    }
+    return g;
+  },
 };
 
 // Butte de relief : un dôme facetté (pour que la campagne ne soit pas plate)
