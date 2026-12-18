@@ -22,14 +22,6 @@ const ICONS = {
   course: '<svg viewBox="0 0 32 32"><path d="M7 28V5"/><path d="M7 6h18l-4 5 4 5H7"/></svg>',
   fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
 };
-// Vignettes animées de l'accueil (SVG + CSS, aucune image) : l'animation tourne sur le jeu choisi et au survol
-const THUMBS = {
-  cartes: '<svg viewBox="0 0 80 52"><g class="th-fan"><rect class="th-c1" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c2" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c3" x="31" y="9" width="19" height="28" rx="3"/></g><circle class="th-dot" cx="40.5" cy="23" r="5"/><rect class="th-pile" x="6" y="30" width="14" height="19" rx="2"/><rect class="th-pile2" x="61" y="30" width="14" height="19" rx="2"/></svg>',
-  bombe: '<svg viewBox="0 0 80 52"><g class="th-bomb"><circle cx="34" cy="31" r="14"/><circle class="th-shine" cx="29" cy="26" r="3.5"/><path class="th-neck" d="M41.3 12.8L47 16.8L43.6 21.8L37.8 17.7Z"/><path class="th-fuse" d="M44 15q6-10 14-8"/></g><g class="th-spark"><path d="M58 3v8M54 7h8M55 4l6 6M61 4l-6 6"/></g><g class="th-bubble"><rect x="52" y="30" width="24" height="15" rx="5"/><text x="64" y="41.5">OU</text></g></svg>',
-  course: '<svg viewBox="0 0 80 52"><rect class="th-sky" width="80" height="26"/><path class="th-hill" d="M0 26l14-10 12 7 14-12 16 11 10-6 14 10z"/><rect class="th-road" y="26" width="80" height="26"/><g class="th-dash"><rect x="0" y="37" width="10" height="3" rx="1.5"/><rect x="24" y="37" width="10" height="3" rx="1.5"/><rect x="48" y="37" width="10" height="3" rx="1.5"/><rect x="72" y="37" width="10" height="3" rx="1.5"/><rect x="96" y="37" width="10" height="3" rx="1.5"/></g><g class="th-kart"><rect class="th-body" x="26" y="29" width="26" height="9" rx="3"/><rect class="th-seat" x="33" y="23" width="8" height="8" rx="2"/><circle class="th-wheel" cx="31" cy="40" r="4.5"/><circle class="th-wheel" cx="48" cy="40" r="4.5"/></g><g class="th-speed"><path d="M6 30h12M2 35h10M8 44h12"/></g></svg>',
-  fps: '<svg viewBox="0 0 80 52"><rect class="th-wall" x="4" y="34" width="72" height="14" rx="2"/><g class="th-target th-t1"><circle cx="20" cy="24" r="8"/><circle cx="20" cy="24" r="4"/></g><g class="th-target th-t2"><circle cx="60" cy="22" r="8"/><circle cx="60" cy="22" r="4"/></g><g class="th-aim"><circle cx="40" cy="24" r="7"/><path d="M40 13v6M40 29v6M29 24h6M45 24h6"/></g></svg>',
-};
-const thumb = (id) => { const t = el('span', 'thumb th-' + id + ' c-' + GAMES[id].color); t.innerHTML = THUMBS[id]; t.setAttribute('aria-hidden', 'true'); return t; };
 const GAMES = {
   // partie rapide : 2 à 8 (pas d'ordinateurs) ; partie privée : 1 à 8, contre l'ordinateur si on veut (priv)
   cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
@@ -107,7 +99,7 @@ function show(screen) {
   if (screen === 'home') lobbySeen = null; // de retour à l'accueil : le prochain salon repart de zéro
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
   document.body.classList.toggle('in-game', screen === 'game');
-  $('btn-home').classList.toggle('hidden', screen === 'game');
+  $('btn-home').classList.toggle('hidden', screen !== 'lobby'); // l'accueil a son propre en-tête
 }
 
 // Petite fenêtre de choix : actions = [{ label, cls, fn, disabled, note }]
@@ -155,7 +147,7 @@ let openTab = () => {};
 function step(name) {
   $('step-name').classList.toggle('hidden', name !== 'name');
   $('step-play').classList.toggle('hidden', name !== 'play');
-  $('me-chip').classList.toggle('hidden', name !== 'play');
+  for (const id of ['me-chip', 'home-tabs']) $(id).classList.toggle('hidden', name !== 'play');
   if (name === 'play') {
     const p = localStorage.getItem('pseudo') || '';
     $('hello-name').textContent = p;
@@ -191,7 +183,7 @@ function pseudo() {
 }
 
 // Onglets
-const tabList = $('step-play').querySelector('.tabs');
+const tabList = $('home-tabs');
 bindTabs(tabList, (id) => {
   for (const pg of document.querySelectorAll('.tab-page')) pg.classList.toggle('hidden', pg.dataset.page !== id);
 });
@@ -204,40 +196,94 @@ const TOUCH_ONLY = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-
 const offHere = (id) => TOUCH_ONLY && PC_ONLY.has(id);
 const PC_ONLY_MSG = (id) => `${id === 'fps' ? 'L’Arène' : GAMES[id].name} se joue au clavier et à la souris\u00a0: ouvre le site sur un ordinateur.`;
 
-// Jouer : on choisit un jeu, puis le gros bouton lance une partie rapide
+// Jouer : carrousel en arc, le jeu du milieu est le jeu choisi ; sa couleur teinte toute la scène
 let picked = GAMES[localStorage.getItem('site-game')] && !offHere(localStorage.getItem('site-game')) ? localStorage.getItem('site-game') : 'cartes';
 const picks = {};
+const ORDER = Object.keys(GAMES);
+const PLAY_LABEL = { cartes: 'Jouer à Chromo', bombe: 'Jouer à Bombe à mots', course: 'Jouer à Turbo', fps: 'Entrer dans l’Arène' };
+let swapTimer = 0;
+function placeCards() {
+  const n = ORDER.length, w = picks[picked].offsetWidth || 440, cur = ORDER.indexOf(picked);
+  ORDER.forEach((id, i) => {
+    let o = i - cur;
+    if (o > n / 2) o -= n;
+    if (o < -n / 2 + 1) o += n; // 4 jeux : un à gauche, deux à droite (le dernier passe derrière)
+    const a = Math.abs(o), b = picks[id];
+    b.style.transform = `translate3d(${o * w * 0.92}px, ${-a * 10}px, ${-a * w * 0.8}px) rotateY(${-o * 28}deg) rotateZ(${o === 0 ? -3 : o * 3}deg) rotateX(6deg)`;
+    b.style.zIndex = 10 - a;
+    b.classList.toggle('is-side', o !== 0);
+    b.classList.toggle('is-far', a > 1);
+  });
+}
 function pick(id) {
   picked = id;
   localStorage.setItem('site-game', id);
+  document.body.dataset.game = id;
   for (const [k, b] of Object.entries(picks)) { b.setAttribute('aria-checked', k === id); b.tabIndex = k === id ? 0 : -1; }
-  $('play-sub').textContent = id === 'fps' ? 'Arène · son propre menu' : 'Partie rapide · ' + GAMES[id].name;
+  placeCards();
+  $('game-track').style.setProperty('--pos', ORDER.indexOf(id) / (ORDER.length - 1));
+  $('play-label').textContent = PLAY_LABEL[id];
+  $('play-sub').textContent = id === 'fps' ? 'L’Arène a son propre menu : modes, cartes et personnage.' : 'Partie rapide : tu rejoins une partie ouverte, ou une nouvelle s’ouvre.';
+  const h = $('game-name');
+  clearTimeout(swapTimer);
+  h.classList.add('is-out');
+  swapTimer = setTimeout(() => { h.textContent = GAMES[id].name; $('game-desc').textContent = GAMES[id].desc; h.classList.remove('is-out'); }, h.textContent ? 220 : 0);
 }
-for (const [id, g] of Object.entries(GAMES)) {
-  const b = el('button', 'pick');
+function stepGame(d) {
+  const ids = ORDER.filter((id) => !offHere(id));
+  pick(ids[(ids.indexOf(picked) + d + ids.length) % ids.length]);
+}
+for (const id of ORDER) {
+  const b = el('button', 'ring-card');
   b.setAttribute('role', 'radio');
-  b.append(thumb(id), el('b', null, g.name), el('span', null, g.players + ' joueurs' + (offHere(id) ? ' · sur ordinateur' : '')));
+  b.setAttribute('aria-label', GAMES[id].name + (offHere(id) ? ', sur ordinateur' : ''));
+  b.innerHTML = `<span class="ring-face" style="background-image:url(img/home/${id}.jpg)"></span>`;
   if (offHere(id)) {
     b.classList.add('is-off');
     b.setAttribute('aria-disabled', 'true');
     b.onclick = () => toast(PC_ONLY_MSG(id), 4000);
   } else {
-    b.onclick = () => pick(id);
-    b.ondblclick = () => $('btn-play').click();
+    b.onclick = () => { if (!dragged && id !== picked) pick(id); };
   }
   picks[id] = b;
   $('quick-list').append(b);
 }
-$('quick-list').addEventListener('keydown', (e) => {
-  const ids = Object.keys(GAMES).filter((id) => !offHere(id));
-  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (!d) return;
+$('game-prev').onclick = () => stepGame(-1);
+$('game-next').onclick = () => stepGame(1);
+// flèches gauche/droite n'importe où sur l'accueil (sauf dans un champ ou un panneau ouvert)
+addEventListener('keydown', (e) => {
+  const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!d || $('home').classList.contains('hidden') || e.target.closest('input, [role="tab"], .studio-drawer')) return;
   e.preventDefault();
-  const id = ids[(ids.indexOf(picked) + d + ids.length) % ids.length];
-  pick(id);
-  picks[id].focus();
+  stepGame(d);
+  if (e.target.closest('#quick-list')) picks[picked].focus();
 });
+// glisser à la souris sur la scène
+let dragX = null, dragged = false;
+$('quick-list').addEventListener('pointerdown', (e) => { dragX = e.clientX; dragged = false; });
+addEventListener('pointerup', (e) => {
+  if (dragX !== null && Math.abs(e.clientX - dragX) > 40) { dragged = true; stepGame(e.clientX < dragX ? 1 : -1); } // le clic qui suit est ignoré
+  dragX = null;
+});
+addEventListener('resize', placeCards);
 pick(picked);
+
+// préchargement, une fois par visite : le logo se remplit pendant que les images des jeux arrivent
+(function studioLoad() {
+  const L = $('studio-load');
+  if (sessionStorage.getItem('seen-load') || getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  sessionStorage.setItem('seen-load', '1');
+  L.classList.remove('hidden');
+  let p = 0, ready = false;
+  const imgs = ORDER.map((id) => { const i = new Image(); i.src = `img/home/${id}.jpg`; return i.decode().catch(() => {}); });
+  Promise.all([document.fonts.ready, ...imgs]).then(() => { ready = true; });
+  const t = setInterval(() => {
+    p = Math.min(ready ? 100 : 90, p + 2 + Math.random() * 4);
+    $('load-pct').textContent = Math.round(p) + ' %';
+    $('load-mark').style.setProperty('--p', p * 1.3 - 25 + '%');
+    if (p >= 100) { clearInterval(t); setTimeout(() => L.classList.add('is-done'), 200); }
+  }, 50);
+})();
 $('btn-play').onclick = () => {
   const name = pseudo();
   if (!name) return;
@@ -256,6 +302,23 @@ for (const [id, k] of [['o-reduce', 'reduce'], ['o-eco', 'eco'], ['o-cb', 'cb']]
   $(id).checked = getPref(k);
   $(id).onchange = () => setPref(k, $(id).checked);
 }
+
+$('btn-to-join').onclick = () => { openTab('amis'); $('code').focus(); };
+for (const x of document.querySelectorAll('#home [data-close]')) x.onclick = () => openTab('jouer');
+$('home').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.closest('.studio-drawer')) openTab('jouer'); });
+function showSound() {
+  const on = vol.value > 0;
+  $('btn-sound').setAttribute('aria-pressed', on);
+  $('snd-label').textContent = on ? 'Son' : 'Muet';
+}
+let volBefore = vol.value > 0 ? vol.value : 60;
+$('btn-sound').onclick = () => {
+  if (vol.value > 0) volBefore = vol.value;
+  vol.value = vol.value > 0 ? 0 : volBefore;
+  vol.dispatchEvent(new Event('input'));
+};
+vol.addEventListener('input', showSound);
+showSound();
 
 $('btn-create').onclick = () => {
   const name = pseudo();
