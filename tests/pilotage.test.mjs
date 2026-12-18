@@ -25,6 +25,8 @@ function bench(extra) {
 const BOT_BEFORE = {
   'Prairie des Tilleuls': 44.52, 'Canyon Cuivré': 53.92, 'Col du Givre': 53.57,
   'Côte ensoleillée': 58.73, 'Canyon du coucher de soleil': 51.33, 'Ville de nuit néon': 48.37,
+  // circuits refaits (point 3.4) : référence mesurée à leur création
+  'Bourg-les-Moulins': 46.64,
 };
 
 function flat(R, name, strict) {
