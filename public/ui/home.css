@@ -268,3 +268,43 @@ body.modes-open .home, body.modes-open #hero3d { visibility: hidden; }
 }
 .detail-opts #m-private { font-size: clamp(18px, 1.5vw, 40px); }
 .detail-opts #m-private .btn-sub { font-size: 0.55em; }
+
+/* ---------- direction « studio » (refonte DA, étape 3) : graphite, filets fins, cyan de l'Arène (--game) ---------- */
+.home-logo { font-size: clamp(40px, 3.4vw, 88px); }
+.profile { background: none; border: 0; box-shadow: none; backdrop-filter: none; padding: 0; }
+.profile-avatar { font-family: var(--font-body); font-weight: 800; color: var(--game-ink); text-shadow: none; background: var(--game); border: 0; box-shadow: none; }
+.profile-name b { font-family: var(--font-body); font-weight: 700; text-shadow: none; }
+.lvl { width: auto; height: auto; padding: 0.1em 0.45em; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.lvl::before { content: none; }
+.lvl span { font-family: var(--font-mono); font-size: 0.7em; color: var(--text-dim); padding: 0; text-shadow: none; }
+.money { background: none; border: 1px solid var(--line); box-shadow: none; }
+.money .ico, .money--gem .ico { color: var(--text-dim); }
+
+/* navigation : une liste de texte, l'entrée active marquée d'un trait couleur du jeu */
+.home-nav { gap: 2px; }
+.home-nav .nav-tile { width: auto; aspect-ratio: auto; height: auto; flex-direction: row; justify-content: flex-start; gap: 0.75em;
+  padding: 0.6em 1em 0.6em 0.9em; font-size: clamp(13px, 0.85vw, 20px); font-weight: 600; color: var(--text-dim);
+  background: none; border: 0; border-left: 2px solid transparent; border-radius: 0; box-shadow: none; }
+.home-nav .nav-tile .ico { width: 1.2em; height: 1.2em; }
+.home-nav .nav-tile:hover { color: var(--white); background: rgba(242, 242, 244, 0.04); transform: none; }
+.home-nav .nav-tile.is-active { color: var(--white); border-left-color: var(--game); background: rgba(242, 242, 244, 0.05); }
+.home-nav .nav-tile .pip { position: static; margin-left: auto; }
+
+/* colonne de droite */
+.news-card { background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--tone) 22%, transparent), transparent 60%); }
+.news-card h3 { font-weight: 900; font-style: italic; font-stretch: 62%; text-shadow: none; }
+.news-card .news-ico { filter: none; animation: none; }
+.news-dots button { width: 6px; height: 6px; background: var(--ink-500); border: 0; }
+.news-dots button[aria-selected='true'] { width: 22px; background: var(--white); }
+.daily-ico { background: none; border: 1px solid var(--line-2); color: var(--game); }
+.daily-reward, .daily-reward .ico { color: var(--white); }
+
+/* JOUER : couleur du jeu, comme sur l'accueil du site */
+.home-play .play-btn { --b: var(--game); --ink: var(--game-ink); box-shadow: none; border: 0;
+  font-family: var(--font-display); font-weight: 800; font-style: italic; font-stretch: 80%; text-transform: uppercase; }
+.home-play .play-btn .btn-sub { font-family: var(--font-body); font-style: normal; font-stretch: 100%; text-transform: none; font-weight: 600; color: color-mix(in srgb, var(--game-ink) 75%, transparent); }
+.last-mode b { color: var(--white); }
+
+/* barre du bas */
+.chip { background: none; border: 1px solid var(--line); font-weight: 600; }
+.friends { background: none; border: 1px solid var(--line); box-shadow: none; }

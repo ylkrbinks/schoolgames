@@ -162,3 +162,30 @@
   .sal-side { justify-content: center; }
   .sal-side .kbd-hints { display: none; }
 }
+
+/* ---------- direction « studio » (refonte DA, étape 3) : graphite, filets fins, couleur du jeu (--game) ---------- */
+.salon { --game: var(--g-fps); }
+.sal-title, .sal-mode b, .sal-map b, .sal-name, .sal-team-name, .sal-vs, .sal-count-mode, .sal-count-n {
+  font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 62%; text-shadow: none; -webkit-text-stroke: 0; }
+.sal-title { font-size: clamp(44px, 3.6vw, 80px); line-height: 0.9; color: var(--white); }
+.sal-code, .sal-msgs li, .sal-card.is-empty { background: rgba(242, 242, 244, 0.03); border: 1px solid var(--line); box-shadow: none; }
+.sal-digits { font-family: var(--font-mono); font-weight: 500; }
+.sal-digits span { background: var(--ink-700); box-shadow: inset 0 -2px 0 var(--ink-950); }
+.sal-map { background: linear-gradient(135deg, color-mix(in srgb, var(--m1) 35%, var(--ink-800)), var(--ink-800)); border: 1px solid var(--line-2); box-shadow: none; }
+.sal-map-art { background: rgba(5, 5, 6, 0.4); }
+.sal-team { background: rgba(242, 242, 244, 0.02); border: 1px solid var(--line); }
+.sal-vs { color: var(--text-mute); rotate: 0deg; }
+.sal-card:not(.is-empty) { background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 22%, var(--ink-800)) 0%, var(--ink-900) 75%); border: 1px solid var(--line-2); box-shadow: none; }
+.sal-card.is-empty { border-style: dashed; color: var(--text-mute); }
+.sal-por img { filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.5)); }
+.sal-lvl, .sal-state { background: rgba(5, 5, 6, 0.5); border: 1px solid var(--line-2); color: var(--text-dim); box-shadow: none; }
+.sal-me { background: var(--white); color: var(--ink-950); }
+.sal-host { background: var(--game); border: 0; color: var(--game-ink); }
+.is-ready .sal-state { color: #04140c; background: var(--green); border-color: var(--green); }
+.sal-msgs li.is-me { background: rgba(242, 242, 244, 0.07); }
+.sal-q { background: none; border: 1px solid var(--line-2); box-shadow: none; color: var(--text-dim); }
+.sal-ready.btn--accent { --b: var(--game); --ink: var(--game-ink); font-family: var(--font-display); font-weight: 800; font-style: italic; font-stretch: 80%; text-transform: uppercase; }
+.sal-ready .btn-sub { font-family: var(--font-body); font-style: normal; font-stretch: 100%; text-transform: none; }
+.sal-count { background: radial-gradient(circle at 50% 50%, color-mix(in oklab, var(--game) 30%, transparent), rgba(5, 5, 6, 0.9) 65%); }
+.sal-count-mode { color: var(--game); }
+.salon .chip { background: none; border: 1px solid var(--line); font-weight: 600; }
