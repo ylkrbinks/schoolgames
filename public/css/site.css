@@ -59,7 +59,6 @@ body.in-game #bg { display: none; }
 .pick:hover { transform: translateY(-3px); }
 .pick b { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 400; text-transform: uppercase; line-height: 1; text-shadow: 0 2px 0 var(--outline); }
 .pick span:last-child { color: var(--text-dim); font-size: var(--fs-xs); font-weight: 700; }
-.pick .gico { grid-row: span 2; }
 .pick[aria-checked='true'] {
   background: linear-gradient(180deg, var(--primary-l), var(--primary) 55%, var(--primary-d));
   box-shadow: inset 0 -0.25em 0 rgba(14, 6, 36, 0.35), 0 var(--lift) 0 var(--outline), var(--glow-primary);
@@ -70,6 +69,60 @@ body.in-game #bg { display: none; }
   background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23063a1a' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 70% no-repeat;
   border: 2px solid var(--outline);
 }
+/* vignette animée d'un jeu (accueil) : immobile, s'anime sur le jeu choisi et au survol */
+.thumb {
+  grid-row: span 2; width: 5.6em; height: 3.64em; display: block; overflow: hidden; border-radius: var(--r-sm);
+  background: radial-gradient(circle at 50% 35%, var(--ink-700), var(--ink-900)); border: 2px solid var(--outline);
+}
+.thumb svg { width: 100%; height: 100%; display: block; }
+.thumb svg * { transform-box: fill-box; transform-origin: center; animation-play-state: paused; }
+.pick[aria-checked='true'] .thumb svg *, .pick:hover .thumb svg *, .pick:focus-visible .thumb svg * { animation-play-state: running; }
+.pick.is-off .thumb { filter: grayscale(0.8); opacity: 0.6; }
+/* Chromo : trois cartes qui s'ouvrent en éventail, une carte posée de chaque côté */
+.th-cartes rect { stroke: var(--outline); stroke-width: 2; }
+.th-c1 { fill: var(--r1); transform-origin: 50% 100% !important; transform: rotate(-24deg) translateX(-3px); animation: th-fan1 2.4s var(--ease-back, ease) infinite; }
+.th-c2 { fill: var(--b1); transform-origin: 50% 100% !important; transform: rotate(24deg) translateX(3px); animation: th-fan2 2.4s var(--ease-back, ease) infinite; }
+.th-c3 { fill: var(--j1); transform-origin: 50% 100% !important; }
+.th-dot { fill: #fff; opacity: 0.85; }
+.th-pile { fill: var(--v1); rotate: -8deg; } .th-pile2 { fill: var(--r1); rotate: 9deg; }
+@keyframes th-fan1 { 0%, 100% { transform: rotate(-24deg) translateX(-3px); } 45%, 60% { transform: rotate(-6deg); } }
+@keyframes th-fan2 { 0%, 100% { transform: rotate(24deg) translateX(3px); } 45%, 60% { transform: rotate(6deg); } }
+/* Bombe : la bombe tremble, la mèche crépite */
+.th-bomb circle:first-child { fill: #2b2540; stroke: var(--outline); stroke-width: 2; }
+.th-bomb .th-neck { stroke-linejoin: round; fill: #4a4260; stroke: var(--outline); stroke-width: 1.5; }
+.th-shine { fill: rgba(255, 255, 255, 0.55); }
+.th-bomb { animation: th-shake 0.9s ease-in-out infinite; }
+.th-fuse { fill: none; stroke: #c8a06a; stroke-width: 2.5; stroke-linecap: round; }
+.th-spark path { fill: none; stroke: var(--j1); stroke-width: 2.2; stroke-linecap: round; }
+.th-spark { animation: th-spark 0.35s steps(2) infinite; }
+.th-bubble rect { fill: #fff; stroke: var(--outline); stroke-width: 2; }
+.th-bubble text { font: 900 10px var(--font-display, sans-serif); fill: var(--b2); text-anchor: middle; }
+.th-bubble { animation: th-pop 1.8s var(--ease-back, ease) infinite; }
+@keyframes th-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-5deg); } 75% { transform: rotate(5deg); } }
+@keyframes th-spark { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.6) rotate(45deg); } }
+@keyframes th-pop { 0%, 100% { transform: scale(1); } 10% { transform: scale(1.18); } 20% { transform: scale(1); } }
+/* Turbo : la route défile, le kart rebondit */
+.th-sky { fill: #6ec6ff; } .th-hill { fill: var(--v2); } .th-road { fill: #4b4f63; }
+.th-dash rect { fill: #fff; }
+.th-dash { animation: th-road 0.5s linear infinite; }
+.th-body { fill: var(--v1); stroke: var(--outline); stroke-width: 2; } .th-seat { fill: #2b2540; }
+.th-wheel { fill: #1a1626; stroke: #777; stroke-width: 1.5; }
+.th-kart { animation: th-bob 0.3s ease-in-out infinite alternate; }
+.th-speed path { fill: none; stroke: rgba(255, 255, 255, 0.75); stroke-width: 2; stroke-linecap: round; }
+.th-speed { animation: th-whoosh 0.5s linear infinite; }
+@keyframes th-road { 0%, 100% { transform: translateX(0); } 99.9% { transform: translateX(-24px); } }
+@keyframes th-bob { 0% { transform: translateY(0); } 100% { transform: translateY(-1.5px); } }
+@keyframes th-whoosh { 0%, 100% { opacity: 0.9; transform: translateX(0); } 99.9% { opacity: 0; transform: translateX(-8px); } }
+/* Arène : le viseur passe d'une cible à l'autre */
+.th-wall { fill: #3a3354; stroke: var(--outline); stroke-width: 2; }
+.th-target circle:first-child { fill: #fff; stroke: var(--outline); stroke-width: 2; } .th-target circle:last-child { fill: var(--r1); }
+.th-aim circle { fill: none; } .th-aim * { stroke: var(--j1); stroke-width: 2.4; stroke-linecap: round; }
+.th-aim { animation: th-aim 2.6s var(--ease-out, ease) infinite; }
+.th-t1 { animation: th-hit1 2.6s ease infinite; } .th-t2 { animation: th-hit2 2.6s ease infinite; }
+@keyframes th-aim { 0%, 100% { transform: translate(0, 0); } 25%, 40% { transform: translate(-20px, 0); } 65%, 80% { transform: translate(20px, -2px); } }
+@keyframes th-hit1 { 0%, 34%, 52%, 100% { transform: scale(1); } 38% { transform: scale(0.8); } }
+@keyframes th-hit2 { 0%, 74%, 92%, 100% { transform: scale(1); } 78% { transform: scale(0.8); } }
+
 /* pictogramme d'un jeu */
 .gico {
   width: 2.6em; height: 2.6em; display: grid; place-items: center; border-radius: var(--r-sm);

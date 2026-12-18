@@ -22,6 +22,14 @@ const ICONS = {
   course: '<svg viewBox="0 0 32 32"><path d="M7 28V5"/><path d="M7 6h18l-4 5 4 5H7"/></svg>',
   fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
 };
+// Vignettes animées de l'accueil (SVG + CSS, aucune image) : l'animation tourne sur le jeu choisi et au survol
+const THUMBS = {
+  cartes: '<svg viewBox="0 0 80 52"><g class="th-fan"><rect class="th-c1" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c2" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c3" x="31" y="9" width="19" height="28" rx="3"/></g><circle class="th-dot" cx="40.5" cy="23" r="5"/><rect class="th-pile" x="6" y="30" width="14" height="19" rx="2"/><rect class="th-pile2" x="61" y="30" width="14" height="19" rx="2"/></svg>',
+  bombe: '<svg viewBox="0 0 80 52"><g class="th-bomb"><circle cx="34" cy="31" r="14"/><circle class="th-shine" cx="29" cy="26" r="3.5"/><path class="th-neck" d="M41.3 12.8L47 16.8L43.6 21.8L37.8 17.7Z"/><path class="th-fuse" d="M44 15q6-10 14-8"/></g><g class="th-spark"><path d="M58 3v8M54 7h8M55 4l6 6M61 4l-6 6"/></g><g class="th-bubble"><rect x="52" y="30" width="24" height="15" rx="5"/><text x="64" y="41.5">OU</text></g></svg>',
+  course: '<svg viewBox="0 0 80 52"><rect class="th-sky" width="80" height="26"/><path class="th-hill" d="M0 26l14-10 12 7 14-12 16 11 10-6 14 10z"/><rect class="th-road" y="26" width="80" height="26"/><g class="th-dash"><rect x="0" y="37" width="10" height="3" rx="1.5"/><rect x="24" y="37" width="10" height="3" rx="1.5"/><rect x="48" y="37" width="10" height="3" rx="1.5"/><rect x="72" y="37" width="10" height="3" rx="1.5"/><rect x="96" y="37" width="10" height="3" rx="1.5"/></g><g class="th-kart"><rect class="th-body" x="26" y="29" width="26" height="9" rx="3"/><rect class="th-seat" x="33" y="23" width="8" height="8" rx="2"/><circle class="th-wheel" cx="31" cy="40" r="4.5"/><circle class="th-wheel" cx="48" cy="40" r="4.5"/></g><g class="th-speed"><path d="M6 30h12M2 35h10M8 44h12"/></g></svg>',
+  fps: '<svg viewBox="0 0 80 52"><rect class="th-wall" x="4" y="34" width="72" height="14" rx="2"/><g class="th-target th-t1"><circle cx="20" cy="24" r="8"/><circle cx="20" cy="24" r="4"/></g><g class="th-target th-t2"><circle cx="60" cy="22" r="8"/><circle cx="60" cy="22" r="4"/></g><g class="th-aim"><circle cx="40" cy="24" r="7"/><path d="M40 13v6M40 29v6M29 24h6M45 24h6"/></g></svg>',
+};
+const thumb = (id) => { const t = el('span', 'thumb th-' + id + ' c-' + GAMES[id].color); t.innerHTML = THUMBS[id]; t.setAttribute('aria-hidden', 'true'); return t; };
 const GAMES = {
   // partie rapide : 2 à 8 (pas d'ordinateurs) ; partie privée : 1 à 8, contre l'ordinateur si on veut (priv)
   cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
@@ -199,7 +207,7 @@ function pick(id) {
 for (const [id, g] of Object.entries(GAMES)) {
   const b = el('button', 'pick');
   b.setAttribute('role', 'radio');
-  b.append(icon(id), el('b', null, g.name), el('span', null, g.players + ' joueurs' + (offHere(id) ? ' · sur ordinateur' : '')));
+  b.append(thumb(id), el('b', null, g.name), el('span', null, g.players + ' joueurs' + (offHere(id) ? ' · sur ordinateur' : '')));
   if (offHere(id)) {
     b.classList.add('is-off');
     b.setAttribute('aria-disabled', 'true');
