@@ -2,23 +2,14 @@
 // On lâche un joueur à des milliers d'endroits au hasard (toujours la même suite : résultat reproductible),
 // avec des vitesses de course, de glissade et des sauts, et on vérifie qu'il ne finit jamais :
 //   - hors de la carte, - sous le sol, - à l'intérieur d'un bloc.
-// Les fonctions de collision testées sont celles du jeu (extraites de public/js/games/fps.js).
+// Les fonctions de collision testées sont celles du jeu (public/js/games/fps/move.js, partagé avec le serveur).
 // Lancement : node tests/collisions.test.mjs [nombre d'essais par carte, 4000 par défaut] [id de carte]
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { MAPS, PLAYER, rampTop } from '../public/js/games/fps/shared.js';
+import { createMover } from '../public/js/games/fps/move.js';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const src = fs.readFileSync(path.join(ROOT, 'public/js/games/fps.js'), 'utf8').split('\n');
-const start = src.findIndex((l) => l.includes('const bodyHeight = () =>'));
-const end = src.findIndex((l, i) => i > start && l.includes('// Accélération « à la Quake »'));
-if (start < 0 || end < 0) { console.log('collisions.test : fonctions de collision introuvables dans fps.js'); process.exit(1); }
-const code = src.slice(start, end).join('\n');
 const MOVE = { step: 0.55, gravity: 32, fastFall: 46 };
-const EPS = 1e-4;
 const BOUND_AXES = [[0, 0, 2], [2, 1, 3]];
-const make = new Function('me', 'map', 'MOVE', 'EPS', 'PLAYER', 'rampTop', code + '\nreturn { overlaps, blockedAt, moveAxis, groundBelow, rampUnder };');
+const make = (me, map) => { const C = createMover(map); C.bind(me); return C; };
 
 const TRIES = Number(process.argv[2]) || 4000;
 const only = process.argv[3];
@@ -29,7 +20,7 @@ let failed = 0;
 for (const map of MAPS) {
   if (only && map.id !== only) continue;
   const me = { pos: [0, 0, 0], vel: [0, 0, 0], crouch: false, grounded: true, eyeOffset: 0 };
-  const C = make(me, map, MOVE, EPS, PLAYER, rampTop);
+  const C = make(me, map);
   const [bx0, bz0, bx1, bz1] = map.bounds;
   const fails = {};
   let trials = 0;

@@ -4,49 +4,23 @@
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer, rampTop } from './fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
 import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { createPerfDebug } from './fps/perfdebug.js';
+import { MOVE, FIXED_DT, createMover } from './fps/move.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
 import { sfx, setVolume, getVolume } from '../../ui/ui-sfx.js';
 import { DEMO } from '../../ui/demo-data.js';
 
-// Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
-const MOVE = {
-  speed: 7.5, // vitesse de course (multipliée par l'arme en main)
-  accel: 110, // accélération au sol (m/s²) : pleine vitesse en ~70 ms, très nerveux
-  friction: 16, // freinage au sol quand on lâche ZQSD : arrêt en ~100 ms
-  stopSpeed: 4,
-  crouchSpeed: 3.4,
-  adsMul: 0.65, // en visant
-  gravity: 32, // gravité lourde : saut court et sec
-  jump: 10.7, // ~1,8 m : on monte sur les caisses de 1,5 m
-  jumpBuffer: 0.12, // appuyer sur Espace 120 ms avant de toucher le sol suffit
-  hopWindow: 0.06, // sauter dans les 60 ms après l'atterrissage : aucun élan perdu
-  fastFall: 46, // accroupi en l'air : gravité ×2,4, on retombe très vite
-  slideMin: 4, // vitesse mini pour glisser
-  slideTime: 0.6,
-  slideFriction: 0.8,
-  slideBoost: 0.16, // +16 % à chaque glissade…
-  slideFloor: 1.45, // …et au moins 1,45 × la vitesse de course
-  softCap: 24, // le gain fond en approchant 24 m/s
-  moonJump: 1.15, // lâcher l'accroupi juste avant de sauter en glissade : saut plus haut
-  airAccel: 3, // en l'air : on corrige un peu sa trajectoire, sans jamais gagner de vitesse (pas d'air-strafe)
-  step: 0.55, // hauteur de marche franchie automatiquement
-  maxHoriz: 26,
-};
-const FIXED_DT = 1 / 60;
 const HIP_SPREAD = [1.55, 1.4];
 const SEND_MS = 33;
 const INTERP_MS = 100;
 const BASE_SENS = 0.0022;
-const EPS = 1e-4;
-const BOUND_AXES = [[0, 0, 2], [2, 1, 3]]; // [axe de position, borne min, borne max] dans map.bounds
 const DEG = Math.PI / 180;
 
 // Touches : deux touches réglables par action (Paramètres → Contrôles).
@@ -327,7 +301,7 @@ export default {
     gunScene.add(gunFill);
 
     let world = null;
-    let map = null;
+    let map = null, mover = null, jumpPress = false;
     const fx = { tracers: [], sparks: [], decals: [], shells: [] };
     const glowTex = glowTexture();
     const bloodTex = glowTexture('rgba(255,90,90,1)', 'rgba(160,0,0,0)');
@@ -527,234 +501,15 @@ export default {
     }
 
     // ---------- carte et collisions ----------
-    const bodyHeight = () => (me.crouch ? PLAYER.crouchHeight : PLAYER.height);
-    function overlaps(x, y, z, b, height = bodyHeight()) {
-      const h = PLAYER.half;
-      if (!(x - h < b[3] - EPS && x + h > b[0] + EPS && y + height > b[1] + EPS && z - h < b[5] - EPS && z + h > b[2] + EPS)) return false;
-      return y < (b[7] ? rampTop(b, x, z) : b[4]) - EPS; // pente : on compare au dessus de la pente sous le joueur
-    }
-    function blockedAt(x, y, z, height) {
-      for (const b of map.boxes) if (overlaps(x, y, z, b, height)) return b;
-      return null;
-    }
-    function moveAxis(axis, amount, canStep) {
-      if (!amount) return;
-      const p = me.pos, from = p[axis], fromY = p[1];
-      p[axis] += amount;
-      for (const b of map.boxes) {
-        if (!overlaps(p[0], p[1], p[2], b)) continue;
-        // Bloc déjà touché avant ce mouvement vertical : ce n'est ni un sol ni un plafond (sinon un saut
-        // contre un bloc frôlé de côté renverrait le joueur sous le sol).
-        if (axis === 1 && overlaps(p[0], fromY, p[2], b)) continue;
-        const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
-        if (axis !== 1) {
-          const rise = top - p[1];
-          // Marche (ou pente : on la monte même en l'air si on la frôle)
-          const maxRise = canStep ? MOVE.step : b[7] ? 0.35 : 0;
-          if (rise > 0 && rise <= maxRise && !blockedAt(p[0], top + 0.001, p[2])) {
-            p[1] = top + 0.001;
-            if (!b[7] || rise > 0.3) me.eyeOffset -= rise;
-            continue;
-          }
-          p[axis] = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
-          me.vel[axis] = 0;
-        } else {
-          if (amount < 0) { p[1] = top; me.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
-          me.vel[1] = 0;
-        }
-      }
-      // Passage juste de la largeur du joueur : la correction l'a poussé dans un autre bloc. On annule ce pas.
-      if (blockedAt(p[0], p[1], p[2]) && !blockedAt(axis === 0 ? from : p[0], fromY, axis === 2 ? from : p[2])) {
-        p[axis] = from;
-        p[1] = fromY;
-        if (axis !== 1) me.vel[axis] = 0;
-      }
-    }
-    function groundBelow(maxDrop) {
-      const p = me.pos, h = PLAYER.half;
-      let best = -Infinity;
-      for (const b of map.boxes) {
-        if (!(p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2])) continue;
-        const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
-        if (top <= p[1] + 0.01 && top >= p[1] - maxDrop) best = Math.max(best, top);
-      }
-      return best;
-    }
-    // Pente sous les pieds (le centre du joueur est au-dessus de la partie inclinée).
-    function rampUnder() {
-      const p = me.pos, h = PLAYER.half;
-      for (const b of map.boxes) {
-        if (!b[7] || !(p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2])) continue;
-        const ax = b[7][1] === 'x' ? 0 : 2;
-        if (p[ax] < b[ax] || p[ax] > b[ax + 3]) continue;
-        if (Math.abs(rampTop(b, p[0], p[2]) - p[1]) < 0.06) return b;
-      }
-      return null;
-    }
-
-    // Accélération « à la Quake » : on ne gagne de la vitesse que dans la direction voulue, jusqu'à wishSpeed.
-    function accelerate(dx, dz, wishSpeed, accel, dt) {
-      const cur = me.vel[0] * dx + me.vel[2] * dz;
-      const add = wishSpeed - cur;
-      if (add <= 0) return;
-      const a = Math.min(accel * dt, add);
-      me.vel[0] += a * dx;
-      me.vel[2] += a * dz;
-    }
-    const hspeed = () => Math.hypot(me.vel[0], me.vel[2]);
-    function scaleH(k) { me.vel[0] *= k; me.vel[2] *= k; }
-
-    // Glissade : +12 % de vitesse (de moins en moins près de 28 m/s), dirigée en partie vers le regard.
-    function startSlide(fromAir = false) {
-      const sp = hspeed();
-      me.slideReady = false;
-      me.slideT = MOVE.slideTime;
-      me.slideKick = 1;
-      const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
-      let dx = me.vel[0] / sp, dz = me.vel[2] / sp;
-      const dot = dx * fx + dz * fz;
-      if (dot > 0) { dx += fx * dot; dz += fz * dot; const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
-      const run = MOVE.speed * W().speed;
-      // En retombant d'un saut : toujours le boost (c'est le slide-hop). Depuis le sol, il ne revient
-      // qu'au bout de 0,8 s : spammer l'accroupi sur place ne fait pas gagner de vitesse.
-      const boost = fromAir || (me.slideCd || 0) <= 0;
-      me.slideCd = 0.8;
-      const ns = boost ? Math.max(sp * (1 + MOVE.slideBoost * Math.max(0, 1 - sp / MOVE.softCap)), Math.min(run * MOVE.slideFloor, MOVE.softCap)) : sp;
-      me.vel[0] = dx * ns; me.vel[2] = dz * ns;
-    }
-    function doJump(run) {
-      me.vel[1] = MOVE.jump;
-      me.grounded = false;
-      me.jumpKick = 1;
-      me.jumpBuf = 0;
-      me.slideReady = true; // on pourra glisser en retombant
-      // « Saut lunaire » : accroupi lâché juste avant de sauter pendant une glissade.
-      const moon = me.moonT > 0;
-      if (moon) me.vel[1] = MOVE.jump * MOVE.moonJump;
-      me.moonT = 0;
-      // Saut pendant une glissade, ou juste en touchant le sol (bon timing) : on garde tout l'élan.
-      // Sinon on repart à la vitesse de course.
-      const perfect = (me.groundT || 0) <= MOVE.hopWindow;
-      if (me.slideT <= 0 && !moon && !perfect) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
-      me.slideT = 0;
-    }
-
+    // Déplacement : module partagé avec le serveur (fps/move.js).
     function physics(dt) {
+      const w = W();
       const canMove = me.alive && (phase === 'play' || phase === 'roundEnd' || phase === 'warmup');
-      const f = canMove ? (keys.f ? 1 : 0) - (keys.b ? 1 : 0) : 0;
-      const s = canMove ? (keys.r ? 1 : 0) - (keys.l ? 1 : 0) : 0;
-      const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw);
-      let wx = -sy * f + cy * s, wz = -cy * f - sy * s;
-      const wl = Math.hypot(wx, wz);
-      if (wl > 0) { wx /= wl; wz /= wl; }
-
-      // Accroupi : on ne se relève que s'il y a la place au-dessus.
-      const wantCrouch = me.alive && phase !== 'over' && !!keys.crouch;
-      if (!keys.crouch) me.slideReady = true;
-      if (wantCrouch) me.crouch = true;
-      else if (me.crouch && !blockedAt(me.pos[0], me.pos[1], me.pos[2], PLAYER.height)) me.crouch = false;
-      me.moonT = Math.max(0, (me.moonT || 0) - dt);
-      if (!me.crouch) { if (me.slideT > 0) me.moonT = 0.15; me.slideT = 0; }
-
-      const run = MOVE.speed * W().speed * (1 - (1 - (W().ads?.move ?? 1)) * me.adsK);
-      me.jumpBuf = Math.max(0, me.jumpBuf - dt);
-      const wantJump = canMove && (keys.jump || me.jumpBuf > 0); // Espace maintenu = saut automatique
-      const wasGrounded = me.grounded;
-
-      if (me.grounded) {
-        if (me.crouch && me.slideReady && hspeed() > MOVE.slideMin) startSlide();
-        if (wantJump) doJump(run);
-      }
-      if (me.grounded) {
-        const sp = hspeed();
-        if (me.slideT > 0) {
-          // Glissade : presque pas de frottement, on peut juste infléchir un peu.
-          if (sp > 0) scaleH(Math.max(0, sp - sp * MOVE.slideFriction * dt) / sp);
-          if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel * 3, dt);
-        } else if ((me.groundT || 0) < MOVE.hopWindow && sp > run) {
-          // Juste après l'atterrissage avec de l'élan : on laisse le temps de ressauter sans freiner.
-        } else if (wl > 0) {
-          const max = (me.crouch ? MOVE.crouchSpeed : run) * (me.ads ? MOVE.adsMul : 1);
-          if (sp > max) scaleH(Math.max(max, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
-          // On va vers la vitesse voulue (demi-tour net, sans glisser).
-          let dx = wx * max - me.vel[0], dz = wz * max - me.vel[2];
-          const dl = Math.hypot(dx, dz), a = MOVE.accel * dt;
-          if (dl > a) { dx *= a / dl; dz *= a / dl; }
-          me.vel[0] += dx; me.vel[2] += dz;
-        } else if (sp > 0) {
-          scaleH(Math.max(0, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
-        }
-      } else if (wl > 0) {
-        // En l'air : trajectoire directe. On peut corriger un peu (ou prendre de la vitesse après un saut
-        // sur place, jusqu'à la vitesse de course), mais jamais accélérer ni virer en tournant la caméra.
-        const before = hspeed();
-        accelerate(wx, wz, run, MOVE.airAccel, dt);
-        const after = hspeed();
-        const cap = Math.max(before, Math.min(run, after));
-        if (after > cap) scaleH(cap / after);
-      }
-      // Pentes : en glissade, on accélère en descendant (g·sin θ) et on ralentit en montant ;
-      // accroupi dans une descente, on part en glissade. En haut d'une pente qui finit dans le vide, on décolle.
-      const rb = me.grounded ? rampUnder() : null;
-      let rampVy = 0;
-      if (rb) {
-        const ax = rb[7][1] === 'x' ? 0 : 2, sg = rb[7][0] === '-' ? -1 : 1;
-        const k = (rb[4] - rb[1]) / (rb[ax + 3] - rb[ax]);
-        const up = me.vel[ax] * sg;
-        if (me.crouch && up < -1) me.slideT = Math.max(me.slideT, 0.15);
-        if (me.slideT > 0) me.vel[ax] -= sg * MOVE.gravity * (k / Math.hypot(1, k)) * 0.85 * dt;
-        rampVy = Math.max(0, up) * k;
-      }
-      me.slideT = Math.max(0, me.slideT - dt);
-      me.slideCd = Math.max(0, (me.slideCd || 0) - dt);
-      const hs = hspeed();
-      if (hs > MOVE.maxHoriz) scaleH(MOVE.maxHoriz / hs);
-      const gy = MOVE.gravity + (!me.grounded && me.crouch ? MOVE.fastFall : 0);
-      me.vel[1] = Math.max(-55, me.vel[1] - gy * dt); // vitesse de chute plafonnée (pas de traversée des dalles fines)
-
-      moveAxis(0, me.vel[0] * dt, wasGrounded);
-      moveAxis(2, me.vel[2] * dt, wasGrounded);
-      const jumping = me.vel[1] > 0;
-      const vyBefore = me.vel[1];
-      me.grounded = false;
-      moveAxis(1, (me.vel[1] + (gy * dt) / 2) * dt, false); // vitesse moyenne du pas : la courbe du saut est exacte
-      // Descente des marches sans « sauter »
-      if (!me.grounded && wasGrounded && !jumping) {
-        const g = groundBelow(MOVE.step);
-        if (rampVy > 1.2) {
-          me.vel[1] = rampVy; // tremplin
-        } else if (g > -Infinity) {
-          if (me.pos[1] - g > 0.3) me.eyeOffset += me.pos[1] - g;
-          me.pos[1] = g;
-          me.vel[1] = 0;
-          me.grounded = true;
-        }
-      }
-      if (me.grounded && !wasGrounded) {
-        // Atterrissage : petit tassement de la caméra et de l'arme, proportionnel à la chute.
-        const fall = Math.max(0, -vyBefore);
-        if (fall > 2) { me.eyeOffset -= Math.min(0.06, fall * 0.004); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 14)); }
-        // Accroupi en touchant le sol assez vite : glissade. Saut prévu : il part à cette image même.
-        if (me.crouch && hspeed() > MOVE.slideMin) startSlide(true);
-        if (canMove && (keys.jump || me.jumpBuf > 0)) doJump(run);
-      }
-      me.groundT = me.grounded ? (wasGrounded ? (me.groundT || 0) + dt : 0) : 0;
-      // On reste dans l'enceinte, quelle que soit la hauteur du saut.
-      const ph = PLAYER.half;
-      for (const [ax, lo, hi] of BOUND_AXES) {
-        const min = map.bounds[lo] + ph, max = map.bounds[hi] - ph;
-        if (me.pos[ax] < min) { me.pos[ax] = min; me.vel[ax] = Math.max(0, me.vel[ax]); }
-        else if (me.pos[ax] > max) { me.pos[ax] = max; me.vel[ax] = Math.min(0, me.vel[ax]); }
-      }
-      if (me.pos[1] < -20) { // sécurité : retour au point d'apparition le plus proche
-        let best = null, bd = Infinity;
-        for (const sp of map.spawns.ffa) { const d = Math.hypot(sp[0] - me.pos[0], sp[2] - me.pos[2]); if (d < bd) { bd = d; best = sp; } }
-        me.pos = best ? [best[0], best[1] + 0.01, best[2]] : [0, 3, 0];
-        me.vel = [0, 0, 0];
-        me.prev = null;
-      }
+      mover.step(me, { f: keys.f, b: keys.b, l: keys.l, r: keys.r, jump: keys.jump, crouch: keys.crouch, jumpPress, canMove, alive: me.alive, over: phase === 'over',
+        yaw: me.yaw, wspeed: w.speed, adsMove: w.ads?.move ?? 1, adsK: me.adsK, ads: me.ads }, dt);
+      jumpPress = false;
+      if (me.teleported) { me.teleported = false; me.prev = null; }
     }
-
     // ---------- tir ----------
     // Axe de visée (sans dispersion) : regard + recul en cours.
     function aimDir() {
@@ -1921,6 +1676,7 @@ export default {
     function setupWorld(mapIndex) {
       if (world) return;
       map = MAPS[mapIndex];
+      mover = createMover(map);
       world = buildWorld(map, settings.quality, renderer);
       flashLight = new THREE.PointLight(0xffc66b, 0, 9, 2);
       world.scene.add(flashLight);
@@ -2675,7 +2431,7 @@ export default {
       if (e.repeat && k !== 'f' && k !== 'b' && k !== 'l' && k !== 'r') { keys[k] = true; return; }
       if (lo.isOpen) { if (k === 'class' && !e.repeat) lo.close('game'); return; } // B : retour au jeu
       if (k === 'class') { if (phase !== 'over' && !e.repeat) openLoadout(); return; }
-      if (k === 'jump') me.jumpBuf = MOVE.jumpBuffer;
+      if (k === 'jump') jumpPress = true;
       if (k === 'reload') startReload(performance.now());
       if (k === 'inspect' && locked) startInspect();
       if (k === 'w1' || k === 'w2' || k === 'w3') selectSlot(Number(k[1]) - 1);
