@@ -3,7 +3,6 @@
 // Les profils sont dessinés en (u, v) : u = vers l'avant (bouche du canon), v = vers le haut, axe du canon en v = 0.
 import * as THREE from '../../../vendor/three.min.js';
 import { RoundedBoxGeometry } from '../../../vendor/three-addons.js';
-import { createHand, HAND_POSES, SKIN_TONES } from './rig/hand.js';
 
 let MATS = null;
 function mats() {
@@ -19,9 +18,6 @@ function mats() {
     rubber: std(0x121214, 0, 0.9),
     glass: new THREE.MeshPhysicalMaterial({ color: 0xffd9a0, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 0.4 }),
     lensDark: new THREE.MeshPhysicalMaterial({ color: 0x0c1a2a, metalness: 0.2, roughness: 0.05, clearcoat: 1, envMapIntensity: 2 }),
-    glove: std(0x2b2b2d, 0, 0.88),
-    sleeve: std(0x353b48, 0, 0.95),
-    skin: std(0xc89b7b, 0, 0.75),
     // couteaux
     edge: std(0xd5dae2, 0.85, 0.2), // acier poli (fil de la lame)
     satin: std(0x9a9fa8, 0.85, 0.36), // acier satiné (dos de la lame)
@@ -168,8 +164,8 @@ export function buildRifle(detail = true) {
     eject: new THREE.Vector3(0.026, 0.012, -0.13), // fenêtre d'éjection
     grip: new THREE.Vector3(0, -0.1, -0.05), // main droite
     fore: new THREE.Vector3(-0.005, -0.02, -0.38), // main gauche
-    hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023, trigger: [0, -0.066, -0.095] },
-    hand2: { c: [0, 0.004, -0.38], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.03, hz: 0.03, wrap: 1.55, thumb: 'along' },
+    hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023 },
+    hand2: { c: [0, 0.004, -0.38], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.03, hz: 0.03 },
     dot,
   };
 }
@@ -246,8 +242,8 @@ export function buildSniper(detail = true) {
     eject: new THREE.Vector3(0.025, 0.02, -0.06),
     grip: new THREE.Vector3(0, -0.1, -0.03),
     fore: new THREE.Vector3(-0.005, -0.04, -0.36),
-    hand: { c: [0, -0.09, -0.035], axis: [0, 0.08, -0.04], back: [1, 0, 0], hx: 0.025, hz: 0.02, trigger: [0, -0.058, -0.086] },
-    hand2: { c: [0, -0.026, -0.36], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.025, hz: 0.022, wrap: 1.6, thumb: 'along' },
+    hand: { c: [0, -0.09, -0.035], axis: [0, 0.08, -0.04], back: [1, 0, 0], hx: 0.025, hz: 0.02 },
+    hand2: { c: [0, -0.026, -0.36], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.025, hz: 0.022 },
     bolt,
   };
 }
@@ -324,7 +320,7 @@ export function buildPistol(detail = true) {
     eject: new THREE.Vector3(0.02, 0.03, -0.07),
     grip: new THREE.Vector3(0, -0.08, 0.0),
     fore: new THREE.Vector3(-0.03, -0.09, 0.005), // main gauche contre la droite
-    hand: { c: [0, -0.07, -0.004], axis: [0, 0.109, -0.024], back: [1, 0, 0], hx: 0.0185, hz: 0.024, trigger: [0, -0.04, -0.062], thumb: [-0.4, -0.6, 1, 0] }, // pouce qui passe derrière la poignée et se pose à plat sur le flanc gauche
+    hand: { c: [0, -0.07, -0.004], axis: [0, 0.109, -0.024], back: [1, 0, 0], hx: 0.0185, hz: 0.024 },
     // tenu à une main : une seule main bien lisible (la main gauche en coupe faisait un amas de doigts vu de dessus)
     slide,
   };
@@ -373,7 +369,7 @@ export function buildShotgun(detail = true) {
     eject: new THREE.Vector3(0.026, 0.01, -0.1),
     grip: new THREE.Vector3(0, -0.1, -0.05),
     fore: new THREE.Vector3(0, -0.02, -0.39),
-    hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023, trigger: [0, -0.066, -0.095] },
+    hand: { c: [0, -0.088, -0.047], axis: [0, 0.107, -0.018], back: [1, 0, 0], hx: 0.017, hz: 0.023 },
     hand2: { c: [0, -0.02, -0.39], axis: [0, 0, -1], forearm: [-0.5, -0.4, 0.76], hx: 0.028, hz: 0.024, elbow: [-0.2, -0.16, 0.3] },
     pump,
   };
@@ -409,25 +405,15 @@ export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKn
 // Position de chaque arme dans la vue (repère de la caméra) : hanche, distance de visée, échelle, orientation.
 export const VIEWMODEL = {
   // hip : position de l'arme à la hanche (repère caméra) ; les mains doivent rester visibles en bas à droite
-  ar: { hip: [0.1, -0.105, -0.25], adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
-  sniper: { hip: [0.1, -0.11, -0.27], adsDist: 0.12, scale: 0.85, rotY: 0.05, rotZ: 0.03 },
+  ar: { hip: [0.1, -0.092, -0.25], adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
+  sniper: { hip: [0.1, -0.096, -0.27], adsDist: 0.12, scale: 0.85, rotY: 0.05, rotZ: 0.03 },
   smg: { hip: [0.1, -0.1, -0.29], adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
   pistol: { hip: [0.1, -0.08, -0.42], adsDist: 0.3, scale: 0.92, rotY: 0.3, rotZ: 0.05 },
   knife: { hip: [0.15, -0.075, -0.42], adsDist: 0.3, scale: 1, rotY: 1.35, rotX: 0, rotZ: -0.06 }, // couteau classique : lame vers la gauche, poing fermé, avant-bras vers le bas
-  shotgun: { hip: [0.1, -0.105, -0.25], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
+  shotgun: { hip: [0.1, -0.092, -0.25], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
 };
 
 // ---------- bras (vue à la première personne) ----------
-// Segment arrondi (capsule) d'un point a à un point b.
-function limb(mat, r, a, b) {
-  const len = a.distanceTo(b);
-  const geo = new THREE.CapsuleGeometry(r, len, 6, 14);
-  const m = new THREE.Mesh(geo, mat);
-  m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  return m;
-}
-
 // Pavé orienté de a vers b (section carrée w) : avant-bras.
 function beam(mat, w, a, b, d = w) {
   const len = a.distanceTo(b);
@@ -436,14 +422,12 @@ function beam(mat, w, a, b, d = w) {
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   return m;
 }
-// ---------- mains (rig : paume + doigts articulés, voir rig/hand.js) ----------
-// La main est posée sur l'arme puis ses doigts s'enroulent tout seuls autour de la poignée (wrapAround).
-// spec : c (centre de la prise), axis (direction de l'index le long de la poignée), back (dos de la main)
-// ou forearm (direction du coude), hx/hz (demi-épaisseurs de la poignée), trigger (détente : l'index s'y pose).
-export const HAND_LOOK = { skin: SKIN_TONES[2], glove: 'aucun' }; // mains nues : bien lisibles sur des armes sombres
-const GRIP_Z = -0.074; // où tombe la poignée sous la main (repère de la main : doigts vers -z, dos vers +y)
-const PALM_GAP = 0.028; // distance paume -> surface de la poignée
-function placeHand(spec, left, accent) {
+// ---------- mains : une simple boule qui enserre la poignée (pas de doigts) ----------
+// spec : c (centre de la prise), axis (direction de la poignée), back (dos de la main) ou forearm
+// (direction du coude), hx/hz (demi-épaisseurs de la poignée, côté dos / côté poignet).
+const FIST = 0.017; // épaisseur du poing autour de la poignée
+let FIST_MAT = null;
+function placeHand(spec, left) {
   const v = (a) => new THREE.Vector3(...a);
   const Y = v(spec.axis).normalize();
   let B; // dos de la main
@@ -460,35 +444,23 @@ function placeHand(spec, left, accent) {
   const hx = left ? Y.clone() : Y.clone().negate();
   const hz = hx.clone().cross(B);
   const basis = new THREE.Matrix4().makeBasis(hx, B, hz);
-  const r = (spec.hx + spec.hz) / 2;
-  const hand = createHand({ side: left ? 'left' : 'right', ...HAND_LOOK, accent });
-  const grip = { center: [0, -(PALM_GAP + spec.hx), GRIP_Z], axis: [1, 0, 0], radius: r };
-  // Doigts : prise en poing (couteau), main en C sous le garde-main, ou poignée avec l'index sur la détente.
-  const knife = spec.axis[2] < -0.5 && !spec.forearm && !left && Math.abs(spec.axis[1]) < 0.3;
-  const start = knife ? HAND_POSES.couteau : spec.forearm || spec.wrap ? HAND_POSES.gardemain : HAND_POSES.poignee;
-  const digits = spec.trigger ? ['middle', 'ring', 'pinky', 'thumb'] : ['index', 'middle', 'ring', 'pinky', 'thumb'];
-  hand.wrapAround(grip, digits, start);
-  if (spec.thumb) hand.setPose({ ...hand.pose, thumb: spec.thumb }); // pouce posé à la main (ex. pistolet : à plat sur le flanc)
-  const g = hand.root;
+  const ry = spec.hx + FIST, rz = spec.hz + FIST;
+  FIST_MAT ??= new THREE.MeshStandardMaterial({ color: 0xd8c29a, roughness: 0.82 }); // cuir clair : lisible sur des armes sombres
+  const g = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), FIST_MAT);
+  g.scale.set(0.03, ry, rz); // x : largeur de la main le long de la poignée
   g.quaternion.setFromRotationMatrix(basis);
-  // le centre de la poignée (repère de la main) doit tomber sur spec.c
-  const off = v(grip.center).applyMatrix4(basis);
-  g.position.copy(v(spec.c).sub(off));
-  if (spec.c2) g.position.add(v(spec.c2));
-  // poignet : un peu derrière l'origine de la main
-  const wrist = new THREE.Vector3(0, 0.002, 0.012).applyMatrix4(basis).add(g.position);
-  return { group: g, wrist, hand };
+  g.position.set(...spec.c);
+  // poignet : à l'arrière de la boule, côté coude
+  const wrist = new THREE.Vector3(0, 0, rz * 0.7).applyMatrix4(basis).add(g.position);
+  return { group: g, wrist };
 }
 
 export function buildArms(gun, teamColor) {
-  const M = mats();
   const g = new THREE.Group();
   const band = new THREE.MeshStandardMaterial({ color: teamColor ?? 0x3060c0, roughness: 0.8 });
   const cuff = new THREE.MeshStandardMaterial({ color: new THREE.Color(teamColor ?? 0x3060c0).multiplyScalar(0.55), roughness: 0.8 });
-  const hands = [];
   const arm = (spec, mirror, elbowOff) => {
-    const h = placeHand(spec, mirror, teamColor ?? 0x3060c0);
-    hands.push(h.hand);
+    const h = placeHand(spec, mirror);
     g.add(h.group);
     const elbow = new THREE.Vector3(...spec.c).add(new THREE.Vector3(...elbowOff));
     const dir = elbow.clone().sub(h.wrist).normalize();
@@ -500,7 +472,7 @@ export function buildArms(gun, teamColor) {
   if (gun.hand) arm(gun.hand, false, gun.hand.elbow ?? [0.11, -0.2, 0.3]);
   if (gun.hand2) arm(gun.hand2, true, gun.hand2.elbow ?? [-0.2, -0.16, 0.3]);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { group: g, hands, dispose() { band.dispose(); cuff.dispose(); } };
+  return { group: g, dispose() { band.dispose(); cuff.dispose(); } };
 }
 
 // Aperçus des armes (images vues de côté) pour le menu des classes.
