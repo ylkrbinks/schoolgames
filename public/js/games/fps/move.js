@@ -67,17 +67,24 @@ export function createMover(map) {
       // Bloc déjà touché avant ce mouvement vertical : ce n'est ni un sol ni un plafond (sinon un saut
       // contre un bloc frôlé de côté renverrait le joueur sous le sol).
       if (axis === 1 && overlaps(p[0], fromY, p[2], b)) continue;
-      const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
+      let top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
       if (axis !== 1) {
-        const rise = top - p[1];
         // Marche (ou pente : on la monte même en l'air si on la frôle)
         const maxRise = canStep ? MOVE.step : b[7] ? 0.35 : 0;
+        // Haut de pente qui bute sur un plateau : on vise le plus haut des sols touchés à portée (sinon le plateau bloque la montée).
+        for (const o of map.boxes) {
+          const t = o[7] ? rampTop(o, p[0], p[2]) : o[4];
+          if (t > top && t - p[1] <= maxRise && overlaps(p[0], p[1], p[2], o)) top = t;
+        }
+        const rise = top - p[1];
         if (rise > 0 && rise <= maxRise && !blockedAt(p[0], top + 0.001, p[2])) {
           p[1] = top + 0.001;
           if (!b[7] || rise > 0.3) { st.eyeOffset -= rise; st.snapY = (st.snapY || 0) + rise; }
           continue;
         }
-        p[axis] = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
+        const face = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
+        // Pente : on était déjà au-dessus, on bute sur place au lieu d'être renvoyé au pied de la pente.
+        p[axis] = !b[7] ? face : amount > 0 ? Math.max(from, face) : Math.min(from, face);
         st.vel[axis] = 0;
       } else {
         if (amount < 0) { p[1] = top; st.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
