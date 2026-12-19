@@ -1,5 +1,65 @@
 # Journal de progression — nuit Arène + voiture
 
+## ☀️ Bilan du réveil — nuit du 18 au 19/12/2026 (à lire en premier)
+
+Tout est poussé sur GitHub. Rien sur `main`, aucun déploiement Render, aucun force-push.
+Ce bilan est sur la branche `refonte-moteur-arene` (la plus récente, elle contient aussi tout `refonte-da`).
+
+### Fait
+
+**Branche `refonte-da` — fin du lot 3**
+
+| Commit | Étape | Vérifié |
+|---|---|---|
+| `ab28447` | 3.6 Turbo : contre-la-montre avec fantôme (seul, sans ordinateurs ni objets, 3 tours, meilleur tour rejoué en kart translucide ; le serveur compte toujours les tours) | npm test ✅ · feel : déterminisme 0,00 m (30/60/144 i/s) · diag : 0 faux positif anti-triche, 0 kart coincé |
+| `039cb44` | 3.8 Station Fantôme : habillage « céramique de nuit » (couleurs, carrelage, panneaux, éclairage) | empreinte SHA-256 de la géométrie + 400 rayons de tir identiques avant/après · captures `docs/lot3/station-avant.jpg` / `station-apres.jpg` |
+
+3.9 (ordinateurs de l'Arène) : pas commencé, comme demandé.
+
+**Branche `refonte-moteur-arene` — créée depuis `refonte-da` (pour comparer ou revenir en arrière)**
+
+| Commit | Étape |
+|---|---|
+| `892cb05` | Déplacement extrait dans `fps/move.js`, le MÊME code dans le navigateur et sur le serveur (0 différence avec l'ancien code sur 262 500 pas). |
+| `f0ad4fc` | Banc de mesure `npm run bench-arene` + audit chiffré ; escaliers sans creux de caméra. |
+| `091262e` | Serveur autoritaire + prédiction/réconciliation ; autres joueurs sur leur horloge de pas ; souris brute ; test navigateur avec latence. |
+| `d03f6fa` | Calculs identiques au bit près navigateur/serveur (Node et Chromium arrondissent `Math.sin/cos` différemment : trouvé par le test sous charge, corrigé). |
+| `ddec246` | Tableau avant/après, courbe et capture dans `docs/moteur-arene/`. |
+
+### Mesures avant → après (détail : `docs/moteur-arene/README.md`)
+
+| | Avant | Après |
+|---|---|---|
+| Autres joueurs : irrégularité de vitesse (50/100/150 ms) | 37 / 41 / 40 % | 2,3 / 2,4 / 2,5 % |
+| Autres joueurs : pire à-coup | 95 / 149 / 120 % | 7,8 / 9,4 / 7,8 % |
+| Escalier : la caméra redescend (60/144/240 i/s) | 12 / 25 / 27 cm | 0,6 / 0,3 / 0,2 cm |
+| Souris : geste brusque retardé | 16,7 ms (1 évt sur 3) | 0 |
+| Joueur local : corrections visibles à 50–150 ms (vrai navigateur) | — | 0 |
+| Triche : mur fin traversé / horloge ×2 | accepté / 201 % | impossible / 103 % |
+| Caméra en course 60/144/240 i/s · joueurs coincés (7 cartes) | 0 % · 0 | 0 % · 0 |
+
+### Choix faits cette nuit
+
+Liste complète dans la rubrique « Choix faits cette nuit » plus bas. En bref : pas de Rapier (cartes = boîtes et
+pentes, collisions maison exactes et identiques navigateur/serveur) ; accélération/friction/contrôle en l'air NON
+retouchés (déjà le modèle des moteurs de tir classiques, et changer la sensation sans ton essai était risqué) ;
+autres joueurs 110 ms dans le passé ; budget de 60 commandes/s ; téléportation de test seulement avec `FPS_TEST=1`.
+
+### Pas vérifié
+
+- Fluidité réelle sur une vraie carte graphique et un écran 144/240 Hz (ici : rendu logiciel, quelques images/s) :
+  **à essayer en priorité**, à plusieurs, sur `refonte-moteur-arene`.
+- Vrai réseau (Wi-Fi, 4G) ; calculs identiques au bit près sous Firefox/Safari (sinon : petite correction lissée).
+- Turbo : podium et contre-la-montre sur une vraie carte graphique.
+
+### Reste à faire
+
+- Essayer `refonte-moteur-arene` en vraie partie, puis décider : la fusionner dans `refonte-da` (ou l'abandonner).
+- 3.9 ordinateurs de l'Arène (à faire APRÈS le moteur : ils utiliseront `move.js`).
+- Fusion de `refonte-da` dans `main` et déploiement : seulement avec ton accord.
+
+---
+
 Branche de travail : `auto/nuit-arene-voiture` (jamais `main`, aucun déploiement Render).
 La branche est aussi poussée sur GitHub (`ylkrbinks/schoolgames`, branche du même nom) pour pouvoir reprendre
 si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main`, et uniquement à la main.
