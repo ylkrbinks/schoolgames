@@ -9,13 +9,14 @@ import { MAPS, MODES, assignTeams, PLAYER, WEAPONS, CLASSES, RULES, loadout, ray
 import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
 import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
 import { createMover } from '../../public/js/games/fps/move.js';
-import { createServerPlayer } from '../../public/js/games/fps/netcode.js';
+import { createServerPlayer, REMOTE_DELAY_MS } from '../../public/js/games/fps/netcode.js';
 import { BOT_LEVELS, botProfile, thinkBot } from './fps-bots.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
-const MAX_REWIND_MS = 300;
-const INTERP_MS = 100; // retard d'affichage des adversaires chez le client
+const MAX_REWIND_MS = 400;
+// Le tireur voit les autres REMOTE_DELAY_MS derrière le dernier instantané reçu, lui-même âgé de ~SNAP_MS/2 en moyenne.
+const INTERP_MS = REMOTE_DELAY_MS + 35;
 const REGEN_DELAY = 3500; // la vie remonte après 3,5 s sans dégâts
 const REGEN_RATE = 15; // PV par seconde
 // Points : élimination, tête, en glissade, en l'air.
@@ -469,7 +470,8 @@ export class FpsGame {
     const W = WEAPONS[wi];
     const range = W.melee ? (heavy ? W.attacks.stab.range : W.attacks.slash.range) : W.range;
     // Un bot vise les positions actuelles du serveur : rien à remonter dans le temps.
-    const rewind = shooter.bot ? 0 : Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
+    // Ping entier : l'instantané a mis ping/2 pour arriver chez le tireur, et le tir ping/2 pour revenir.
+    const rewind = shooter.bot ? 0 : Math.min(MAX_REWIND_MS, shooter.rtt + INTERP_MS);
     const pastOf = new Map(); // position passée de chaque adversaire (calculée une fois par tir)
     const targets = new Map(); // cible -> { dmg, head, zone, back }
     const ends = [];
