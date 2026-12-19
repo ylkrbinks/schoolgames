@@ -1,7 +1,7 @@
 // Turbo : tests du serveur (server/games/course.js) avec une horloge simulée : node tests/turbo-server.test.mjs
 // Vote du circuit, pilotes de l'ordinateur qui bouclent la course, anti-triche (positions impossibles,
-// tours vraiment faits, flaque d'huile touchée de loin), fusée, pause en solo, podium de fin.
-import { CourseGame, LAPS, PODIUM_MS, POS_BUDGET, HONEST_MAX } from '../server/games/course.js';
+// tours vraiment faits, flaque d'huile touchée de loin), carapaces, pause en solo, tableau des scores à la fin.
+import { CourseGame, LAPS, POS_BUDGET, HONEST_MAX } from '../server/games/course.js';
 import { TRACKS, buildTrack, S } from '../public/js/games/course/tracks.js';
 import { createBot, botStep } from '../public/js/games/course/bot.js';
 
@@ -237,11 +237,11 @@ console.log('3b. Caisses partagées (audit #12)');
   g.destroy();
 }
 
-console.log("4. Objets : huile touchée de loin, fusée, cadence");
+console.log("4. Objets : huile touchée de loin, les 3 carapaces, cadence");
 {
   const { room, sent } = fakeRoom(['a']);
   const g = new CourseGame(room, ['a']);
-  g.botCount = 1;
+  g.botCount = 2;
   g.start();
   g.onMessage('a', { a: 'vote', k: 1 });
   g.closeVote();
@@ -261,19 +261,35 @@ console.log("4. Objets : huile touchée de loin, fusée, cadence");
   ha.x -= 3000;
   g.onMessage('a', { a: 'oilHit', id: oil.id });
   ok(of(sent, 'oilGone').length === 1, 'flaque touchée de près : acceptée');
-  // fusée vers l'avant : elle rattrape le pilote de l'ordinateur posé devant
-  const bot = [...g.bots.values()][0];
+  // carapace : tout droit là où l'on vise, elle touche le pilote de l'ordinateur posé devant
+  const [bot, bot2] = [...g.bots.values()];
   const trk = g.trk;
-  const i = (ha.idx + 30) % trk.N;
-  Object.assign(bot, { x: trk.pts[i][0], y: trk.pts[i][1], z: trk.h[i], vx: 0, vy: 0, spinT: 0, shieldT: 0 });
-  bot.phys.u = 0; bot.phys.v = 0;
-  g.onMessage('a', { a: 'rocket', dir: 1 });
-  ok(of(sent, 'rocket').length === 1, 'fusée lancée');
-  g.onMessage('a', { a: 'rocket', dir: 1 });
-  ok(of(sent, 'rocket').length === 1, 'deux fusées en moins d\'une seconde : refusé');
-  let hit = false;
-  for (let k = 0; k < 40 && !hit; k++) { clock += 50; g.rocketStep(); hit = of(sent, 'rocketGone').some((m) => m.hit === bot.id); }
-  ok(hit && bot.spinT > 0, 'la fusée touche le kart devant (tête-à-queue)');
+  const put = (b, k) => { const i = (ha.idx + k + trk.N) % trk.N; Object.assign(b, { x: trk.pts[i][0], y: trk.pts[i][1], z: trk.h[i], idx: i, lap: Math.floor((ha.idx + k) / trk.N), vx: 0, vy: 0, spinT: 0, shieldT: 0 }); b.phys.u = 0; b.phys.v = 0; };
+  ha.lap = 0;
+  put(bot, 30); put(bot2, 200);
+  g.onMessage('a', { a: 'rocket', k: 'carapace', yaw: Math.atan2(bot.y - ha.y, bot.x - ha.x) });
+  ok(of(sent, 'rocket').length === 1 && of(sent, 'rocket')[0].k === 'carapace', 'carapace lancée');
+  g.onMessage('a', { a: 'rocket', k: 'carapace' });
+  ok(of(sent, 'rocket').length === 1, 'deux carapaces en moins d\'une seconde : refusé');
+  const hits = (b) => of(sent, 'rocketGone').some((m) => m.hit === b.id);
+  for (let k = 0; k < 40 && !hits(bot); k++) { clock += 50; g.rocketStep(); }
+  ok(hits(bot) && bot.spinT > 0, 'la carapace touche le kart visé (tête-à-queue)');
+  // chercheuse : le kart juste devant ; royale : le premier (le plus loin devant)
+  put(bot, 30); put(bot2, 200);
+  g.onMessage('a', { a: 'rocket', k: 'chercheuse' });
+  g.onMessage('a', { a: 'rocket', k: 'royale' });
+  const [ch, ro] = of(sent, 'rocket').slice(1);
+  ok(ch?.k === 'chercheuse' && ch.to === bot.id, 'chercheuse : vise le kart juste devant');
+  ok(ro?.k === 'royale' && ro.to === bot2.id, 'royale : vise le premier');
+  for (let k = 0; k < 200 && !(hits(bot) && hits(bot2)); k++) { clock += 50; g.rocketStep(); }
+  ok(of(sent, 'rocketGone').filter((m) => m.hit === bot.id).length === 2 && hits(bot2) && bot2.spinT > 0, 'les deux rattrapent leur cible le long de la route');
+  g.onMessage('a', { a: 'rocket', k: 'royale' });
+  ok(of(sent, 'rocket').length === 3, 'deux royales de suite : refusé (cadence)');
+  // personne devant : la chercheuse part tout droit
+  put(bot, -40); put(bot2, -80);
+  clock += 3500;
+  g.onMessage('a', { a: 'rocket', k: 'chercheuse' });
+  ok(of(sent, 'rocket').at(-1).k === 'carapace', 'personne devant : elle part tout droit');
   g.destroy();
 }
 
@@ -301,9 +317,9 @@ console.log('5. Pause en solo : le chronomètre et l\'ordinateur s\'arrêtent');
   g.destroy();
 }
 
-console.log('6. Fin de course : podium (3 premiers) avant le tableau des scores');
+console.log('6. Fin de course : le tableau des scores tout de suite, arrivés d\'abord');
 {
-  const { room, sent, priv } = fakeRoom(['a', 'b']);
+  const { room } = fakeRoom(['a', 'b']);
   const g = new CourseGame(room, ['a', 'b']);
   g.start();
   g.onMessage('a', { a: 'vote', k: 0 });
@@ -314,14 +330,10 @@ console.log('6. Fin de course : podium (3 premiers) avant le tableau des scores'
   const bots = [...g.bots.keys()];
   g.finished.push({ id: bots[1], time: 125000, best: 40000 }, { id: bots[0], time: 127000, best: 41000 });
   g.end();
-  const pod = of(sent, 'podium');
-  ok(pod.length === 1, 'le podium est annoncé à tous');
-  ok(pod[0] && pod[0].top.length === 3 && pod[0].top[0].id === bots[1] && pod[0].top[1].id === bots[0], 'les arrivés d\'abord, dans l\'ordre');
-  ok(pod[0] && pod[0].top[2].time === null && pod[0].places.a >= 3 && pod[0].places.b >= 3, 'puis les plus avancés (pas finis), chaque joueur connaît sa place');
-  ok(!room.results, 'le tableau des scores attend la fin du podium');
-  g.onRejoin('b');
-  ok(of(priv, 'podium').length === 1, 'un joueur qui revient voit aussi le podium');
-  ok(pod[0] && pod[0].ms === PODIUM_MS && PODIUM_MS >= 6000 && PODIUM_MS <= 12000, `le podium dure ${PODIUM_MS / 1000} s`);
+  const lines = room.results || [];
+  ok(lines.length === 2 + bots.length, 'tout le monde est dans le tableau, sans attendre');
+  ok(lines[0]?.name.endsWith('(ordi)') && lines[0].info.startsWith('2:05') && lines[1]?.info.startsWith('2:07'), 'les arrivés d\'abord, dans l\'ordre');
+  ok(lines.slice(2).every((l) => l.info === 'pas fini'), 'puis les autres, « pas fini »');
   g.destroy();
 }
 

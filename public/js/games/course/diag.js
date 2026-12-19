@@ -89,12 +89,12 @@ export function createDiag(ctx) {
     // boost dans les lignes droites
     if (drv.boostK > 0) drv.boostK--;
     else if (ap.straight && me.gauge >= 1.2 && me.boostT <= 0 && !me.air && Math.random() < 0.01) { keys.boost = true; drv.boostK = 30; }
-    // objets : on s'en sert après un court temps de réflexion ; la fusée part parfois en arrière
+    // objets : on s'en sert après un court temps de réflexion ; la carapace part parfois en arrière
     if (me.item && me.rollT <= 0 && me.item !== 'bombe') {
       drv.itemT += dt;
       if (drv.itemT > 0.9) {
         keys.item = true; drv.itemT = -0.4;
-        if (me.item === 'fusee' && !drv.backTried && ev.used.fusee) { keys.down = true; drv.backTried = true; }
+        if (me.item === 'carapace' && !drv.backTried && ev.used.carapace) { keys.down = true; drv.backTried = true; }
       }
     } else if (!me.item) drv.itemT = 0;
     // bloqué contre un obstacle : comme un joueur, marche arrière en braquant à l'opposé, puis on repart
@@ -130,15 +130,14 @@ export function createDiag(ctx) {
   }
   let finT = 0;
   function afterFinish() {
-    // la vue spectateur arrive 3 s après l'arrivée ; en solo, le serveur termine la partie 5 s après
-    // (en temps réel) : on la teste dès qu'elle est là
+    // à l'arrivée, la caméra montre mon pilote (spec null) ; ← → passe aux autres karts
     if (!finT) finT = performance.now();
-    if (!drv.specDone && (ctx.spec() !== null || performance.now() - finT > 4500)) {
+    if (!drv.specDone && performance.now() - finT > 1000) {
       drv.specDone = true;
       const a = ctx.spec();
       ctx.cycleSpec(1);
       const b = ctx.spec();
-      ev.spec = a !== null && (others.size < 2 || a !== b);
+      ev.spec = a === null && (others.size === 0 || b !== null);
       setTimeout(showReport, 800);
     }
   }
@@ -244,6 +243,7 @@ export function createDiag(ctx) {
   function checks() {
     const track = ctx.track();
     const hasPads = !!track && ((track.pads || []).length || (track.sc?.pads || []).length);
+    const shells = (ev.used.carapace || 0) + (ev.used.chercheuse || 0) + (ev.used.royale || 0);
     const list = [
       ['Départ turbo', ev.start ? (ev.start.kind === 'turbo' ? 'ok' : 'warn') : 'wait', ev.start ? `${ev.start.kind} (Z ${Math.round(ev.start.lead * 1000)} ms avant)` : ''],
       ['Dérapage niveau 1 (bleu)', ev.tiers[1] ? 'ok' : 'wait', ev.tiers[1] ? `×${ev.tiers[1]}` : ''],
@@ -254,7 +254,7 @@ export function createDiag(ctx) {
       ['Plaque d\'accélération', ev.pad ? 'ok' : hasPads ? 'wait' : 'opt', ev.pad ? `×${ev.pad}` : hasPads ? '' : 'pas sur ce circuit'],
       ['Cube surprise', ev.rolls ? 'ok' : 'wait', Object.entries(ev.items).map(([k, v]) => `${k} ${v}`).join(', ')],
       ['Objet utilisé', Object.keys(ev.used).length ? 'ok' : 'wait', Object.entries(ev.used).map(([k, v]) => `${k} ${v}`).join(', ')],
-      ['Fusée lancée et vue par le serveur', ev.used.fusee ? (ev.rocketBack ? 'ok' : 'bad') : 'opt', ev.used.fusee ? `${ev.used.fusee} lancée(s), ${ev.rocketBack} confirmée(s)` : 'pas de fusée tirée'],
+      ['Carapace lancée et vue par le serveur', shells ? (ev.rocketBack ? 'ok' : 'bad') : 'opt', shells ? `${shells} lancée(s), ${ev.rocketBack} confirmée(s)` : 'pas de carapace tirée'],
       ['Aspiration', ev.slip ? 'ok' : 'opt', ev.slip ? `×${ev.slip}` : 'pas eu l\'occasion'],
       ['Saut et figure', ev.trick ? 'ok' : ev.air ? 'warn' : 'opt', ev.air ? `${ev.air} saut(s), ${ev.trick} figure(s)` : 'pas de tremplin pris'],
       ['Tours chronométrés', ev.laps.length ? 'ok' : 'wait', ev.laps.map(fmtT).join(' · ')],

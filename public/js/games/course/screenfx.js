@@ -2,17 +2,16 @@
 //   zap()        éclair reçu : arcs électriques sur tout l'écran, teinte bleue qui s'efface en fondu
 //   zapOut()     éclair lancé : éclairs vers l'avant (haut de l'écran), flash jaune
 //   boom()       la bombe explose : flash blanc, boule de feu, onde de choc, débris, fumée
-//   confetti()   touché par une fusée : pluie de confettis sur l'écran
+//   shell(color) touché par une carapace : éclats de carapace qui volent et retombent
 //   spin(color)  flaque d'huile, Bougon : tourbillon de traînées
 //   shieldBreak() le bouclier bloque un malus : éclats verts
 //   frame(dt, st) états qui durent : lignes de vitesse (turbo, méga turbo), bombe en main (compte à rebours rouge).
 // Dessin sur un canevas 2D par-dessus la 3D ; le canevas 3D reçoit aussi un filtre CSS (couleurs).
 // Sécurité (épilepsie photosensible) : aucune zone large ne clignote à plus de 3 Hz (WCAG 2.3.1) ;
 // les seuls flashs sont uniques (explosion). setCalm(true) = « Réduire les effets » : pas de flash,
-// pas de pulsation, peu de lignes de vitesse et de confettis, filtres de couleur coupés.
+// pas de pulsation, peu de lignes de vitesse et d'éclats, filtres de couleur coupés.
 export const MAX_FLASH_HZ = 3;
 const TAU = Math.PI * 2;
-const CONF = ['#ff4d6d', '#ffd23f', '#4ade80', '#4c8bff', '#b46bff', '#ff8a3d', '#3de0e0', '#ffffff'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 export function createScreenFx(host, scene3d) {
@@ -22,7 +21,7 @@ export function createScreenFx(host, scene3d) {
   const g = cv.getContext('2d');
   let W = 1, H = 1, dirty = false, filterNow = '';
   const shots = []; // effets ponctuels { kind, t, dur, ... }
-  const parts = []; // particules d'écran (confettis, débris, éclats, bouffées)
+  const parts = []; // particules d'écran (débris, éclats, bouffées)
   const lines = Array.from({ length: 46 }, () => ({ a: Math.random() * TAU, p: Math.random(), v: rnd(1.6, 2.6), w: rnd(1, 3) }));
   let lineK = 0, megaK = 0, bombK = 0, time = 0, calm = false, bombPh = 0;
 
@@ -101,11 +100,11 @@ export function createScreenFx(host, scene3d) {
         parts.push({ k: 'debris', x: W / 2, y: H * 0.55, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 250, s: rnd(6, 18), r: Math.random() * TAU, w: rnd(-12, 12), c: Math.random() < 0.5 ? '#2a2630' : Math.random() < 0.5 ? '#ff8a1f' : '#ffd23f', life: rnd(0.8, 1.4) });
       }
     },
-    confetti() {
-      for (let i = 0, n = calm ? 70 : 220; i < n; i++) {
-        parts.push({ k: 'conf', x: rnd(-0.1, 1.1) * W, y: rnd(-0.7, 0.1) * H, vx: rnd(-60, 60), vy: rnd(140, 280), s: rnd(12, 24), r: Math.random() * TAU, w: rnd(-9, 9), c: CONF[i % CONF.length], ph: Math.random() * TAU, life: 2.4 });
+    shell(color = '#ff8a1f') {
+      for (let i = 0, n = calm ? 12 : 34; i < n; i++) {
+        const a = Math.random() * TAU, v = rnd(350, 950);
+        parts.push({ k: 'debris', x: W / 2, y: H * 0.6, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 300, s: rnd(10, 24), r: Math.random() * TAU, w: rnd(-10, 10), c: Math.random() < 0.65 ? color : '#fff4d6', life: rnd(0.8, 1.3) });
       }
-      add('confetti', 0.35);
     },
     spin(color = '#9b7bff') { add('spin', 1.1, { color, a0: Math.random() * TAU }); },
     shieldBreak() {
@@ -246,15 +245,13 @@ export function createScreenFx(host, scene3d) {
           const p = parts[i];
           p.life -= dt;
           if (p.life <= 0 || p.y > H + 60) { parts.splice(i, 1); continue; }
-          if (p.k === 'conf') { p.vx = Math.sin(time * 3 + p.ph) * 90; }
-          else if (p.k === 'debris') { p.vy += 1400 * dt; p.vx *= 1 - dt * 0.8; }
+          if (p.k === 'debris') { p.vy += 1400 * dt; p.vx *= 1 - dt * 0.8; }
           else if (p.k === 'shard') { p.vx *= 1 - dt * 2.5; p.vy *= 1 - dt * 2.5; }
           p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.w * dt;
           g.globalAlpha = Math.min(1, p.life * 3);
           g.fillStyle = p.c;
           g.save(); g.translate(p.x, p.y); g.rotate(p.r);
           if (p.k === 'shard') { g.beginPath(); g.moveTo(0, -p.s); g.lineTo(p.s * 0.5, p.s * 0.6); g.lineTo(-p.s * 0.6, p.s * 0.4); g.closePath(); g.fill(); }
-          else if (p.k === 'conf') { g.scale(1, Math.cos(time * 8 + p.ph)); g.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); }
           else g.fillRect(-p.s / 2, -p.s / 2, p.s, p.s);
           g.restore();
         }

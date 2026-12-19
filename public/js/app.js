@@ -49,6 +49,8 @@ function lazy(loader) {
       return {
         onMessage(d) { if (inst) inst.onMessage(d); else queue?.push(d); },
         unmount() { dead = true; inst?.unmount(); },
+        get keepOnEnd() { return !!inst?.keepOnEnd; },
+        ended() { inst?.ended?.(); },
       };
     },
   };
@@ -91,7 +93,9 @@ function show(screen) {
     sc.addEventListener('animationend', end);
   }
   if (screen === 'home') { lobbySeen = null; document.body.dataset.game = picked; } // de retour à l'accueil : le prochain salon repart de zéro
-  for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
+  // partie finie d'un jeu qui continue (Turbo) : le jeu reste visible derrière l'écran de fin
+  for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen && !(id === 'game' && state.gameOver));
+  document.body.classList.toggle('game-over', !!state.gameOver && screen === 'lobby');
   document.body.classList.toggle('in-game', screen === 'game');
   $('btn-home').classList.toggle('hidden', screen !== 'lobby'); // l'accueil a son propre en-tête
 }
@@ -472,6 +476,9 @@ function renderLobby() {
   const isHost = r.hostId === state.me;
   const arena = r.gameId === 'fps';
   document.body.dataset.game = r.gameId; // la scène prend la couleur du jeu choisi dans le salon
+  // Écran de fin : seulement les résultats et deux boutons ; le salon complet est derrière « Aller au salon ».
+  const end = !arena && !!(state.endView && !r.playing && r.results?.lines.length);
+  $('lobby').classList.toggle('is-end', end);
   $('lobby').classList.toggle('is-arena', arena);
   $('btn-home').classList.toggle('hidden', arena); // le salon de l'Arène a son propre bouton retour
   $('salon').classList.toggle('hidden', !arena);
@@ -577,7 +584,7 @@ function renderLobby() {
   $('btn-start').disabled = n < g.min || n > g.max;
 
   const res = $('results');
-  if (r.results && r.results.lines.length) {
+  if (end) {
     res.replaceChildren(el('h2', null, `Résultats : ${GAMES[r.results.gameId].name}`));
     const ol = el('ol', 'results');
     r.results.lines.forEach((l) => {
@@ -587,14 +594,14 @@ function renderLobby() {
     });
     res.append(ol);
     // Rejouer en un clic : l'hôte relance tout de suite le même jeu ; les autres se mettent prêts
-    if (!r.playing && mine) {
+    if (mine) {
       const canStart = isHost && n >= g.min && n <= g.max;
-      const again = el('button', 'btn btn--accent btn--lg btn--block btn--play');
+      const again = el('button', 'btn btn--accent btn--lg btn--play');
       again.id = 'btn-again';
       again.innerHTML = canStart
         ? '<svg class="ico" data-i="play"></svg>Rejouer'
         : mine.ready
-          ? '<svg class="ico" data-i="check"></svg>Prêt pour la revanche'
+          ? '<svg class="ico" data-i="check"></svg><span class="btn-stack">Prêt !<span class="btn-sub">l’hôte va relancer</span></span>'
           : `<svg class="ico" data-i="play"></svg><span class="btn-stack">Rejouer<span class="btn-sub">${isHost ? 'je suis prêt' : 'l’hôte voit que tu es prêt'}</span></span>`;
       if (!canStart && mine.ready) again.disabled = true;
       again.onclick = () => {
@@ -602,8 +609,14 @@ function renderLobby() {
         if (canStart) net.send({ t: 'start' });
         else if (!mine.ready) net.send({ t: 'ready', on: true });
       };
-      hydrateIcons(again);
-      res.append(again);
+      const salonBtn = el('button', 'btn btn--secondary btn--lg');
+      salonBtn.id = 'btn-to-salon';
+      salonBtn.innerHTML = '<svg class="ico" data-i="users"></svg>Aller au salon';
+      salonBtn.onclick = () => { sfx.play('click'); state.endView = false; if (state.gameOver) { unmountGame(); show('lobby'); } renderLobby(); };
+      const act = el('div', 'end-act');
+      act.append(again, salonBtn);
+      hydrateIcons(act);
+      res.append(act);
     }
     res.classList.remove('hidden');
   } else {
@@ -635,6 +648,7 @@ function unmountGame() {
   if (state.game) { try { state.game.unmount(); } catch (e) { console.error(e); } }
   state.game = null;
   state.gameId = null;
+  state.gameOver = false;
   $('game-root').replaceChildren();
 }
 
@@ -660,10 +674,16 @@ net.on('room', (m) => {
   if (m.playing && m.gameId === 'fps' && m.gamePlayers.includes(state.me)) rememberArena(m);
   const inGame = m.playing && m.gamePlayers.includes(state.me);
   if (inGame) {
-    if (!state.game) mountGame(m.gameId);
+    if (!state.game || state.gameOver) mountGame(m.gameId);
     return;
   }
-  if (state.game) unmountGame();
+  // retour d'une partie : on arrive sur l'écran de fin (résultats + Rejouer / Aller au salon) ;
+  // le Turbo continue de tourner derrière (keepOnEnd)
+  if (state.game && !state.gameOver) {
+    state.endView = true;
+    if (state.game.keepOnEnd) { state.gameOver = true; state.game.ended(); }
+    else unmountGame();
+  }
   show('lobby');
   renderLobby();
 });
@@ -681,6 +701,7 @@ function rememberArena(r) {
 
 net.on('left', () => {
   salon.reset();
+  state.endView = false;
   if (fromArena()) { backToArena(); return; }
   unmountGame();
   state.room = null;

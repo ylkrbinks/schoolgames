@@ -20,7 +20,7 @@ import { createBot, botStep, crateLanes } from '../public/js/games/course/bot.js
 import { respawn } from '../public/js/games/course/ride.js';
 import { pickItem } from '../public/js/games/course/items.js';
 import { topBonus } from '../public/js/games/course/catchup.js';
-import { ROCKET, rocketAt, rocketHits } from '../public/js/games/course/rocket.js';
+import { ROCKET, SHELLS, homing, rocketAt, rocketHits } from '../public/js/games/course/rocket.js';
 import { POS_BUDGET } from '../server/games/course.js';
 import { createClock, pushSample, sampleOther, displayTime } from '../public/js/games/course/net.js';
 
@@ -168,7 +168,7 @@ class Tester extends Client {
       if (b) { b.x = d.x; b.y = d.y; b.a = d.a; b.z = d.z || 0; b.vx = b.vy = 0; b.idx = nearest(this.trk, b.x, b.y).i; }
     } else if (d.type === 'crate') { (this.crateUntil || (this.crateUntil = []))[d.k] = d.until; this.st.crateMsgs = (this.st.crateMsgs || 0) + 1; }
     else if (d.type === 'rocket') this.rockets.set(d.id, { ...d });
-    else if (d.type === 'rocketGone') this.rockets.delete(d.id);
+    else if (d.type === 'rocketGone') { this.rockets.delete(d.id); if (d.hit === this.id && homing(d)) { this.st.rocketsHit++; this.spin(1.2, 1.5); } }
     else if (d.type === 'oil') this.oils.set(d.id, { x: d.x, y: d.y, z: d.z || 0, by: d.by, at: t });
     else if (d.type === 'oilGone') this.oils.delete(d.id);
     else if (d.type === 'zap') {
@@ -300,20 +300,21 @@ class Tester extends Client {
       else if (k === 'bouclier') b.shieldT = 10;
       else if (k === 'huile') this.g({ a: 'oil', x: b.x - Math.cos(b.a) * 45, y: b.y - Math.sin(b.a) * 45, z: b.z });
       else if (k === 'eclair') this.g({ a: 'zap' });
-      else if (k === 'fusee') {
+      else if (SHELLS.includes(k)) {
         const behind = [...this.others.values()].some((o) => { const q = (o.p || 0) - this.progress(); return q < 0 && q > -400 / trk.length; });
-        this.g({ a: 'rocket', dir: behind && Math.random() < 0.5 ? -1 : 1 });
+        this.g({ a: 'rocket', k, yaw: b.a + (k === 'carapace' && behind && Math.random() < 0.5 ? Math.PI : 0) });
       }
       this.use(k);
       this.uses -= 1; this.itemAt = t + 700;
       if (this.uses <= 0) { this.item = null; this.uses = 0; }
     }
-    // fusées et flaques qui me touchent (c'est le navigateur du joueur touché qui le dit au serveur)
+    // carapaces droites et flaques qui me touchent (c'est le navigateur du joueur touché qui le dit au serveur ;
+    // la chercheuse et la royale, c'est le serveur : message rocketGone)
     if (this.clock.off !== null) {
       const srv = this.clock.now(t);
       for (const [id, r] of this.rockets) {
         const tt = (srv - r.at) / 1000;
-        if (r.by === this.id && tt < ROCKET.safe) continue;
+        if (homing(r) || (r.by === this.id && tt < ROCKET.safe)) continue;
         const p = rocketAt(trk, r, tt);
         if (!p.alive) { this.rockets.delete(id); continue; }
         if (!rocketHits(p, b.x, b.y, b.z)) continue;
@@ -508,12 +509,12 @@ async function cheaterRun() {
     const pz = srvPos(); if (pz) { b.x = pz[1]; b.y = pz[2]; }
     await sleep(1200);
   }
-  // rafale de fusées
+  // rafale de carapaces
   const n1 = msgs.length;
   for (let i = 0; i < 6; i++) c.g({ a: 'rocket', dir: 1 });
   await sleep(500);
   const rk = msgs.slice(n1).filter(([, m]) => m.t === 'g' && m.d.type === 'rocket').length;
-  res.push(['Rafale de 6 fusées : une seule acceptée', rk === 1, `${rk} acceptée(s)`]);
+  res.push(['Rafale de 6 carapaces : une seule acceptée', rk === 1, `${rk} acceptée(s)`]);
   const early = msgs.slice(0, n0).filter(([, m]) => m.t === 'g' && m.d.type === 'rocket').length;
   res.push(['Pas d\'objet avant « Partez ! »', early === 0, '']);
   // flaque posée à l'autre bout de la piste
@@ -521,13 +522,13 @@ async function cheaterRun() {
   c.g({ a: 'oil', x: b.x + 2000, y: b.y, z: 0 });
   await sleep(400);
   res.push(['Flaque posée de loin refusée', !msgs.slice(n2).some(([, m]) => m.t === 'g' && m.d.type === 'oil'), '']);
-  // fusée « touchée » alors qu'elle est loin
+  // carapace « touchée » alors qu'elle est loin
   const rid = msgs.slice(n1).find(([, m]) => m.t === 'g' && m.d.type === 'rocket')?.[1].d.id;
   await sleep(1500);
   const n3 = msgs.length;
   if (rid) c.g({ a: 'rocketHit', id: rid });
   await sleep(400);
-  res.push(['Fusée déclarée touchée de loin : refusée', !msgs.slice(n3).some(([, m]) => m.t === 'g' && m.d.type === 'rocketGone' && m.d.hit === me), '']);
+  res.push(['Carapace déclarée touchée de loin : refusée', !msgs.slice(n3).some(([, m]) => m.t === 'g' && m.d.type === 'rocketGone' && m.d.hit === me), '']);
   // pause en solo
   c.g({ a: 'pause', on: true });
   await sleep(1000);
@@ -650,7 +651,7 @@ function report(rooms, cheatRes, meta) {
   const nItems = Object.values(items).reduce((a, b) => a + b, 0);
   mech.push([st(nItems > 0), 'Cubes surprise ramassés', `${nItems} : ${Object.entries(items).map(([k, v]) => `${k} ${v}`).join(', ')}`]);
   mech.push([st(Object.keys(used).length > 0), 'Objets utilisés', Object.entries(used).map(([k, v]) => `${k} ${v}`).join(', ') || 'aucun']);
-  mech.push(['info', 'Touchés par une fusée / une flaque / un éclair', `${sum((t) => t.st.rocketsHit)} / ${sum((t) => t.st.oilsHit)} / ${sum((t) => t.st.zapped)}`]);
+  mech.push(['info', 'Touchés par une carapace / une flaque / un éclair', `${sum((t) => t.st.rocketsHit)} / ${sum((t) => t.st.oilsHit)} / ${sum((t) => t.st.zapped)}`]);
   mech.push(['info', 'Bombes reçues / explosées', `${sum((t) => t.st.bombs)} / ${sum((t) => t.st.booms)}`]);
   mech.push(['info', 'Chocs caisses / Bougons', `${sum((t) => t.st.crates)} / ${sum((t) => t.st.critters)}`]);
   add('Mécaniques', mech);

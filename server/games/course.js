@@ -8,7 +8,8 @@ import { TRACKS, buildTrack, locate, scProgress } from '../../public/js/games/co
 import { placeHazards } from '../../public/js/games/course/hazards.js';
 import { pickItem } from '../../public/js/games/course/items.js';
 import { rubber } from '../../public/js/games/course/catchup.js';
-import { ROCKET, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
+import { ROCKET, SHELLS, homing, homeAlong, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
+const SHELL_RATE = { carapace: 1000, chercheuse: 3000, royale: 12000 }; // ms entre deux lancers (anti-triche)
 import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES, BOT_LEVELS, levelSkill } from '../../public/js/games/course/bot.js';
 import { sanitizeLook, JACKET_COLORS, PARTS } from '../../public/js/games/fps/skins.js';
 
@@ -19,7 +20,6 @@ const STEP = 1 / 60; // pas de la physique des pilotes de l'ordinateur
 const VOTE_MS = 15000;
 const COUNTDOWN_MS = 4000;
 const FINISH_WAIT_MS = 30000; // après le 1er joueur arrivé, les autres ont 30 s pour finir
-export const PODIUM_MS = 9000; // podium (top 3 qui célèbre) avant le tableau des scores
 const MAX_RACE_MS = 7 * 60000;
 const MAX_PAUSE_MS = 10 * 60000;
 const MAX_KARTS = 8;
@@ -70,7 +70,7 @@ export class CourseGame {
     this.paused = 0;
     this.oils = new Map(); // id -> { x, y, z, by, at }
     this.oilSeq = 0;
-    this.rockets = new Map(); // id -> { i, lat, dir, by, at }
+    this.rockets = new Map(); // carapaces : id -> { k, by, at, … } (course/rocket.js)
     this.rocketSeq = 0;
     this.lastAct = new Map(); // anti-spam des objets : `${id}:${objet}` -> heure
     // Même personnage que dans l'Arène : apparence de l'écran Personnage, et sa couleur (kart + veste)
@@ -216,7 +216,7 @@ export class CourseGame {
   }
   posOf(id) { return this.humans.get(id) || this.bots.get(id) || null; }
 
-  // ---------- boucle : ordinateur, fusées, envoi de l'état ----------
+  // ---------- boucle : ordinateur, carapaces, envoi de l'état ----------
   update() {
     if (this.over || this.phase !== 'race') return;
     const now = Date.now();
@@ -318,18 +318,8 @@ export class CourseGame {
       ...this.finished.map((f) => ({ name: label(f.id), info: fmt(f.time) + (f.best ? ` · meilleur tour ${fmt(f.best)}` : '') })),
       ...rest.map((id) => ({ name: label(id), info: 'pas fini' })),
     ];
-    // Podium : les 3 premiers (arrivés, puis les plus avancés) montent sur la boîte et célèbrent,
-    // puis le salon affiche le tableau des scores.
-    const order = [...this.finished.map((f) => ({ id: f.id, time: f.time })), ...rest.map((id) => ({ id, time: null }))];
-    this.podium = {
-      type: 'podium',
-      ms: PODIUM_MS,
-      top: order.slice(0, 3).map((o, k) => ({ id: o.id, place: k + 1, name: this.nameOf(o.id), time: o.time, bot: this.bots.has(o.id) })),
-      places: Object.fromEntries(order.map((o, k) => [o.id, k + 1])),
-      end: Date.now() + PODIUM_MS,
-    };
-    this.room.gbroadcast(this.podium);
-    this.podiumTimer = setTimeout(() => this.room.endGame(results), PODIUM_MS);
+    // Tableau des scores tout de suite : chaque navigateur le montre par-dessus la course qui continue.
+    this.room.endGame(results);
   }
 
   // ---------- messages des joueurs ----------
@@ -386,14 +376,14 @@ export class CourseGame {
       return;
     }
     if (d.a === 'rocket') {
-      if (!this.rate(id, 'rocket', 1000)) return;
-      const nr = locate(this.trk, h.x, h.y, h.z, { idx: h.idx, sc: false, scIdx: 0 }).nr;
-      this.launchRocket(id, h.idx, nr.lat, d.dir === -1 ? -1 : 1);
+      const k = SHELLS.includes(d.k) ? d.k : 'carapace';
+      if (!this.rate(id, 'rocket-' + k, SHELL_RATE[k])) return;
+      this.launchRocket(id, k, Number.isFinite(d.yaw) ? d.yaw : h.a);
       return;
     }
-    if (d.a === 'rocketHit') {
+    if (d.a === 'rocketHit') { // carapace droite seulement : la chercheuse et la royale, c'est le serveur qui décide
       const r = this.rockets.get(d.id);
-      if (!r) return;
+      if (!r || homing(r)) return;
       const t = (this.srvT() - r.at) / 1000;
       const near = [t, t - 0.25, t - 0.5].some((tt) => { const p = rocketAt(this.trk, r, tt); return Math.hypot(p.x - h.x, p.y - h.y) < 160; });
       if (!near) return;
@@ -533,19 +523,41 @@ export class CourseGame {
     return true;
   }
 
-  launchRocket(by, idx, lat, dir) {
+  // Chercheuse : vise le kart juste devant ; royale : le premier. Personne devant : elle part tout droit.
+  launchRocket(by, k, yaw) {
+    const s = this.posOf(by);
+    if (!s) return;
+    const p = this.progress(by), N = this.trk.N, W = this.trk.W;
+    const ahead = [...this.humans.keys(), ...this.bots.keys()]
+      .filter((o) => o !== by && !this.isFinished(o) && (this.bots.has(o) || this.room.players.has(o)) && this.progress(o) > p)
+      .sort((a, b) => this.progress(a) - this.progress(b));
+    const to = k === 'chercheuse' ? ahead[0] : k === 'royale' ? ahead.at(-1) : undefined;
+    let r;
+    if (to !== undefined) {
+      const lat = locate(this.trk, s.x, s.y, s.z, { idx: s.idx, sc: false, scIdx: 0 }).nr.lat;
+      r = { k, i: p * N + 2, lat: Math.round(Math.max(-W, Math.min(W, lat))), to };
+    } else r = { k: 'carapace', x: s.x, y: s.y, z: s.z, a: yaw };
+    r.by = by; r.at = this.srvT();
     const rid = ++this.rocketSeq;
-    const W = this.trk.W;
-    const r = { i: (idx + dir * 2 + this.trk.N) % this.trk.N, lat: Math.round(Math.max(-W, Math.min(W, lat))), dir, by, at: this.srvT() };
     this.rockets.set(rid, r);
     this.room.gbroadcast({ type: 'rocket', id: rid, ...r, name: this.nameOf(by) });
   }
 
-  // Les fusées touchent l'ordinateur ici ; les joueurs vérifient eux-mêmes s'ils sont touchés (rocketHit).
+  // Les carapaces touchent l'ordinateur ici ; une carapace droite, les joueurs vérifient eux-mêmes s'ils sont touchés (rocketHit).
   rocketStep() {
     const now = this.srvT();
     for (const [rid, r] of this.rockets) {
       const t = (now - r.at) / 1000;
+      if (homing(r)) {
+        // elle touche sa cible quand elle la rattrape le long de la route (tours compris)
+        const gone = t > ROCKET.homeLife || this.isFinished(r.to) || !this.posOf(r.to);
+        if (!gone && r.i + homeAlong(this.trk, t) < this.progress(r.to) * this.trk.N) continue;
+        const b = gone ? null : this.bots.get(r.to);
+        if (b) this.hitBot(b, 1.2, 1.5);
+        this.rockets.delete(rid);
+        this.room.gbroadcast({ type: 'rocketGone', id: rid, hit: gone ? null : r.to, k: r.k });
+        continue;
+      }
       const p = rocketAt(this.trk, r, t);
       if (!p.alive) { this.rockets.delete(rid); continue; }
       for (const b of this.bots.values()) {
@@ -629,13 +641,10 @@ export class CourseGame {
       if (near(-600, 0) || b.itemT < -6) { this.addOil(b.id, b.x - Math.cos(b.a) * 45, b.y - Math.sin(b.a) * 45, b.z); used = true; }
     } else if (k === 'eclair') {
       if (rivals.some((o) => this.progress(o) > p)) { this.zap(b.id); used = true; } else if (b.itemT < -10) used = true;
-    } else if (k === 'fusee') {
+    } else if (SHELLS.includes(k)) {
       const ahead = near(0, 1500), behind = near(-400, 0);
-      if (ahead || behind || b.itemT < -6) {
-        const nr = locate(trk, b.x, b.y, b.z, { idx: b.idx, sc: false, scIdx: 0 }).nr;
-        this.launchRocket(b.id, b.idx, nr.lat, !ahead && behind ? -1 : 1);
-        used = true;
-      }
+      const go = k === 'carapace' ? ahead || behind : rivals.some((o) => this.progress(o) > p);
+      if (go || b.itemT < -6) { this.launchRocket(b.id, k, !ahead && behind && k === 'carapace' ? b.a + Math.PI : b.a); used = true; }
     } else used = true;
     if (!used) return;
     b.uses -= 1;
@@ -646,7 +655,6 @@ export class CourseGame {
   onRejoin(id) {
     if (this.phase === 'vote') this.sendVote(id);
     else this.sendInit(id);
-    if (this.podium) this.room.gsend(id, { ...this.podium, ms: Math.max(0, this.podium.end - Date.now()) });
   }
 
   onLeave(id) {
@@ -660,7 +668,6 @@ export class CourseGame {
     clearTimeout(this.voteTimer);
     clearTimeout(this.finishTimer);
     clearTimeout(this.endTimer);
-    clearTimeout(this.podiumTimer);
   }
 }
 

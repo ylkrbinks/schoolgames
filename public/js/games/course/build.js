@@ -1754,14 +1754,20 @@ export function buildCar(color, number = '', opts = {}) {
   const motif = new THREE.Group();
   torso.add(motif);
   buildMotif(motif, st.motif, attire, (...a) => deco(pbox(...a)), 0.5, -0.167, 0.262);
-  // bras vers le volant (manche, poignet sombre, gant)
-  for (const sx of [-1, 1]) {
-    const a = new THREE.Vector3(sx * 0.3, 0.42, -0.02), b = new THREE.Vector3(sx * 0.15, 0.2, -0.46);
-    const arm = add(rb(0.15, a.distanceTo(b), 0.15, 0.04), paint, 0, 0, 0, driver);
-    arm.position.copy(a).add(b).multiplyScalar(0.5);
-    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    add(rb(0.13, 0.13, 0.13, 0.03), gloveMat, b.x, b.y, b.z, driver);
-  }
+  // bras vers le volant (manche, poignet sombre, gant), articulés à l'épaule (bras levés à l'arrivée)
+  const shoulders = [-1, 1].map((sx) => {
+    const a = new THREE.Vector3(sx * 0.3, 0.42, -0.02), d = new THREE.Vector3(sx * 0.15, 0.2, -0.46).sub(a);
+    const sh = new THREE.Group();
+    sh.position.copy(a);
+    sh.rotation.order = 'ZXY';
+    sh.userData.sx = sx;
+    driver.add(sh);
+    const arm = add(rb(0.15, d.length(), 0.15, 0.04), paint, 0, 0, 0, sh);
+    arm.position.copy(d).multiplyScalar(0.5);
+    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    add(rb(0.13, 0.13, 0.13, 0.03), gloveMat, d.x, d.y, d.z, sh);
+    return sh;
+  });
   // tête : exactement celle de l'Arène (0,5 m), réduite à 80 % ; cheveux, yeux et coiffe du joueur.
   // Sans coiffe choisie (« selon la classe »), le pilote porte des lunettes relevées sur le front.
   const head = new THREE.Group();
@@ -1847,7 +1853,7 @@ export function buildCar(color, number = '', opts = {}) {
   shield.visible = false;
   root.add(shield);
 
-  let roll = 0, pitch = 0, t = 0;
+  let roll = 0, pitch = 0, t = 0, cheer = 0;
   return {
     root,
     // vitesse (m/s), braquage (-1..1), glisse latérale, accélération, effets { drift: 0..4 (palier + 1), boost }
@@ -1860,6 +1866,13 @@ export function buildCar(color, number = '', opts = {}) {
       col.rotation.z = steer * 0.9;
       head.rotation.y = -steer * 0.3;
       head.rotation.z = steer * 0.06;
+      // arrivée : les deux bras en l'air qui s'agitent, la tête qui hoche (monte en 0,4 s)
+      cheer += ((fx?.cheer ? 1 : 0) - cheer) * Math.min(1, dt * 6);
+      for (const sh of shoulders) {
+        sh.rotation.x = cheer * (2 + Math.sin(t * 9 + sh.userData.sx) * 0.3);
+        sh.rotation.z = -sh.userData.sx * cheer * (0.35 + Math.sin(t * 9 + sh.userData.sx) * 0.15);
+      }
+      head.rotation.x = cheer * Math.sin(t * 9) * 0.12;
       driver.rotation.z = -roll * 1.5; // le pilote se penche dans les virages
       roll += (-slip * 0.012 - roll) * Math.min(1, dt * 6);
       pitch += (accel * 0.004 - pitch) * Math.min(1, dt * 5);

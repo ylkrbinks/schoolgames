@@ -746,12 +746,7 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
   background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.0) 46px 47px),
     linear-gradient(90deg, rgba(160, 225, 255, 0.35), transparent 18%, transparent 82%, rgba(160, 225, 255, 0.35)); }
 .t-slip.full { background: linear-gradient(90deg, rgba(200, 255, 61, 0.45), transparent 20%, transparent 80%, rgba(200, 255, 61, 0.45)); }
-.t-hud.podium > :not(.t-podium) { display: none !important; }
-.t-podium { display: none; position: absolute; left: 0; right: 0; bottom: 2.5vh; text-align: center; pointer-events: none; }
-.t-podium.on { display: block; animation: g-pop-in 0.4s ease-out 1.9s both; }
-.t-podium .ttl { display: inline-block; font-size: clamp(1.3rem, 3.4vw, 2.2rem); font-weight: 700; background: rgba(14, 12, 34, 0.78); padding: 10px 26px; border-radius: 99px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
-.t-podium.win .ttl { background: linear-gradient(90deg, #ffb300, #ffd23f); color: #2a1a00; }
-.t-podium .cnt { margin-top: 10px; font: 700 0.95rem var(--head, sans-serif); color: rgba(255, 255, 255, 0.85); text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); font-variant-numeric: tabular-nums; }
+.t-hud.over > * { display: none !important; } /* partie finie : écran de fin par-dessus la course */
 .t-lapmsg { position: absolute; left: 50%; top: 34vh; transform: translate(-50%, 8px); text-align: center; opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
 .t-lapmsg.on { opacity: 1; transform: translate(-50%, 0); }
 .t-lapmsg b { display: inline-block; font-size: 1.5rem; font-weight: 700; background: rgba(10, 11, 24, 0.72); padding: 6px 18px; border-radius: 99px; font-variant-numeric: tabular-nums; }
@@ -867,10 +862,6 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pause .row output { color: var(--white); }
 .t-pause .row select { border: 1px solid var(--line-2); box-shadow: none; }
 .game-bombe { background: radial-gradient(ellipse 70% 60% at 50% 40%, color-mix(in oklab, var(--g-bombe) 30%, var(--ink-800)) 0%, var(--ink-900) 60%, var(--ink-950) 100%); }
-.t-podium .ttl { font-family: var(--font-display); font-weight: 800; font-style: italic; font-stretch: 80%; text-transform: uppercase;
-  background: rgba(12, 12, 14, 0.9); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
-.t-podium.win .ttl { background: var(--g-course); border-color: var(--g-course); color: var(--game-ink); }
-.t-podium .cnt { font-family: var(--font-mono); font-weight: 500; }
 
 /* Turbo : touches au choix (menu pause → Touches) */
 .t-binds { display: grid; gap: 4px; }
