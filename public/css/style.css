@@ -871,3 +871,20 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
   background: rgba(12, 12, 14, 0.9); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
 .t-podium.win .ttl { background: var(--g-course); border-color: var(--g-course); color: var(--game-ink); }
 .t-podium .cnt { font-family: var(--font-mono); font-weight: 500; }
+
+/* Turbo : touches au choix (menu pause → Touches) */
+.t-binds { display: grid; gap: 4px; }
+.t-binds[hidden] { display: none; }
+.t-binds .note { margin: 0 0 6px; }
+.t-binds .bind { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--text-dim); font: 700 0.88rem var(--font-body); text-align: left; cursor: pointer; }
+.t-binds .bind:hover, .t-binds .bind:focus-visible { border-color: var(--line-2); color: var(--white); outline: none; }
+.t-binds .bind kbd { min-width: 3.2em; padding: 3px 8px; border-radius: 6px; background: var(--ink-700); color: var(--white); font: 600 0.82rem var(--font-mono); text-align: center; }
+.t-binds .bind.is-wait { border-color: var(--game); color: var(--white); }
+.t-binds .bind.is-wait kbd { background: var(--game); color: var(--game-ink); }
+.t-binds .t-btn { margin-top: 6px; }
+
+/* Bombe : mode Ambiance (compteur d'explosions, temps de la partie) */
+.b-booms { font: 700 12px var(--font-body); color: var(--text-dim); }
+.b-clock { justify-self: center; margin-bottom: 8px; font: 500 13px var(--font-mono); color: var(--text-dim); }
+.b-clock[hidden] { display: none; }

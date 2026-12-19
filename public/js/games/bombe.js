@@ -22,6 +22,8 @@ export default {
     bomb.append(fuse, syl);
     ring.append(bomb);
     const secs = el('div', 'b-secs');
+    const clock = el('div', 'b-clock'); // mode Ambiance : temps restant de la partie
+    clock.hidden = true;
     center.append(ring, secs);
     const turn = el('div', 'b-turn');
     const typed = el('div', 'b-typed');
@@ -40,16 +42,16 @@ export default {
     const help = el('div', 'b-help');
     help.append(
       el('b', null, 'Comment jouer ?'),
-      el('span', null, ' Écris un mot qui contient les lettres de la bombe avant la fin du temps. Les accents ne comptent pas. Si le temps est écoulé, la bombe explose : tu perds un cœur ❤️.'),
+      el('span', 'b-rule', ' Écris un mot qui contient les lettres de la bombe avant la fin du temps. Les accents ne comptent pas. Si le temps est écoulé, la bombe explose : tu perds un cœur ❤️.'),
     );
-    root.append(seats, center, turn, typed, form, msg, flash, help);
+    root.append(clock, seats, center, turn, typed, form, msg, flash, help);
 
     let s = null;
     let lastSent = '';
     let typeTimer = null;
     let badTimer = null;
     let raf = 0;
-    let turnEnds = 0;
+    let turnEnds = 0, gameEnds = 0;
     const typingByHolder = { text: '' };
 
     const seatColor = (id) => {
@@ -81,9 +83,12 @@ export default {
         ava.append(inner);
         const info = el('div', 'ch-seat-info');
         info.append(el('div', 'ch-seat-name', p.id === api.me ? `${p.name} (toi)` : p.name));
-        const hearts = el('div', 'b-hearts');
-        for (let i = 0; i < s.maxLives; i++) hearts.append(el('i', i < p.lives ? 'on' : ''));
-        info.append(hearts);
+        if (s.ambiance) info.append(el('div', 'b-booms', `${p.booms} explosion${p.booms > 1 ? 's' : ''}`)); // personne n'est éliminé
+        else {
+          const hearts = el('div', 'b-hearts');
+          for (let i = 0; i < s.maxLives; i++) hearts.append(el('i', i < p.lives ? 'on' : ''));
+          info.append(hearts);
+        }
         const sub = el('div', 'b-sub', isTurn ? (typingByHolder.text || '…') : `${p.words} mot${p.words > 1 ? 's' : ''}`);
         info.append(sub);
         seat.append(ava, info);
@@ -95,6 +100,8 @@ export default {
       syl.textContent = s.phase === 'countdown' ? 'Prêts ?' : (s.syllable || '…').toUpperCase();
       syl.classList.toggle('small', s.phase === 'countdown');
       turnEnds = s.phase === 'play' ? Date.now() + s.timeLeft : 0;
+      gameEnds = s.ambiance && s.phase !== 'over' ? Date.now() + s.timeLeftGame : 0;
+      if (s.ambiance) help.querySelector('.b-rule').textContent = ' Écris un mot qui contient les lettres de la bombe avant la fin du temps. Les accents ne comptent pas. Mode Ambiance : personne n’est éliminé, chaque explosion compte ; le moins explosé en 5 minutes gagne.';
 
       const holderName = s.players.find((p) => p.id === s.holder)?.name ?? '';
       if (s.phase === 'over') {
@@ -141,6 +148,8 @@ export default {
       ring.style.setProperty('--p', String(p * 100));
       ring.classList.toggle('low', s.phase === 'play' && left < 5000);
       secs.textContent = s.phase === 'play' ? `${Math.ceil(left / 1000)} s` : '';
+      if (gameEnds) { const g = Math.max(0, Math.ceil((gameEnds - Date.now()) / 1000)); clock.textContent = `Ambiance : encore ${Math.floor(g / 60)} min ${String(g % 60).padStart(2, '0')}`; }
+      clock.hidden = !gameEnds;
       const ava = seats.querySelector('.b-seat.turn .ch-ava');
       if (ava) ava.style.setProperty('--p', String(p * 100));
     }

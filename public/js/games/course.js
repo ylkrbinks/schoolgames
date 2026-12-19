@@ -30,6 +30,7 @@ import { createDiag } from './course/diag.js';
 import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
 import { createTips, createKeyNames, TIPS } from './course/tips.js';
+import { ACTIONS, DEFAULTS, loadBinds, saveBinds, keymap, assign } from './course/keys.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -192,10 +193,13 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     // les lettres affichées sont celles du clavier du joueur (AZERTY, QWERTY… : tips.js, audit #14)
-    const keyNames = createKeyNames(), kn = (c) => keyNames.name(c);
+    // touches au choix (menu pause → Touches) : kn('KeyE') affiche la touche choisie pour l'objet
+    let binds = loadBinds(), KEYMAP = keymap(binds);
+    const DEF_ACTION = Object.fromEntries(Object.entries(DEFAULTS).map(([a, c]) => [c, a]));
+    const keyNames = createKeyNames(), kn = (c) => keyNames.name(DEF_ACTION[c] ? binds[DEF_ACTION[c]] : c);
     const help = el('div', 't-keys');
     function renderHelp() {
-      const KEYS_HELP = [[`${kn('KeyW')} ↑`, 'Accélérer'], [`${kn('KeyS')} ↓`, 'Freiner'], [`${kn('KeyA')} ${kn('KeyD')}`, 'Tourner'], [`Espace + ${kn('KeyA')}/${kn('KeyD')}`, 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], [kn('KeyE'), 'Objet'], [`${kn('KeyS')} + ${kn('KeyE')}`, 'Objet derrière'], [`${kn('KeyR')} (garder)`, 'Point de contrôle'], [kn('KeyC'), 'Caméra'], [kn('KeyP'), 'Pause'], ['Souris', 'Regarder'], [kn('KeyH'), 'Cacher l\'aide']];
+      const KEYS_HELP = [[`${kn('KeyW')} ↑`, 'Accélérer'], [`${kn('KeyS')} ↓`, 'Freiner'], [`${kn('KeyA')} ${kn('KeyD')}`, 'Tourner'], [`${kn('Space')} + ${kn('KeyA')}/${kn('KeyD')}`, 'Dérapage'], [`${kn('Space')} en l'air`, 'Figure'], [kn('ShiftLeft'), 'Boost'], [kn('KeyE'), 'Objet'], [`${kn('KeyS')} + ${kn('KeyE')}`, 'Objet derrière'], [`${kn('KeyR')} (garder)`, 'Point de contrôle'], [kn('KeyC'), 'Caméra'], [kn('KeyP'), 'Pause'], ['Souris', 'Regarder'], [kn('KeyH'), 'Cacher l\'aide']];
       help.replaceChildren(el('div', 'ttl', 'Commandes'));
       for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     }
@@ -319,18 +323,17 @@ export default {
     let trackIndex = 0, hudTimer = 0;
 
     // ---------- commandes ----------
-    const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', Enter: 'item', KeyR: 'reset' };
     const onKey = (down) => (e) => {
-      if (down && !e.repeat && track && (e.code === 'KeyP' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
+      if (down && !e.repeat && track && (KEYMAP[e.code] === 'pause' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
       if (menuOpen || !track) return;
-      if (down && !e.repeat && me.finished && spec !== null && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) { cycleSpec(e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1); return; }
-      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
-      if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
+      if (down && !e.repeat && me.finished && spec !== null && (KEYMAP[e.code] === 'left' || KEYMAP[e.code] === 'right')) { cycleSpec(KEYMAP[e.code] === 'left' ? -1 : 1); return; }
+      if (down && KEYMAP[e.code] === 'cam' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
+      if (down && KEYMAP[e.code] === 'help' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
       if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
       if (down && e.code === 'F4' && !e.repeat) { toggleTune(); e.preventDefault(); return; }
       if (down) driftFx?.sound.start(); // le son ne peut démarrer qu'après un geste du joueur
       const k = KEYMAP[e.code];
-      if (!k) return;
+      if (!k || k === 'cam' || k === 'help' || k === 'pause') return;
       if (!e.repeat) input.key(k, down, e.timeStamp); // pris en compte au pas de physique de SON heure
       e.preventDefault();
     };
@@ -1702,6 +1705,34 @@ export default {
       calmBox.addEventListener('change', () => { settings.calm = calmBox.checked; scrFx.setCalm(settings.calm); saveSettings(); });
       const calmRow = el('label', 'row check');
       calmRow.append(el('span', null, 'Réduire les effets (flashs, secousses)'), calmBox);
+      // touches : clic sur une action, puis appui sur la nouvelle touche (Échap annule)
+      const keysBtn = el('button', 't-btn', 'Touches');
+      const keysBox = el('div', 't-binds');
+      keysBox.hidden = true;
+      const keysMsg = el('p', 'note');
+      let waiting = null;
+      const renderBinds = () => {
+        keysBox.replaceChildren(el('p', 'note', 'Clique sur une action puis appuie sur sa nouvelle touche. Les flèches marchent toujours.'));
+        for (const [a, label] of ACTIONS) {
+          const b = el('button', 'bind' + (waiting === a ? ' is-wait' : ''));
+          b.append(el('span', null, label), el('kbd', null, waiting === a ? '…' : keyNames.name(binds[a])));
+          b.addEventListener('click', () => { waiting = waiting === a ? null : a; keysMsg.textContent = waiting ? 'Appuie sur une touche (Échap : annuler).' : ''; renderBinds(); });
+          keysBox.append(b);
+        }
+        const reset = el('button', 't-btn', 'Par défaut');
+        reset.addEventListener('click', () => { applyBinds({ ...DEFAULTS }); keysMsg.textContent = 'Touches d’origine remises.'; });
+        keysBox.append(keysMsg, reset);
+      };
+      const applyBinds = (b) => { binds = b; KEYMAP = keymap(b); saveBinds(b); waiting = null; renderBinds(); renderHelp(); setResetLabel(); };
+      bindKey = (e) => {
+        if (!waiting || pauseBox.hidden) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.code === 'Escape') { waiting = null; keysMsg.textContent = ''; renderBinds(); return; }
+        const r = assign(binds, waiting, e.code);
+        if (r.ok) { applyBinds(r.binds); keysMsg.textContent = 'C’est noté.'; } else keysMsg.textContent = r.why;
+      };
+      keysBtn.addEventListener('click', () => { keysBox.hidden = !keysBox.hidden; waiting = null; keysMsg.textContent = ''; renderBinds(); });
+      renderBinds();
       const quit = el('button', 't-btn ghost', 'Quitter la partie');
       quit.addEventListener('click', () => api.leave());
       card.append(
@@ -1710,13 +1741,15 @@ export default {
         slider('Musique', 0, 1, 0.05, settings.music, pct, (v) => { settings.music = v; music?.setVolume(v); saveSettings(); }),
         slider('Effets sonores', 0, 1, 0.05, settings.sfx, pct, (v) => { settings.sfx = v; driftFx?.sound.setVolume(v); saveSettings(); }),
         slider('Champ de vision', 55, 85, 1, fovBase(), (v) => `${Math.round(v)}°`, (v) => { settings.fov = v; saveSettings(); }),
-        camRow, calmRow, quit,
+        camRow, calmRow, keysBtn, keysBox, quit,
       );
       pauseBox.append(card);
       pauseBox.addEventListener('pointerdown', (e) => { if (e.target === pauseBox) closeMenu(); });
       return { note, camSel };
     }
+    let bindKey = null;
     const pauseUi = buildPauseMenu();
+    window.addEventListener('keydown', bindKey, true); // avant les touches du jeu (capture)
     function openMenu() {
       if (menuOpen) return;
       menuOpen = true;
@@ -2022,6 +2055,7 @@ export default {
         if (rocketParts) { for (const g of rocketParts.geos) g.dispose(); rocketParts.pink.dispose(); rocketParts.yellow.dispose(); rocketParts.fire.dispose(); rocketParts.glow.dispose(); }
         ro.disconnect();
         window.removeEventListener('keydown', kd);
+        window.removeEventListener('keydown', bindKey, true);
         window.removeEventListener('keyup', ku);
         window.removeEventListener('blur', blur);
         canvas.removeEventListener('mousedown', onLookDown);

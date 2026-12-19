@@ -768,3 +768,18 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
 - L'adresse Render garde l'ancien nom (jeux-entre-potes) ; sur iPhone le bouton JOUER de l'accueil est sous la ligne de flottaison.
 - Remarques mineures des vérificateurs : deux toits qui se touchent (Station, Port-Soleil), `mouse.test` fragile sous forte charge,
   panneau de diagnostic au-dessus des boutons tactiles.
+
+## Restes + lot 3 (suite) — branche `refonte-da` (19/12/2026)
+
+- **3.5 Turbo : touches au choix** (`public/js/games/course/keys.js`, test `turbo-keys`) : menu pause → Touches ;
+  clic sur une action puis appui sur la touche ; refus d'une touche déjà prise ou réservée (flèches, Échap, F3, F4) ;
+  « Par défaut » ; gardé dans le navigateur (`turbo-touches`) ; l'aide et les bulles affichent les touches choisies.
+- **3.7 Bombe à mots : niveau et mode Ambiance** (test `bombe-modes`) : options du salon Niveau (Facile 18 s, syllabes
+  avec le plus de mots courants ; Normal comme avant ; Difficile 10 s, moitié la plus dure) et Mode (Classique ;
+  Ambiance : personne n'est éliminé, explosions comptées pendant 5 min, classement du moins au plus explosé).
+- **Dépassements du Turbo (diagnostic ❌ 27,8/min)** : pas de changement du jeu. Mesures sur Bourg-les-Moulins :
+  réglages actuels 27,7/min ; rattrapage nettement adouci 31,7/min (pas d'effet) ; sans ordinateurs 3,5/min.
+  Le chiffre compte les échanges entre toutes les PAIRES de karts : 15 paires à 6 karts contre 3 à 3 karts, avec des
+  testeurs robots de niveau presque égal (0,93 à 0,99). La cible 5–15/min ne tient pas compte du nombre de karts :
+  à juger en vraie partie avant de toucher aux ordinateurs ou aux objets.
+- Pas faits : 3.6 contre-la-montre avec fantôme, 3.8 habillage de la Station, 3.9 ordinateurs de l'Arène.

@@ -2,11 +2,26 @@
 // Règle simple : quand c'est ton tour, tape un mot qui contient les lettres affichées
 // avant la fin du temps (visible). Sinon, la bombe explose : tu perds un cœur.
 // Le dernier joueur qui a encore des cœurs gagne. Seul : on compte les mots trouvés.
+// Options (lot 3.7) : niveau Facile / Normal / Difficile (syllabes et temps), et mode « Ambiance » :
+// personne n'est éliminé, on compte les explosions pendant 5 minutes ; le moins explosé gagne.
 import { WORDS, SYLLABLES, EXAMPLES, norm } from '../words.js';
 
 const START_LIVES = 3;
-const TURN_MS = 15000; // temps pour trouver un mot
 const PAUSE_MS = 3000; // pause après une explosion (le temps de lire l'exemple)
+export const AMBIANCE_MS = 5 * 60 * 1000;
+
+// Niveau : les syllabes rangées par nombre de mots COURANTS qui les contiennent (plus il y en a, plus c'est facile).
+// Facile : le tiers le plus facile, 18 s ; Normal : toutes, 15 s ; Difficile : la moitié la plus dure, 10 s.
+const byEase = [...SYLLABLES].sort((a, b) => EXAMPLES.get(b).length - EXAMPLES.get(a).length);
+export const LEVELS = {
+  facile: { syllables: byEase.slice(0, Math.ceil(byEase.length / 3)), turnMs: 18000 },
+  normal: { syllables: SYLLABLES, turnMs: 15000 },
+  difficile: { syllables: byEase.slice(Math.floor(byEase.length / 2)), turnMs: 10000 },
+};
+export const OPTIONS = [
+  { key: 'level', label: 'Niveau', choices: [['normal', 'Normal'], ['facile', 'Facile'], ['difficile', 'Difficile']] },
+  { key: 'mode', label: 'Mode', choices: [['classique', 'Classique'], ['ambiance', 'Ambiance : personne n’est éliminé (5 min)']] },
+];
 
 const shuffle = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
@@ -17,8 +32,12 @@ const shuffle = (a) => {
 };
 
 export class BombeGame {
-  constructor(room, ids) {
+  constructor(room, ids, options = {}) {
     this.room = room;
+    this.level = LEVELS[options.level] || LEVELS.normal;
+    this.ambiance = options.mode === 'ambiance';
+    this.booms = new Map(ids.map((id) => [id, 0]));
+    this.endsAt = 0;
     this.playerIds = [...ids];
     this.order = shuffle([...ids]);
     this.solo = ids.length === 1;
@@ -39,6 +58,10 @@ export class BombeGame {
   start() {
     this.sendState();
     this.timer = setTimeout(() => this.newRound(), 3000);
+    if (this.ambiance) {
+      this.endsAt = Date.now() + 3000 + AMBIANCE_MS;
+      this.endClock = setTimeout(() => this.finish(), 3000 + AMBIANCE_MS);
+    }
   }
 
   holder() { return this.order[this.cur]; }
@@ -47,7 +70,8 @@ export class BombeGame {
 
   pickSyllable() {
     let s;
-    do { s = SYLLABLES[Math.floor(Math.random() * SYLLABLES.length)]; } while (s === this.syllable && SYLLABLES.length > 1);
+    const list = this.level.syllables;
+    do { s = list[Math.floor(Math.random() * list.length)]; } while (s === this.syllable && list.length > 1);
     this.syllable = s;
   }
 
@@ -71,8 +95,8 @@ export class BombeGame {
 
   setTimer() {
     clearTimeout(this.timer);
-    this.turnEnds = Date.now() + TURN_MS;
-    this.timer = setTimeout(() => this.explode(), TURN_MS);
+    this.turnEnds = Date.now() + this.level.turnMs;
+    this.timer = setTimeout(() => this.explode(), this.level.turnMs);
   }
 
   onMessage(id, d) {
@@ -110,8 +134,12 @@ export class BombeGame {
   explode() {
     if (this.phase !== 'play') return;
     const id = this.holder();
-    this.lives.set(id, this.lives.get(id) - 1);
-    this.flash = `BOUM ! ${this.room.nameOf(id)} perd un cœur.`;
+    this.booms.set(id, this.booms.get(id) + 1);
+    if (this.ambiance) {
+      const n = this.booms.get(id);
+      this.flash = `BOUM ! ${this.room.nameOf(id)} a explosé ${n === 1 ? 'une fois' : `${n} fois`}.`;
+    } else this.lives.set(id, this.lives.get(id) - 1);
+    if (!this.ambiance) this.flash = `BOUM ! ${this.room.nameOf(id)} perd un cœur.`;
     if (!this.alive(id)) {
       this.out.push(id);
       this.flash = `BOUM ! ${this.room.nameOf(id)} est éliminé.`;
@@ -129,6 +157,7 @@ export class BombeGame {
   }
 
   checkEnd() {
+    if (this.ambiance) return this.order.length === 0; // la partie s'arrête à l'horloge
     const alive = this.aliveCount();
     if (this.solo ? alive === 0 : alive <= 1) {
       this.finish();
@@ -138,8 +167,11 @@ export class BombeGame {
   }
 
   finish() {
+    if (this.phase === 'over') return;
     this.phase = 'over';
     clearTimeout(this.timer);
+    clearTimeout(this.endClock);
+    if (this.ambiance) return this.finishAmbiance();
     const survivors = this.order.filter((id) => this.alive(id));
     const ranking = [...survivors, ...[...this.out].reverse()].filter((id) => this.order.includes(id));
     const winner = this.solo ? null : survivors[0] ?? null;
@@ -154,6 +186,19 @@ export class BombeGame {
     this.endTimer = setTimeout(() => this.room.endGame(results), 4000);
   }
 
+  // Ambiance : classement du moins explosé au plus explosé (à égalité : le plus de mots)
+  finishAmbiance() {
+    const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+    const ranking = [...this.order].sort((a, b) => this.booms.get(a) - this.booms.get(b) || this.words.get(b) - this.words.get(a));
+    const winner = this.solo ? null : ranking[0] ?? null;
+    this.flash = this.solo
+      ? `Temps écoulé : ${plural(this.words.get(ranking[0]), 'mot')}, ${plural(this.booms.get(ranking[0]), 'explosion')}.`
+      : `${this.room.nameOf(winner)} a le moins explosé !`;
+    this.sendState(winner);
+    const results = ranking.map((id) => ({ name: this.room.nameOf(id), info: `${plural(this.booms.get(id), 'explosion')}, ${plural(this.words.get(id), 'mot')}` }));
+    this.endTimer = setTimeout(() => this.room.endGame(results), 4000);
+  }
+
   sendState(winner = null) {
     this.room.gbroadcast({
       type: 'state',
@@ -163,6 +208,7 @@ export class BombeGame {
         name: this.room.nameOf(id),
         lives: this.lives.get(id),
         words: this.words.get(id),
+        booms: this.booms.get(id),
         connected: this.room.isConnected(id),
       })),
       holder: this.holder(),
@@ -172,7 +218,9 @@ export class BombeGame {
       flash: this.flash,
       examples: this.examples || null,
       timeLeft: this.phase === 'play' ? Math.max(0, this.turnEnds - Date.now()) : 0,
-      turnMs: TURN_MS,
+      turnMs: this.level.turnMs,
+      ambiance: this.ambiance,
+      timeLeftGame: this.ambiance && this.phase !== 'over' ? Math.max(0, this.endsAt - Date.now()) : 0,
       winner,
       maxLives: START_LIVES,
     });
@@ -206,5 +254,6 @@ export class BombeGame {
     this.phase = 'over';
     clearTimeout(this.timer);
     clearTimeout(this.endTimer);
+    clearTimeout(this.endClock);
   }
 }
