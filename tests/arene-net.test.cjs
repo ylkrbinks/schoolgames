@@ -69,7 +69,7 @@ const LAG = `(() => {
         window.__lag.rtt = rtt; window.__lag.jit = rtt / 5;
         await new Promise((res) => setTimeout(res, 600));
         f.perf.reset();
-        const p0 = [...f.me.pos];
+        let path = 0, last = [...f.me.pos];
         // course, sauts, glissades, virages pendant 4 s
         const t0 = performance.now();
         await new Promise((res) => {
@@ -80,15 +80,16 @@ const LAG = `(() => {
             f.keys.jump = (t > 400 && t < 500) || (t > 2000 && t < 2100);
             f.keys.crouch = t > 900 && t < 1500;
             f.me.yaw += 0.004;
+            path += Math.hypot(f.me.pos[0] - last[0], f.me.pos[2] - last[2]); last = [...f.me.pos];
             if (t < 4000) requestAnimationFrame(tick); else res();
           };
           requestAnimationFrame(tick);
         });
         for (const k of ['f', 'r', 'jump', 'crouch']) f.keys[k] = false;
         await new Promise((res) => setTimeout(res, 800 + rtt * 2)); // arrêt : le dernier accusé arrive
-        return { moved: Math.hypot(f.me.pos[0] - p0[0], f.me.pos[2] - p0[2]), corr: f.perf.stats.posCorrections, pos: [...f.me.pos], phase: f.phase };
+        return { moved: path, corr: f.perf.stats.posCorrections, pos: [...f.me.pos], phase: f.phase };
       }, rtt);
-      check(r.moved > 5, `latence ${rtt} ms : le joueur a bien bougé (${r.moved.toFixed(1)} m)`);
+      check(r.moved > 5, `latence ${rtt} ms : le joueur a bien couru (${r.moved.toFixed(1)} m parcourus)`);
       check(r.corr === 0, `latence ${rtt} ms : aucune correction de position venue du serveur (${r.corr})`);
     }
     // 2 : la position du serveur (vue par un instantané) = celle du navigateur

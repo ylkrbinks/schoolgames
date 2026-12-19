@@ -52,7 +52,7 @@ const COSMETIC = ['eyeOffset', 'landKick', 'jumpKick', 'slideKick', 'teleported'
 
 // ---------- navigateur : prédiction et réconciliation ----------
 export function createPredictor(mover, st) {
-  let n = 0, sent = 0;
+  let n = 0, sent = 0, acked = -1;
   let pending = []; // { n, c, after } : commandes pas encore confirmées, état prédit après chacune
   return {
     get n() { return n; },
@@ -73,6 +73,8 @@ export function createPredictor(mover, st) {
     },
     // accusé du serveur : état après la commande ack. Renvoie l'écart corrigé (m), 0 si la prédiction était juste.
     ack(ack, state) {
+      if (ack <= acked) return 0; // accusé déjà traité (le serveur le répète à chaque instantané)
+      acked = ack;
       const i = pending.findIndex((p) => p.n === ack);
       const mine = i >= 0 ? pending[i].after : null;
       pending = pending.filter((p) => p.n > ack);

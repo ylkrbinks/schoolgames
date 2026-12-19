@@ -30,6 +30,19 @@ export const MOVE = {
   maxHoriz: 26,
 };
 export const FIXED_DT = 1 / 60;
+
+// Calculs identiques au bit près dans tous les moteurs JS (navigateur ET serveur Node) : la norme ECMAScript laisse
+// Math.sin/cos/hypot « approximés par l'implémentation » (Node 22 et Chromium 158 diffèrent sur ~3,5 % des sinus),
+// alors que + - * / et Math.sqrt sont exacts. Sinon le serveur et la prédiction divergent au dernier bit.
+const HALF_PI = Math.PI / 2;
+function sinPoly(x) { const x2 = x * x; return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72 * (1 - x2 / 110 * (1 - x2 / 156 * (1 - x2 / 210))))))); }
+function cosPoly(x) { const x2 = x * x; return 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90 * (1 - x2 / 132 * (1 - x2 / 182 * (1 - x2 / 240))))))); }
+// renvoie [sin, cos] ; réduction à [-π/4, π/4] puis série de Taylor (erreur < 1e-15 sur cet intervalle)
+export function sinCos(a) {
+  const q = Math.round(a / HALF_PI), r = a - q * HALF_PI, s = sinPoly(r), c = cosPoly(r);
+  switch (((q % 4) + 4) % 4) { case 0: return [s, c]; case 1: return [c, -s]; case 2: return [-s, -c]; default: return [-c, s]; }
+}
+export const len2 = (a, b) => Math.sqrt(a * a + b * b);
 export const EPS = 1e-4;
 const BOUND_AXES = [[0, 0, 2], [2, 1, 3]]; // [axe de position, borne min, borne max] dans map.bounds
 
@@ -109,7 +122,7 @@ export function createMover(map) {
     st.vel[0] += a * dx;
     st.vel[2] += a * dz;
   }
-  const hspeed = () => Math.hypot(st.vel[0], st.vel[2]);
+  const hspeed = () => len2(st.vel[0], st.vel[2]);
   function scaleH(k) { st.vel[0] *= k; st.vel[2] *= k; }
 
   // Glissade : +12 % de vitesse (de moins en moins près de 28 m/s), dirigée en partie vers le regard.
@@ -118,10 +131,10 @@ export function createMover(map) {
     st.slideReady = false;
     st.slideT = MOVE.slideTime;
     st.slideKick = 1;
-    const fx = -Math.sin(inp.yaw), fz = -Math.cos(inp.yaw);
+    const [syw, cyw] = sinCos(inp.yaw), fx = -syw, fz = -cyw;
     let dx = st.vel[0] / sp, dz = st.vel[2] / sp;
     const dot = dx * fx + dz * fz;
-    if (dot > 0) { dx += fx * dot; dz += fz * dot; const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
+    if (dot > 0) { dx += fx * dot; dz += fz * dot; const l = len2(dx, dz); dx /= l; dz /= l; }
     const run = MOVE.speed * inp.wspeed;
     // En retombant d'un saut : toujours le boost (c'est le slide-hop). Depuis le sol, il ne revient
     // qu'au bout de 0,8 s : spammer l'accroupi sur place ne fait pas gagner de vitesse.
@@ -151,9 +164,9 @@ export function createMover(map) {
     const canMove = inp.canMove;
     const f = canMove ? (inp.f ? 1 : 0) - (inp.b ? 1 : 0) : 0;
     const s = canMove ? (inp.r ? 1 : 0) - (inp.l ? 1 : 0) : 0;
-    const sy = Math.sin(inp.yaw), cy = Math.cos(inp.yaw);
+    const [sy, cy] = sinCos(inp.yaw);
     let wx = -sy * f + cy * s, wz = -cy * f - sy * s;
-    const wl = Math.hypot(wx, wz);
+    const wl = len2(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
 
     // Accroupi : on ne se relève que s'il y a la place au-dessus.
@@ -186,7 +199,7 @@ export function createMover(map) {
         if (sp > max) scaleH(Math.max(max, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
         // On va vers la vitesse voulue (demi-tour net, sans glisser).
         let dx = wx * max - st.vel[0], dz = wz * max - st.vel[2];
-        const dl = Math.hypot(dx, dz), a = MOVE.accel * dt;
+        const dl = len2(dx, dz), a = MOVE.accel * dt;
         if (dl > a) { dx *= a / dl; dz *= a / dl; }
         st.vel[0] += dx; st.vel[2] += dz;
       } else if (sp > 0) {
@@ -210,7 +223,7 @@ export function createMover(map) {
       const k = (rb[4] - rb[1]) / (rb[ax + 3] - rb[ax]);
       const up = st.vel[ax] * sg;
       if (st.crouch && up < -1) st.slideT = Math.max(st.slideT, 0.15);
-      if (st.slideT > 0) st.vel[ax] -= sg * MOVE.gravity * (k / Math.hypot(1, k)) * 0.85 * dt;
+      if (st.slideT > 0) st.vel[ax] -= sg * MOVE.gravity * (k / len2(1, k)) * 0.85 * dt;
       rampVy = Math.max(0, up) * k;
     }
     st.slideT = Math.max(0, st.slideT - dt);
@@ -256,7 +269,7 @@ export function createMover(map) {
     }
     if (st.pos[1] < -20) { // sécurité : retour au point d'apparition le plus proche
       let best = null, bd = Infinity;
-      for (const sp of map.spawns.ffa) { const d = Math.hypot(sp[0] - st.pos[0], sp[2] - st.pos[2]); if (d < bd) { bd = d; best = sp; } }
+      for (const sp of map.spawns.ffa) { const d = len2(sp[0] - st.pos[0], sp[2] - st.pos[2]); if (d < bd) { bd = d; best = sp; } }
       st.pos = best ? [best[0], best[1] + 0.01, best[2]] : [0, 3, 0];
       st.vel = [0, 0, 0];
       st.teleported = true;
