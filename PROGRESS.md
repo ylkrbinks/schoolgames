@@ -790,7 +790,14 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
   npm run diag → 0 faux positif anti-triche, 0 kart coincé, 0 problème (6 « à surveiller » : dépassements, voir plus
   haut). Pilote auto en mode chrono : fantôme de 67 s / 497 positions enregistré, 0 erreur JS.
   Captures : `docs/lot3/chrono-salon.jpg`, `docs/lot3/chrono-fantome.jpg` (fantôme décalé de 1 s pour être visible).
-- Pas faits : 3.8 habillage de la Station, 3.9 ordinateurs de l'Arène (non commencé, à la demande).
+- **3.8 Arène : nouvel habillage de la Station Fantôme** (`maps/station.view.js`, test `station-skin`) : « céramique de
+  nuit » inventée — murs en carreaux carrés de 15 cm vert céladon posés droit, piliers en baguettes verticales
+  lie-de-vin, sol terrazzo à éclats et joints laiton, plafond vert sombre, panneaux vert sombre à filet laiton (nom de
+  la station sur fond lie-de-vin), wagon crème à bande vert bouteille, LED cyan de l'Arène + ambre + corail, lumière
+  plus chaude, brouillard vert-noir. Géométrie et collisions : le test compare l'empreinte SHA-256 des données de la
+  carte (boîtes, rampes, apparitions, zones, bonus, dangers) et de 400 rayons de tir à celle calculée AVANT : identiques.
+  Captures aux 4 mêmes points de vue : `docs/lot3/station-avant.jpg`, `docs/lot3/station-apres.jpg`.
+- Pas fait : 3.9 ordinateurs de l'Arène (non commencé, à la demande).
 
 ### Choix faits cette nuit
 
@@ -800,3 +807,5 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
 - 3.6 : le fantôme est gardé dans le navigateur du joueur (localStorage, un par circuit), pas sur le serveur :
   rien à stocker ni à protéger côté serveur ; le record officiel du circuit reste celui du serveur.
 - Dépassements du Turbo : réglages laissés tels quels (voir la mesure ci-dessus).
+- 3.8 : seuls les couleurs, textures, panneaux et lumières changent ; aucune boîte ni aucun accessoire déplacé ou ajouté
+  (même les éléments de décor sans collision), pour ne rien changer aux lignes de vue des joueurs.

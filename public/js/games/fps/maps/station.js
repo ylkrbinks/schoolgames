@@ -341,6 +341,6 @@ export const STATION = {
     { type: 'blackout', every: 30000, first: 22000, dur: 5000 },
   ],
   lights: { max: 4, shadows: 'directional' },
-  fog: { color: 0x101a2a, near: 28, far: 100 },
-  skyColor: 0x0d1626,
+  fog: { color: 0x101713, near: 28, far: 100 },
+  skyColor: 0x0c1310,
 };
