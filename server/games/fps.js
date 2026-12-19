@@ -10,6 +10,7 @@ import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/gam
 import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
 import { createMover } from '../../public/js/games/fps/move.js';
 import { createServerPlayer } from '../../public/js/games/fps/netcode.js';
+import { BOT_LEVELS, botProfile, thinkBot } from './fps-bots.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
@@ -42,17 +43,28 @@ export class FpsGame {
     this.phaseEnd = 0; // fin de la phase en cours (ms)
     this.teamRounds = [0, 0];
     this.players = new Map();
+    // Joueurs de l'ordinateur (salon privé) : ils prennent les places restantes du mode.
+    this.botLevel = BOT_LEVELS[opts.niveau] ? Number(opts.niveau) : 1;
+    const nBots = Math.max(0, Math.min(this.M.max - ids.length, Number(opts.bots) || 0));
+    const bots = Array.from({ length: nBots }, (_, i) => ({ id: `ordi${i + 1}`, ...botProfile(i) }));
+    const botOf = new Map(bots.map((b) => [b.id, b]));
+    ids = [...ids, ...bots.map((b) => b.id)];
+    this.isSolo = ids.length < 2;
     // Équipes : celle choisie au salon s'il y a de la place, sinon équilibrées (assignTeams) ; en chacun pour soi, chacun sa couleur :
     // celle choisie dans l'écran Personnage si personne ne l'a déjà prise, sinon la première libre.
     const teams = assignTeams(ids, (id) => room.teamOf?.(id) ?? -1);
     const taken = new Set();
     ids.forEach((id, i) => {
-      const look = sanitizeLook(room.lookOf?.(id));
+      const bot = botOf.get(id);
+      const look = sanitizeLook(bot ? bot.look : room.lookOf?.(id));
       let color = look.couleur;
       if (taken.has(color)) color = [...JACKET_COLORS.keys()].find((c) => !taken.has(c)) ?? i;
       taken.add(color);
+      const cls = bot ? Math.floor(Math.random() * CLASSES.length) : 0;
       this.players.set(id, {
         id,
+        bot: !!bot,
+        name: bot?.name,
         team: this.M.teams ? teams.get(id) : -1,
         color,
         look,
@@ -71,12 +83,12 @@ export class FpsGame {
         lastShot: 0,
         lastShotBy: {},
         protectUntil: 0,
-        rtt: 100,
+        rtt: bot ? 0 : 100,
         lastMove: 0,
         crouch: false,
-        cls: 0,
-        nextCls: 0,
-        weapon: 0,
+        cls,
+        nextCls: cls,
+        weapon: loadout(cls)[0],
         armor: 0,
         powerUntil: 0,
       });
@@ -90,9 +102,10 @@ export class FpsGame {
     this.darkUntil = 0;
   }
 
-  get solo() { return this.playerIds.length < 2; }
+  get solo() { return this.isSolo; } // seul dans la partie (sans ordinateurs) : entraînement
   get rounds() { return this.M.rounds && !this.solo; } // en manches (sinon on réapparaît)
-  connected(p) { return this.room.players.has(p.id); }
+  connected(p) { return p.bot || this.room.players.has(p.id); }
+  nameOf(p) { return p.name ?? this.room.nameOf(p.id); }
   enemies(a, b) { return a !== b && (a.team < 0 || a.team !== b.team); }
   lo(p) { return loadout(p.cls); }
 
@@ -318,7 +331,7 @@ export class FpsGame {
       pk: this.pk,
       dark: Math.max(0, this.darkUntil - now),
       players: [...this.players.values()].map((p) => ({
-        id: p.id, name: this.room.nameOf(p.id), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
+        id: p.id, name: this.nameOf(p), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
         alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls,
         ar: p.armor, pw: Math.max(0, p.powerUntil - now), look: p.look,
       })),
@@ -335,6 +348,7 @@ export class FpsGame {
 
   snapshot() {
     const now = Date.now();
+    for (const b of this.players.values()) if (b.bot) thinkBot(this, b, now);
     this.trainHits(now);
     // Régénération : +15 PV/s après 3,5 s sans dégâts.
     if (this.phase === 'play' || this.phase === 'roundEnd' || this.phase === 'warmup') {
@@ -454,7 +468,8 @@ export class FpsGame {
   shoot(shooter, o, dirs, now, wi, heavy = false, style = {}) {
     const W = WEAPONS[wi];
     const range = W.melee ? (heavy ? W.attacks.stab.range : W.attacks.slash.range) : W.range;
-    const rewind = Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
+    // Un bot vise les positions actuelles du serveur : rien à remonter dans le temps.
+    const rewind = shooter.bot ? 0 : Math.min(MAX_REWIND_MS, shooter.rtt / 2 + INTERP_MS);
     const pastOf = new Map(); // position passée de chaque adversaire (calculée une fois par tir)
     const targets = new Map(); // cible -> { dmg, head, zone, back }
     const ends = [];
@@ -565,7 +580,7 @@ export class FpsGame {
       if (this.mode === 'duel' && team != null) winner = ranking.find((p) => p.team === team)?.id ?? null;
       const teamName = (t) => (t === 0 ? 'Rouges' : 'Bleus');
       results = ranking.map((p) => ({
-        name: this.room.nameOf(p.id),
+        name: this.nameOf(p),
         info: `${team != null && p.team === team && present.length > 1 ? 'a gagné ! ' : ''}${this.mode === 'duel' ? '' : `${teamName(p.team)} · `}${p.score} pts · ${p.kills} élim. · ${deaths(p)}`,
       }));
     } else {
@@ -573,7 +588,7 @@ export class FpsGame {
       const tie = ranking.length > 1 && ranking[0].kills === ranking[1].kills && ranking[0].deaths === ranking[1].deaths;
       winner = tie ? null : ranking[0]?.id ?? null;
       results = ranking.map((p, i) => ({
-        name: this.room.nameOf(p.id),
+        name: this.nameOf(p),
         info: `${i === 0 && !tie && ranking.length > 1 ? 'a gagné ! ' : ''}${p.score} pts · ${p.kills} élim. · ${deaths(p)}`,
       }));
     }
@@ -591,8 +606,8 @@ export class FpsGame {
     this.players.delete(id);
     if (this.phase === 'over') return;
     const left = [...this.players.values()].filter((x) => this.connected(x));
-    if (left.length === 0) return this.room.endGame(null);
-    if (this.playerIds.length < 2) return;
+    if (!left.some((x) => !x.bot)) return this.room.endGame(null); // plus aucun humain
+    if (this.solo) return;
     this.room.gbroadcast({ type: 'left', id });
     if (this.M.teams) {
       // Une équipe vide : l'autre gagne la partie.

@@ -4,6 +4,15 @@ import { BombeGame, OPTIONS as BOMBE_OPTIONS } from './bombe.js';
 import { CourseGame } from './course.js';
 import { FpsGame } from './fps.js';
 import { OPTIONS as FPS_OPTIONS, MODES, defaultMap, mapsForMode } from '../../public/js/games/fps/shared.js';
+import { BOT_LEVELS } from './fps-bots.js';
+
+// Arène : ordinateurs (salon privé). Ils prennent des places du mode : en duel, 1 au plus.
+const FPS_BOTS = [
+  { key: 'bots', label: 'Ordinateurs', privateOnly: true, choices: Array.from({ length: 8 }, (_, n) => [String(n), n ? String(n) : 'Aucun']) },
+  { key: 'niveau', label: 'Niveau des ordinateurs', privateOnly: true, choices: Object.entries(BOT_LEVELS).map(([k, l]) => [k, l.name]) },
+];
+const fpsMax = (o) => MODES[o.mode]?.max ?? 2;
+const fpsBots = (o) => Math.min(Number(o.bots) || 0, fpsMax(o) - 1);
 
 export const GAMES = {
   cartes: {
@@ -21,12 +30,18 @@ export const GAMES = {
   },
   fps: {
     name: 'Arène', min: 1, max: 8, Game: FpsGame,
-    options: FPS_OPTIONS,
-    // Dans le salon, seules les cartes de la bonne taille pour le mode choisi sont proposées
-    optionsFor: (o) => FPS_OPTIONS.map((d) => (d.key === 'map' ? { ...d, choices: d.choices.filter(([v]) => mapsForMode(o.mode).includes(+v)) } : d)),
-    limits: (o) => ({ min: 1, max: MODES[o.mode]?.max ?? 2 }),
-    // Quand l'hôte change de mode, on lui propose la carte prévue pour ce mode.
-    fixOptions: (o, changed) => (changed === 'map' ? o : { ...o, map: String(defaultMap(o.mode)) }),
+    options: [...FPS_OPTIONS, ...FPS_BOTS],
+    // Dans le salon, seules les cartes de la bonne taille pour le mode choisi sont proposées (et assez peu d'ordinateurs)
+    optionsFor: (o) => [...FPS_OPTIONS, ...FPS_BOTS].map((d) =>
+      d.key === 'map' ? { ...d, choices: d.choices.filter(([v]) => mapsForMode(o.mode).includes(+v)) }
+      : d.key === 'bots' ? { ...d, choices: d.choices.filter(([v]) => +v < fpsMax(o)) } : d),
+    limits: (o) => ({ min: 1, max: fpsMax(o) - fpsBots(o) }),
+    // Quand l'hôte change de mode, on lui propose la carte prévue pour ce mode (et on garde des places pour les humains).
+    fixOptions: (o, changed) => {
+      const out = { ...o, bots: String(fpsBots(o)) };
+      if (changed !== 'map' && changed !== 'bots' && changed !== 'niveau') out.map = String(defaultMap(o.mode));
+      return out;
+    },
     // Partie rapide « au hasard » : une des cartes prévues pour ce mode
     randomMap: (mode) => { const ok = mapsForMode(mode); return String(ok[Math.floor(Math.random() * ok.length)] ?? defaultMap(mode)); },
   },

@@ -81,6 +81,8 @@ export function mountSalon(root, { send, onLeave, onCopy, onOtherGame, deviceNot
     const [a, b] = THEME[map?.theme] ?? THEME.city;
     const canEdit = isHost() && !room.public && !counting();
     if (!canEdit) editing = false;
+    const bots = Number(room.options?.bots) || 0;
+    const optLabel = (key) => room.optionDefs?.find((d) => d.key === key)?.choices.find(([v]) => v === room.options?.[key])?.[1] ?? '';
     const res = room.results?.lines?.length ? `<div class="sal-last">${icon('trophy')}<span>Dernière partie :</span> ${room.results.lines.slice(0, 3).map((l, i) => `<b>${i + 1}. ${esc(l.name)}</b>`).join(' ')}</div>` : '';
     if (editing) {
       const defs = room.optionDefs ?? [];
@@ -90,6 +92,8 @@ export function mountSalon(root, { send, onLeave, onCopy, onOtherGame, deviceNot
         <div class="sal-edit">
           <div class="sal-edit-row"><span class="label">${icon('swords')}Mode</span><div>${chips('mode')}</div></div>
           <div class="sal-edit-row"><span class="label">${icon('map')}Carte</span><div>${chips('map')}</div></div>
+          ${defs.some((d) => d.key === 'bots') ? `<div class="sal-edit-row"><span class="label">${icon('monitor')}Ordinateurs</span><div>${chips('bots')}</div></div>
+          <div class="sal-edit-row"><span class="label">${icon('target')}Niveau</span><div>${chips('niveau')}</div></div>` : ''}
         </div>
         <div class="sal-info-act">
           <button class="btn btn--accent btn--sm" id="sal-edit-ok" data-sfx="confirm"><svg class="ico" data-i="check"></svg>OK</button>
@@ -107,6 +111,7 @@ export function mountSalon(root, { send, onLeave, onCopy, onOtherGame, deviceNot
           <span class="sal-map-art">${icon('map')}</span>
           <span><span class="label">Carte</span><b>${esc(map?.name ?? '?')}</b><span class="sal-goal">${esc(map?.size ?? '')}</span></span>
         </div>
+        ${bots ? `<div class="sal-bots">${icon('monitor')}<span>${bots} ordinateur${bots > 1 ? 's' : ''} · ${esc(optLabel('niveau'))}</span></div>` : ''}
         ${res}
         ${canEdit ? '<button class="btn btn--ghost btn--sm sal-info-btn" id="sal-edit"><svg class="ico" data-i="settings"></svg>Changer</button>' : ''}`;
     }
