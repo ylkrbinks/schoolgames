@@ -10,7 +10,8 @@
     "dev": "node --watch server/index.js",
     "test": "node tests/run.mjs",
     "diag": "node tools/diag-turbo.mjs",
-    "feel": "node tools/feel-turbo.mjs"
+    "feel": "node tools/feel-turbo.mjs",
+    "bench-arene": "node tools/bench-arene.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -2315,7 +2315,9 @@ export default {
       physAcc = Math.min(physAcc + dt, FIXED_DT * 4);
       while (physAcc >= FIXED_DT) {
         if (me.prev) { me.prev[0] = me.pos[0]; me.prev[1] = me.pos[1]; me.prev[2] = me.pos[2]; } else me.prev = [...me.pos];
+        me.snapY = 0;
         physics(FIXED_DT);
+        if (me.prev) me.prev[1] += me.snapY; // marche franchie : pas d'interpolation à travers (la caméra la lisse)
         physAcc -= FIXED_DT;
       }
       const al = physAcc / FIXED_DT, pv = me.prev || me.pos;

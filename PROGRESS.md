@@ -809,3 +809,46 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
 - Dépassements du Turbo : réglages laissés tels quels (voir la mesure ci-dessus).
 - 3.8 : seuls les couleurs, textures, panneaux et lumières changent ; aucune boîte ni aucun accessoire déplacé ou ajouté
   (même les éléments de décor sans collision), pour ne rien changer aux lignes de vue des joueurs.
+
+## Refonte du moteur de déplacement de l'Arène — branche `refonte-moteur-arene` (créée depuis `refonte-da`)
+
+### Audit mesuré (banc `npm run bench-arene`, sans navigateur, avec le vrai code du jeu)
+
+Le banc rejoue la boucle d'images (60, 144, 240 i/s, images irrégulières ± 15 %), la chaîne réseau complète
+(latence 50 à 150 ms aller-retour avec gigue, liaisons dans l'ordre comme une WebSocket) et des joueurs
+automatiques sur les 7 cartes. Les anciens algorithmes sont gardés à l'identique dans `tools/bench-legacy.mjs`.
+
+Causes des saccades, chiffrées (avant la refonte) :
+
+1. **Autres joueurs : vitesse affichée irrégulière de 37 à 41 % (écart-type), à-coups de 95 à 149 % d'une image
+   à l'autre.** Cause : chaque navigateur envoie sa position 30 fois/s, le serveur la ré-échantillonne 20 fois/s
+   et la date à l'envoi de l'instantané, pas au moment où elle a été calculée. Selon l'instant, un instantané
+   contient 1 ou 2 envois de retard : l'adversaire avance par saccades (+/- 33 ms de mouvement par 50 ms).
+2. **Escaliers : la caméra redescend de 12 cm (60 i/s) à 27 cm (240 i/s) à chaque marche avant de remonter.**
+   Cause : la marche est franchie d'un coup dans la physique et compensée par la caméra (eyeOffset), mais
+   l'affichage interpole AUSSI la position à travers la marche : la compensation est donc appliquée deux fois
+   pendant une image.
+3. **Souris : un coup de poignet brusque est retardé de 16,7 ms** (1 événement sur 3 à 60 Hz pour un geste à
+   80 000 comptes/s). Cause : le filtre de pics retenait tout gros déplacement soudain jusqu'à l'événement suivant.
+4. **Le serveur ne faisait pas autorité sur le déplacement** : il acceptait la position envoyée par le navigateur
+   si la vitesse restait sous 34 m/s. Mesures : traverser un mur fin de 1,5 m d'un coup est accepté ; une horloge
+   accélérée ×2 fait parcourir 201 % de la distance d'un joueur honnête sans aucune correction.
+
+Déjà sain (aucun changement nécessaire) : pas fixe de 1/60 s avec interpolation (0 % d'à-coup en course à
+60/144/240 i/s ; état de la simulation identique à chaque pas quelle que soit la cadence) ; aucun joueur coincé et
+aucun pas passé dans un bloc sur 7 × 43 200 pas de joueurs automatiques ; 0 correction du joueur local (il n'y en
+avait pas : le serveur le croyait sur parole, voir 4).
+
+Non mesurable ici : la régularité réelle des images sur une vraie carte graphique, les pauses du ramasse-miettes
+du navigateur.
+
+### Choix techniques
+
+- **Pas de Rapier.** Licence vérifiée (Apache-2.0, rapier.rs), mais les cartes ne sont que des boîtes alignées et des
+  pentes : les collisions maison sont exactes et en JS pur, donc identiques au bit près dans le navigateur et sur le
+  serveur, sans WebAssembly à charger. Rapier n'est déterministe d'une machine à l'autre qu'avec sa variante
+  « deterministic », plus lente : il n'apporterait rien ici.
+- Approche éprouvée (Quake/Source, articles « Fast-Paced Multiplayer » de G. Gambetta, « Fix Your Timestep! » de
+  G. Fiedler) : le navigateur envoie ses commandes (une par pas), le serveur rejoue le même code (`fps/move.js`)
+  et fait foi ; le navigateur prédit et se réconcilie ; les autres joueurs sont rejoués sur leur propre horloge
+  de pas, 110 ms dans le passé.

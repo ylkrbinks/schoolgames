@@ -3,6 +3,7 @@
 //   inp = { f, b, l, r, jump, crouch : touches tenues ; canMove, alive, over ; yaw ; wspeed : vitesse de l'arme ;
 //           adsMove : facteur de vitesse en visée ; adsK : 0..1 ; ads : en visée }
 // Les champs eyeOffset, landKick, jumpKick, slideKick de st sont des effets de caméra (sans effet sur le déplacement).
+// snapY : hauteur d'une marche franchie d'un coup pendant ce pas (l'affichage ne doit pas l'interpoler, la caméra la lisse).
 import { PLAYER, rampTop } from './shared.js';
 
 export const MOVE = {
@@ -60,7 +61,7 @@ export function createMover(map) {
         const maxRise = canStep ? MOVE.step : b[7] ? 0.35 : 0;
         if (rise > 0 && rise <= maxRise && !blockedAt(p[0], top + 0.001, p[2])) {
           p[1] = top + 0.001;
-          if (!b[7] || rise > 0.3) st.eyeOffset -= rise;
+          if (!b[7] || rise > 0.3) { st.eyeOffset -= rise; st.snapY = (st.snapY || 0) + rise; }
           continue;
         }
         p[axis] = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
@@ -231,7 +232,7 @@ export function createMover(map) {
       if (rampVy > 1.2) {
         st.vel[1] = rampVy; // tremplin
       } else if (g > -Infinity) {
-        if (st.pos[1] - g > 0.3) st.eyeOffset += st.pos[1] - g;
+        if (st.pos[1] - g > 0.3) { st.eyeOffset += st.pos[1] - g; st.snapY = (st.snapY || 0) - (st.pos[1] - g); }
         st.pos[1] = g;
         st.vel[1] = 0;
         st.grounded = true;
