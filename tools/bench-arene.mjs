@@ -313,3 +313,15 @@ for (const m of MAPS) { seed = 41; const r = stuckRun(m, QUICK ? 6 : 24); totStu
 row('joueurs coincés (toutes cartes)', totStuck, totStuck);
 row('pas passés à l\'intérieur d\'un bloc', totInside, totInside);
 if (args.json) writeFileSync(args.json, JSON.stringify(out, null, 2));
+
+// --svg f : courbe de la vitesse affichée d'un autre joueur qui tourne en rond à vitesse constante (latence 100 ms)
+if (args.svg) {
+  const speed = (legacy) => { seed = 31; const fr = runNet({ rtt: 100, jit: 15, legacy, scr: circle }).frames.filter((f) => f.t > 2000 && f.t < 4000); return fr.slice(1).map((b, i) => [b.t, Math.hypot(b.p[0] - fr[i].p[0], b.p[2] - fr[i].p[2]) / ((b.t - fr[i].t) / 1000)]); };
+  const W = 900, H = 320, X = (t) => 50 + ((t - 2000) / 2000) * (W - 70), Y = (v) => H - 40 - (v / 16) * (H - 70);
+  const line = (pts, c) => `<polyline fill="none" stroke="${c}" stroke-width="1.6" points="${pts.map(([t, v]) => `${X(t).toFixed(1)},${Y(Math.min(v, 16)).toFixed(1)}`).join(' ')}"/>`;
+  const grid = [0, 4, 8, 12, 16].map((v) => `<line x1="50" x2="${W - 20}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ddd"/><text x="44" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('');
+  writeFileSync(args.svg, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="sans-serif" font-size="12"><rect width="100%" height="100%" fill="#fff"/>${grid}
+<text x="50" y="20" font-size="14">Vitesse affichée d'un autre joueur (m/s), 144 images/s, latence 100 ms ± 15 ms, 2 s de course à vitesse constante</text>
+${line(speed(true), '#c0392b')}${line(speed(false), '#1e7a46')}
+<text x="60" y="${H - 12}" fill="#c0392b">avant : saccades (envois 30 Hz / instantanés 20 Hz)</text><text x="420" y="${H - 12}" fill="#1e7a46">après : horloge de pas, vitesse régulière</text></svg>`);
+}

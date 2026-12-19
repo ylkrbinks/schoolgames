@@ -809,6 +809,20 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
 - Dépassements du Turbo : réglages laissés tels quels (voir la mesure ci-dessus).
 - 3.8 : seuls les couleurs, textures, panneaux et lumières changent ; aucune boîte ni aucun accessoire déplacé ou ajouté
   (même les éléments de décor sans collision), pour ne rien changer aux lignes de vue des joueurs.
+- Moteur Arène : pas de Rapier (voir « Choix techniques » plus bas).
+- Moteur Arène : accélération, friction et contrôle en l'air NON modifiés. Ils suivent déjà le modèle des moteurs de
+  tir classiques (accélération vers une vitesse visée, friction avec vitesse d'arrêt, contrôle en l'air limité,
+  sans air-strafe) ; changer leurs valeurs changerait la sensation de jeu sans que tu l'aies essayée.
+- Moteur Arène : un arme envoyée par le navigateur qui n'est pas dans sa classe est remplacée par l'arme en main côté
+  serveur (pas de rejet de la commande, pour ne pas figer le joueur).
+- Moteur Arène : budget de 60 commandes par seconde réelle, réserve maxi 60 (1 s) : absorbe la gigue du réseau sans
+  permettre l'accélération d'horloge. Commandes refusées : n déjà vu, ou plus de 120 par message.
+- Moteur Arène : autres joueurs affichés 110 ms dans le passé (2 instantanés de 50 ms + marge), sans extrapolation.
+- Moteur Arène : souris, seul un pic impossible est jeté (au moins 2500 comptes ET plus de 250 comptes/ms) ; le
+  premier événement après la capture du pointeur est ignoré (saut connu des navigateurs).
+- Moteur Arène : la téléportation de test (`tp`) n'existe que si le serveur est lancé avec `FPS_TEST=1`.
+- Moteur Arène : sin/cos maison (série de Taylor après réduction, précision 1e-14) plutôt qu'une bibliothèque : 15 lignes,
+  aucune dépendance, et c'est le seul moyen garanti d'avoir le même résultat dans Node et tous les navigateurs.
 
 ## Refonte du moteur de déplacement de l'Arène — branche `refonte-moteur-arene` (créée depuis `refonte-da`)
 
@@ -852,3 +866,32 @@ du navigateur.
   G. Fiedler) : le navigateur envoie ses commandes (une par pas), le serveur rejoue le même code (`fps/move.js`)
   et fait foi ; le navigateur prédit et se réconcilie ; les autres joueurs sont rejoués sur leur propre horloge
   de pas, 110 ms dans le passé.
+
+### Fait
+
+| Commit | Étape |
+|---|---|
+| `892cb05` | Déplacement extrait dans `fps/move.js`, partagé navigateur/serveur ; équivalence prouvée (262 500 pas aléatoires sur 7 cartes, 0 différence avec l'ancien code). |
+| `f0ad4fc` | Banc `npm run bench-arene`, audit chiffré ; escaliers : l'interpolation ne traverse plus la marche (`snapY`). |
+| `091262e` | Serveur autoritaire (commandes rejouées avec `move.js`, budget anti-horloge), prédiction + réconciliation, autres joueurs sur leur horloge de pas, souris brute ; test navigateur `tests/arene-net.test.cjs`. |
+| `d03f6fa` | Calculs identiques au bit près navigateur/serveur : `Math.sin/cos/hypot` (approximés différemment par Node et Chromium, trouvé par le test sous charge) remplacés par des calculs exacts partout ; accusés répétés ignorés. |
+
+Protections serveur gardées : touches (validation des commandes), cadence de tir, temps de sortie des armes, armes de
+la classe, rembobinage des tirs (historique des positions, désormais celles calculées par le serveur).
+
+Tableau avant/après complet et captures : `docs/moteur-arene/README.md`.
+
+### Vérifié
+
+- `npm test` au vert (dont `arene-net.test.cjs`, aussi 4 fois en parallèle pour charger la machine : 0 correction à 50/100/150 ms + gigue dans un vrai Chromium, position
+  serveur = position navigateur à l'arrêt, et un décalage volontaire de 0,5 m est bien détecté et corrigé).
+- `tests/mouse.test.cjs` : 0 correction d'angle ou de position pendant qu'un autre joueur court et saute.
+
+### Pas vérifié
+
+- Fluidité sur une vraie carte graphique et un vrai écran 144/240 Hz (ici : rendu logiciel, ~7 à 30 i/s).
+- Vrai réseau (pertes, Wi-Fi) : seule une latence avec gigue, sans perte, est simulée (WebSocket = TCP, donc pas de
+  perte visible, mais des rafales possibles).
+- Firefox et Safari : non lancés ici. Le déplacement n'utilise plus que + − × ÷, `Math.sqrt`, `round`, `min`, `max`,
+  `abs` (exacts selon la norme), donc il doit être identique au bit près ; au pire, une correction douce (0,1 s).
+

@@ -1,0 +1,44 @@
+
+Arène : banc de mesure du déplacement (avant = anciens algorithmes, après = code actuel)
+
+  mesure                                                            avant        après
+── 1. Boucle locale (pas fixe 1/60 s + interpolation ; images irrégulières ± 15 %)
+  à-coup caméra en course à 60 i/s (%)                                0,0          0,0 
+  à-coup caméra en course à 144 i/s (%)                               0,0          0,0 
+  à-coup caméra en course à 240 i/s (%)                               0,0          0,0 
+  écart de position affichée entre 60, 144 et 240 i/s (cm)           1,51         1,51 (au même instant, interpolation comprise)
+  état de la simulation à chaque pas identique à 60/144/240 i/s          oui          oui 
+  escalier à 60 i/s : caméra qui redescend en montant (cm)           12,2          0,6 
+  escalier à 144 i/s : caméra qui redescend en montant (cm)          24,8          0,3 
+  escalier à 240 i/s : caméra qui redescend en montant (cm)          27,1          0,2 
+── 2. Joueur local en réseau
+  corrections visibles, latence 50 ms ± gigue (nombre)                  0            0 
+  corrections visibles, latence 100 ms ± gigue (nombre)                 0            0 
+  corrections visibles, latence 150 ms ± gigue (nombre)                 0            0 
+  triche : saut de 1,5 m à travers un mur fin, accepté                oui   impossible (après : le navigateur n'envoie plus de position)
+  triche : horloge accélérée ×2, distance gardée par le serveur (%)          201          103 (100 % = joueur honnête)
+── 3. Autres joueurs (vus à 144 i/s)
+  à-coup de vitesse affichée, latence 50 ms (%)                      95,2          7,8 
+    irrégularité de la vitesse (écart-type, %)                       37,1          2,3 
+    téléportations (images)                                             0            0 
+  à-coup de vitesse affichée, latence 100 ms (%)                    148,8          9,4 
+    irrégularité de la vitesse (écart-type, %)                       40,6          2,4 
+    téléportations (images)                                             0            0 
+  à-coup de vitesse affichée, latence 150 ms (%)                    119,8          7,8 
+    irrégularité de la vitesse (écart-type, %)                       40,4          2,5 
+    téléportations (images)                                             0            0 
+── 4. Souris (geste rapide depuis l'arrêt)
+  événements retenus à 60 Hz, pointe 40 k comptes/s                   0/3          0/3 
+  événements retenus à 60 Hz, pointe 80 k comptes/s                   1/3          0/3 (retard 16,7 → 0,0 ms)
+  événements retenus à 144 Hz, pointe 120 k comptes/s                 0/8          0/8 
+  événements retenus à 1000 Hz, pointe 120 k comptes/s               0/59         0/59 
+── 5. Blocages (murs, escaliers, coins) sur les 7 cartes
+     station    coincé 0 · dans un bloc 0 (43200 pas)
+     skatepark  coincé 0 · dans un bloc 0 (43200 pas)
+     medina     coincé 0 · dans un bloc 0 (43200 pas)
+     lagon      coincé 0 · dans un bloc 0 (43200 pas)
+     sommet     coincé 0 · dans un bloc 0 (43200 pas)
+     temple     coincé 0 · dans un bloc 0 (43200 pas)
+     ville      coincé 0 · dans un bloc 0 (43200 pas)
+  joueurs coincés (toutes cartes)                                       0            0 
+  pas passés à l'intérieur d'un bloc                                    0            0 
