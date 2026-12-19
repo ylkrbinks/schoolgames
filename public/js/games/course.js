@@ -31,6 +31,7 @@ import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
 import { createTips, createKeyNames, TIPS } from './course/tips.js';
 import { ACTIONS, DEFAULTS, loadBinds, saveBinds, keymap, assign } from './course/keys.js';
+import { createRecorder, ghostAt, loadGhost, keepIfBetter } from './course/ghost.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -303,6 +304,9 @@ export default {
     const others = new Map(); // id -> { x, y, a, z, buf (états reçus), f (état : dérapage, turbo…), p, car, tag }
     const finishedIds = new Map(); // id -> place
     let bots = new Set(); // karts pilotés par l'ordinateur
+    // contre-la-montre (lot 3.6) : pas d'objets ; le meilleur tour est rejoué par un kart translucide
+    let chrono = false, ghost = null, ghostCar = null;
+    const ghostRec = createRecorder();
     // Horloge du serveur : écart estimé (ms) entre son temps et performance.now()
     const clock = createClock(); // course/net.js
     const srvNow = () => clock.now(performance.now());
@@ -486,6 +490,7 @@ export default {
       if (racing && !me.started) {
         me.started = true;
         me.lapStart = startAt;
+        ghostRec.reset();
         const lead = me.startHold ? (startAt - me.startHold) / 1000 : -1;
         diag?.on('start', { kind: lead >= 0.15 && lead <= 1 ? 'turbo' : lead > 1 && lead <= 1.6 ? 'bon' : lead > 1.6 ? 'calé' : lead < 0 ? 'aucun' : 'trop tard', lead });
         if (lead >= 0.15 && lead <= 1) { me.boostT = 1.2; showBig('Départ turbo !', 1000); driftFx?.sound.whoosh(3); vib(40); }
@@ -623,6 +628,12 @@ export default {
         me.lapStart = now;
         const isBest = !me.best || ms < me.best;
         if (isBest) me.best = ms;
+        if (chrono) {
+          const had = ghost;
+          ghost = keepIfBetter(trackIndex, ms, ghostRec.samples(), ghost);
+          if (ghost !== had && had) showBig('Fantôme battu !', 1500);
+          ghostRec.reset();
+        }
         const isRec = !rec.lap || ms < rec.lap;
         if (isRec) { rec.lap = ms; saveRecords(); }
         showLapMsg(`Tour ${me.lap} : ${fmtTime(ms)}`, isRec ? 'Nouveau record du tour !' : isBest && me.lap > 1 ? 'Meilleur tour' : '', isRec);
@@ -726,6 +737,7 @@ export default {
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
     }
     function itemStep(dt, racing) {
+      if (chrono) return; // contre-la-montre : ni cubes ni objets
       // cubes
       for (let c = 0; c < track.cubes.length; c++) {
         if (cubeT[c] > 0) { cubeT[c] -= dt; if (cubeT[c] <= 0) circuit?.showCube(c, true); continue; }
@@ -912,6 +924,19 @@ export default {
       };
       hz = placeHazards(track);
       hzMesh = buildHazards(circuit.scene, hz);
+      if (chrono) {
+        for (let c = 0; c < track.cubes.length; c++) circuit.showCube(c, false);
+        // kart fantôme : matériaux copiés (ceux des karts sont partagés), translucides
+        ghostCar = buildCar(0xdfe6ee, '', { name: 'Fantôme' }).root;
+        ghostCar.traverse((o) => {
+          if (!o.material) return;
+          o.material = o.material.clone();
+          Object.assign(o.material, { transparent: true, opacity: 0.32, depthWrite: false });
+          o.castShadow = false;
+        });
+        ghostCar.visible = false;
+        circuit.scene.add(ghostCar);
+      }
       crateT = hz.crates.map(() => 0);
       crateBack = hz.crates.map(() => 0);
       critT = hz.critters.map(() => 0);
@@ -1490,7 +1515,7 @@ export default {
       lapTxt.textContent = `Tour ${Math.min(laps, Math.max(1, me.lap + 1))}/${laps}`;
       timeTxt.textContent = fmtTime(t);
       const rec = records[TRACKS[trackIndex].name];
-      bestTxt.textContent = me.best ? `Meilleur tour ${fmtTime(me.best)}` : rec?.lap ? `Record ${fmtTime(rec.lap)}` : '';
+      bestTxt.textContent = chrono && ghost ? `Fantôme ${fmtTime(ghost.time)}` : me.best ? `Meilleur tour ${fmtTime(me.best)}` : rec?.lap ? `Record ${fmtTime(rec.lap)}` : '';
       slipBox.style.opacity = me.slipT > 0 ? String(Math.min(1, 0.25 + me.slipT / SLIP_TIME)) : '0';
       slipBox.classList.toggle('full', me.slipT > SLIP_TIME * 0.7);
       spNum.textContent = String(Math.round(Math.hypot(me.vx, me.vy) * S * 3.6));
@@ -1614,6 +1639,15 @@ export default {
         view.x += fixOff[0] * k; view.y += fixOff[1] * k; view.a += fixOff[2] * k; view.z += fixOff[3] * k;
         fixT = Math.max(0, fixT - dt);
       }
+
+      // contre-la-montre : on enregistre ce tour et l'on rejoue le meilleur au même temps du tour
+      if (chrono && me.started && !me.finished && !paused) {
+        const lt = Date.now() - me.lapStart;
+        ghostRec.add(lt, me.x, me.y, me.z, me.a);
+        const g = ghostAt(ghost, lt);
+        ghostCar.visible = !!g;
+        if (g) { ghostCar.position.set(g.x * S, g.z, g.y * S); ghostCar.rotation.y = yawOf(g.a); }
+      } else if (ghostCar) ghostCar.visible = false;
 
       // ma voiture
       const P = me.phys;
@@ -1915,6 +1949,8 @@ export default {
           clearInterval(voteTimer);
           trackIndex = d.track;
           track = buildTrack(TRACKS[trackIndex]);
+          chrono = !!d.chrono;
+          if (chrono && !ghost) ghost = loadGhost(trackIndex);
           bots = new Set(d.bots || []);
           if (d.srvT != null) clock.set(d.srvT, performance.now());
           laps = d.laps;

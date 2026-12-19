@@ -13,7 +13,12 @@ export const GAMES = {
     limits: (o) => { const b = Number(o.bots) || 0; return { min: Math.max(1, 2 - b), max: 8 - b }; },
   },
   bombe: { name: 'Bombe à mots', min: 1, max: 8, Game: BombeGame, options: BOMBE_OPTIONS },
-  course: { name: 'Turbo', min: 1, max: 8, Game: CourseGame },
+  course: {
+    name: 'Turbo', min: 1, max: 8, Game: CourseGame,
+    // contre-la-montre : seul (partie privée), sans ordinateurs ni objets, avec son fantôme
+    options: [{ key: 'chrono', label: 'Mode', privateOnly: true, choices: [['0', 'Course'], ['1', 'Contre-la-montre (seul, avec fantôme)']] }],
+    limits: (o) => (o.chrono === '1' ? { min: 1, max: 1 } : { min: 1, max: 8 }),
+  },
   fps: {
     name: 'Arène', min: 1, max: 8, Game: FpsGame,
     options: FPS_OPTIONS,

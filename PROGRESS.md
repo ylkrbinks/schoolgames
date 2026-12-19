@@ -782,4 +782,21 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
   Le chiffre compte les échanges entre toutes les PAIRES de karts : 15 paires à 6 karts contre 3 à 3 karts, avec des
   testeurs robots de niveau presque égal (0,93 à 0,99). La cible 5–15/min ne tient pas compte du nombre de karts :
   à juger en vraie partie avant de toucher aux ordinateurs ou aux objets.
-- Pas faits : 3.6 contre-la-montre avec fantôme, 3.8 habillage de la Station, 3.9 ordinateurs de l'Arène.
+- **3.6 Turbo : contre-la-montre avec fantôme** (`public/js/games/course/ghost.js`, test `turbo-ghost`) : option du
+  salon privé Mode → Contre-la-montre (1 joueur seul). Serveur : 0 ordinateur, vote « ordis » ignoré, objets, fusées et
+  flaques refusés ; tours, temps et anti-triche inchangés (le serveur compte toujours). Client : positions du tour
+  enregistrées 10 fois/s ; le meilleur tour est gardé par circuit dans le navigateur et rejoué en kart translucide ;
+  « Fantôme battu ! » quand on le bat. Vérifié : npm test ✅ ; npm run feel → déterminisme 0,00 m (30/60/144 img/s) ;
+  npm run diag → 0 faux positif anti-triche, 0 kart coincé, 0 problème (6 « à surveiller » : dépassements, voir plus
+  haut). Pilote auto en mode chrono : fantôme de 67 s / 497 positions enregistré, 0 erreur JS.
+  Captures : `docs/lot3/chrono-salon.jpg`, `docs/lot3/chrono-fantome.jpg` (fantôme décalé de 1 s pour être visible).
+- Pas faits : 3.8 habillage de la Station, 3.9 ordinateurs de l'Arène (non commencé, à la demande).
+
+### Choix faits cette nuit
+
+- 3.6 : l'option s'appelle `chrono` (pas `mode`, déjà réservé à l'Arène par la partie rapide) et n'existe qu'en salon
+  privé ; la partie rapide reste une course normale.
+- 3.6 : les caisses restent sur la piste comme obstacles, mais ne donnent plus d'objet (le serveur refuse tout objet).
+- 3.6 : le fantôme est gardé dans le navigateur du joueur (localStorage, un par circuit), pas sur le serveur :
+  rien à stocker ni à protéger côté serveur ; le record officiel du circuit reste celui du serveur.
+- Dépassements du Turbo : réglages laissés tels quels (voir la mesure ci-dessus).
