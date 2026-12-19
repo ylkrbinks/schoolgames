@@ -1,5 +1,24 @@
 # Journal de progression — nuit Arène + voiture
 
+## Branche `arene-mains-bhop` — 19/12/2026 (à lire en premier)
+
+Poussée sur GitHub, pas encore fusionnée dans `main`, aucun déploiement Render.
+
+| Commit | Étape | Vérifié |
+|---|---|---|
+| `f75234d` | Mains : une boule couleur cuir qui enserre chaque poignée (couteau, pistolet, principale, main gauche sous le garde-main). Code des doigts supprimé. | npm test ✅ · captures `docs/mains-boule.jpg` (repos, visée, inspection) |
+| `daf19cc` | Air strafe et bunny hop façon Source (AirAccelerate) : on gagne de la vitesse seulement en tournant la souris du côté de A/D ; sauter dans les 60 ms après l'atterrissage garde l'élan. Plafond 1,4 × la vitesse de course, sous la glissade (1,45×). Réglages `airAccel`, `airWish`, `airMax`, `hopWindow` dans `MOVE`. | npm test ✅ (`bhop`, `collisions`, `rampes`) · `arene-net` : 0 correction à 50/100/150 ms avec air strafe |
+
+Banc `node tools/bench-bhop.mjs` (course 7,5 m/s ; après 3 sauts / max / moyenne sur 10 sauts) :
+
+| Profil | Avant | Après |
+|---|---|---|
+| A/D sans souris | 7,5 / 7,5 / 7,3 | 7,5 / 7,5 / 7,3 |
+| Joueur moyen (90°/s max) | 7,5 / 7,5 / 7,5 | 8,4 / 10,5 / 9,0 |
+| Très bon joueur | 7,5 / 7,5 / 7,5 | 9,0 / 10,5 / 9,6 |
+
+Non vérifié : sensation à la main avec une vraie souris (le navigateur de test tourne à 3-4 i/s).
+
 ## ☀️ Bilan du réveil — nuit du 18 au 19/12/2026 (à lire en premier)
 
 Tout est poussé sur GitHub. Rien sur `main`, aucun déploiement Render, aucun force-push.
