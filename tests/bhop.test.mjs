@@ -2,7 +2,8 @@
 //  1. air strafe réussi (A/D + souris du même côté) : on gagne de la vitesse ;
 //  2. A/D sans souris : pas de gain ;
 //  3. le plafond (airMax × vitesse de course) n'est jamais dépassé, même avec des mouvements de souris au hasard ;
-//  4. sauts enchaînés pile à l'atterrissage : l'élan est gardé ; un saut en retard : le sol freine.
+//  4. sauts enchaînés pile à l'atterrissage : l'élan est gardé ; un saut en retard : le sol freine ;
+//  5. accroupi + Espace maintenus (slide-hop) : la vitesse ne grimpe pas au-delà de slideFloor × la course.
 import assert from 'node:assert/strict';
 import { MOVE, FIXED_DT, createMover } from '../public/js/games/fps/move.js';
 
@@ -79,5 +80,14 @@ const run1s = (s) => { s.inp.f = true; for (let i = 0; i < 60; i++) s.mv.step(s.
   late.mv.step(late.st, late.inp);
   assert.ok(hs(late.st) <= MOVE.speed + 1e-9, `saut en retard : ${hs(late.st).toFixed(2)} m/s`);
   console.log(`bhop : 10 sauts pile à l'atterrissage gardent ${hs(s.st).toFixed(2)} m/s ; un saut en retard retombe à ${hs(late.st).toFixed(2)} m/s`);
+}
+// 5. slide-hop : accroupi + saut maintenus 6 s, la glissade ne s'additionne pas à chaque atterrissage
+{
+  const s = setup(); run1s(s);
+  s.inp.f = s.inp.crouch = s.inp.jump = true;
+  let max = 0;
+  for (let i = 0; i < 360; i++) { s.mv.step(s.st, s.inp); max = Math.max(max, hs(s.st)); }
+  assert.ok(max <= s.run * MOVE.slideFloor + 1e-9, `slide-hop : ${max.toFixed(2)} m/s`);
+  console.log(`bhop : accroupi + saut maintenus 6 s, ${max.toFixed(2)} m/s au plus (${MOVE.slideFloor} × la course)`);
 }
 assert.ok(FIXED_DT > 0);

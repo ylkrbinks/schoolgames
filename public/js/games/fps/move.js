@@ -21,9 +21,7 @@ export const MOVE = {
   slideMin: 4, // vitesse mini pour glisser
   slideTime: 0.6,
   slideFriction: 0.8,
-  slideBoost: 0.16, // +16 % à chaque glissade…
-  slideFloor: 1.45, // …et au moins 1,45 × la vitesse de course
-  softCap: 24, // le gain fond en approchant 24 m/s
+  slideFloor: 1.45, // une glissade remonte à 1,45 × la vitesse de course, sans jamais s'additionner (pas de slide-hop infini)
   moonJump: 1.15, // lâcher l'accroupi juste avant de sauter en glissade : saut plus haut
   airControl: 3, // en l'air : petite correction de trajectoire (jusqu'à la vitesse de course, jamais au-delà)
   // Air strafe façon Source (AirAccelerate), réglable :
@@ -136,7 +134,7 @@ export function createMover(map) {
   const hspeed = () => len2(st.vel[0], st.vel[2]);
   function scaleH(k) { st.vel[0] *= k; st.vel[2] *= k; }
 
-  // Glissade : +12 % de vitesse (de moins en moins près de 28 m/s), dirigée en partie vers le regard.
+  // Glissade : remonte la vitesse à slideFloor × la course (on garde la sienne si elle est plus haute), dirigée en partie vers le regard.
   function startSlide(fromAir = false) {
     const sp = hspeed();
     st.slideReady = false;
@@ -151,7 +149,7 @@ export function createMover(map) {
     // qu'au bout de 0,8 s : spammer l'accroupi sur place ne fait pas gagner de vitesse.
     const boost = fromAir || (st.slideCd || 0) <= 0;
     st.slideCd = 0.8;
-    const ns = boost ? Math.max(sp * (1 + MOVE.slideBoost * Math.max(0, 1 - sp / MOVE.softCap)), Math.min(run * MOVE.slideFloor, MOVE.softCap)) : sp;
+    const ns = boost ? Math.max(sp, run * MOVE.slideFloor) : sp;
     st.vel[0] = dx * ns; st.vel[2] = dz * ns;
   }
   function doJump(run) {
