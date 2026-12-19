@@ -867,3 +867,7 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pause .row output { color: var(--white); }
 .t-pause .row select { border: 1px solid var(--line-2); box-shadow: none; }
 .game-bombe { background: radial-gradient(ellipse 70% 60% at 50% 40%, color-mix(in oklab, var(--g-bombe) 30%, var(--ink-800)) 0%, var(--ink-900) 60%, var(--ink-950) 100%); }
+.t-podium .ttl { font-family: var(--font-display); font-weight: 800; font-style: italic; font-stretch: 80%; text-transform: uppercase;
+  background: rgba(12, 12, 14, 0.9); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
+.t-podium.win .ttl { background: var(--g-course); border-color: var(--g-course); color: var(--game-ink); }
+.t-podium .cnt { font-family: var(--font-mono); font-weight: 500; }

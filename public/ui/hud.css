@@ -451,3 +451,10 @@
   .game-fps .f-keys, .game-fps .f-cross-ed { grid-template-columns: 1fr; }
 }
 .game-fps .f-cross.drawing { opacity: 0.3; transition: opacity 0.08s; }
+
+/* direction « studio » (refonte DA, étape 7) : écran de fin, titres en grand italique condensé, barre d'XP couleur du jeu */
+.game-fps .f-end h1, .game-fps .f-end .xp .up { font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 62%; text-transform: uppercase; text-shadow: none; }
+.game-fps .f-end h1 { font-size: clamp(3.2rem, 8vw, 5.6rem); line-height: 0.9; rotate: 0deg; }
+.game-fps .f-end .xp i u { background: var(--game); }
+.game-fps .f-end .xp .gain { color: var(--white); }
+.game-fps .f-end .xp .rew { color: var(--white); }

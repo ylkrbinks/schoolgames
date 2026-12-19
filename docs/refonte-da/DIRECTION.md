@@ -105,16 +105,20 @@ La version téléphone est mise de côté : le site doit rester utilisable sur t
 ## État d'avancement
 
 - Branche `refonte-da`, partie de `main` (fca6bd3).
-- **Étape 0 en cours** :
-  - fait :
-    - `ui-tokens.css` réécrit (jetons, titres, scène, boutons, panneaux, badges, barres, onglets, puis une section « 14 ter. Studio » pour les cartes, champs, touches, logo et nouveaux éléments) ;
-    - polices Archivo et JetBrains Mono ajoutées ;
-    - préchargement de police mis à jour dans `index.html` et `arene.html`.
-  - **reste** :
-    - `public/css/style.css` garde ses polices codées en dur (Fredoka via `--display`/`--head`, Rajdhani via `--hud`) et ses propres couleurs : à faire pointer vers les jetons ;
-    - `public/css/site.css` à vérifier ;
-    - les textes dessinés en canvas (Turbo, Arène) utilisent encore Lilita : ce sera l'étape 5 ;
-    - captures avant/après, envoi à l'utilisateur, attente de son oui, puis commit.
+- Étapes faites (une capture par étape dans ce dossier, validée par l'utilisateur avant chaque commit) :
+  - 0 : jetons, polices Archivo et JetBrains Mono (8695c17) ;
+  - 1 : accueil « studio », carrousel en arc des 4 jeux, couleur du jeu sur la scène (7183c2d, `etape1-accueil.jpg`) ;
+  - 2 : salon (53df96c, `etape2-salon.jpg`) ;
+  - 3 : accueil et salon de l'Arène (4560b72, `etape3-arene.jpg`) ;
+  - 4 : fenêtres, messages, réveil du serveur, sous-écrans de l'Arène (30bfbc5, `etape4-communs.jpg`) ;
+  - 5 : habillage en jeu, Archivo partout, Fredoka et Rajdhani plus chargés (583b2f7, `etape5-en-jeu.jpg`) ;
+  - 6 (téléphone) : abandonnée, le site vise l'ordinateur ;
+  - 7 : vérification (`etape7-fins.jpg`) : écrans de fin de l'Arène et bandeau du podium Turbo mis au style.
+- Reste à faire, non commencé :
+  - vrais objets 3D par jeu dans le carrousel de l'accueil (captures d'écran pour l'instant) ;
+  - relier le préchargement de l'accueil au réveil du serveur Render ;
+  - supprimer les fichiers de polices qui ne servent plus (Fredoka, Rajdhani, Lilita, Rubik) ;
+  - version téléphone, si l'utilisateur la redemande.
 
 ## Règles de travail
 

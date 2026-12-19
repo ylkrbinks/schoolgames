@@ -1466,7 +1466,7 @@ export default {
       endBox.append(xp);
       // boutons
       const act = el('div', 'act');
-      const again = el('button', 'btn btn--accent btn--lg f-again');
+      const again = el('button', 'btn btn--accent btn--lg btn--play f-again');
       again.innerHTML = `${icon('play')}Rejouer`;
       again.onclick = () => {
         sessionStorage.setItem('arena-replay', '1'); // de retour au salon, on sera « Prêt » tout seul
