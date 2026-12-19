@@ -44,6 +44,8 @@ export function validCommand(c) {
     Number.isFinite(c[2]) && Math.abs(c[2]) < 1e6 && Number.isFinite(c[3]) && Number.isInteger(c[4]) && c[4] >= 0 && c[4] <= 255 && Number.isInteger(c[5]) && !!WEAPONS[c[5]];
 }
 
+// remise à zéro du déplacement (apparition, téléportation de test) : identique des deux côtés
+export function resetSim(st, pos) { Object.assign(st, { pos: [...pos], vel: [0, 0, 0], grounded: false, crouch: false, slideT: 0, slideCd: 0, slideReady: true, moonT: 0, groundT: 0, jumpBuf: 0 }); }
 export const copySim = (st) => SIM.map((k) => (Array.isArray(st[k]) ? [...st[k]] : st[k]));
 export function setSim(st, arr) { SIM.forEach((k, i) => { st[k] = Array.isArray(arr[i]) ? [...arr[i]] : arr[i]; }); }
 const COSMETIC = ['eyeOffset', 'landKick', 'jumpKick', 'slideKick', 'teleported'];
@@ -100,7 +102,7 @@ export function createServerPlayer(M) {
     get last() { return last; },
     dropped: 0,
     lastCmd: null,
-    spawn(pos) { Object.assign(st, { pos: [...pos], vel: [0, 0, 0], grounded: false, crouch: false, slideT: 0, slideCd: 0, slideReady: true, moonT: 0, groundT: 0, jumpBuf: 0 }); },
+    spawn(pos) { resetSim(st, pos); },
     // applique une liste de commandes ; gate(c) : ce que le serveur autorise ; onStep(c, k) après chaque pas
     run(list, now, gate, onStep) {
       if (budgetT == null) budgetT = now;

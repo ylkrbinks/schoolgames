@@ -2,19 +2,19 @@
 //  - Duel et Équipes : en manches, une équipe gagne la manche quand l'autre est éliminée (pas de réapparition).
 //  - Chacun pour soi : on réapparaît, le premier à 25 éliminations gagne (ou le meilleur à la fin du temps).
 // Seul dans la partie : entraînement (on réapparaît, pas de chrono).
-// Chaque navigateur calcule les déplacements de son joueur et envoie sa position 30 fois/s.
-// Le serveur fait foi pour les combats : il vérifie chaque tir (avec compensation de latence),
+// Chaque navigateur envoie ses commandes de déplacement (une par pas de 1/60 s) ; le serveur les rejoue avec le
+// même code (fps/move.js) et fait foi sur les positions. Il fait aussi foi pour les combats : il vérifie chaque tir (avec compensation de latence),
 // gère la vie, les classes, les manches et le score.
 import { MAPS, MODES, assignTeams, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
 import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
 import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
+import { createMover } from '../../public/js/games/fps/move.js';
+import { createServerPlayer } from '../../public/js/games/fps/netcode.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
 const MAX_REWIND_MS = 300;
 const INTERP_MS = 100; // retard d'affichage des adversaires chez le client
-const MAX_HSPEED = 34; // m/s toléré à l'horizontale (glissades enchaînées : ~28 m/s au plus)
-const MAX_VSPEED = 70; // chutes (plafonnées à 55 m/s chez le client)
 const REGEN_DELAY = 3500; // la vie remonte après 3,5 s sans dégâts
 const REGEN_RATE = 15; // PV par seconde
 // Points : élimination, tête, en glissade, en l'air.
@@ -36,6 +36,7 @@ export class FpsGame {
     this.M = MODES[this.mode];
     this.mapIndex = MAPS[Number(opts.map)] ? Number(opts.map) : 0;
     this.map = MAPS[this.mapIndex];
+    this.mover = createMover(this.map);
     this.phase = 'countdown'; // (warmup ->) countdown -> play -> roundEnd -> countdown ... -> over
     this.round = 0;
     this.phaseEnd = 0; // fin de la phase en cours (ms)
@@ -56,6 +57,7 @@ export class FpsGame {
         color,
         look,
         pos: [0, 0, 0],
+        sim: null,
         yaw: 0,
         pitch: 0,
         hp: PLAYER.maxHp,
@@ -282,7 +284,9 @@ export class FpsGame {
   spawn(p, first = false) {
     if (!first) { p.cls = p.nextCls; p.weapon = this.lo(p)[0]; } // nouvelle classe à la réapparition
     const s = this.pickSpawn(p, first);
-    p.pos = [s[0], s[1], s[2]];
+    p.sim ||= createServerPlayer(this.mover);
+    p.sim.spawn([s[0], s[1], s[2]]);
+    p.pos = p.sim.st.pos; // la simulation fait foi
     p.yaw = s[3];
     p.pitch = 0;
     p.hp = PLAYER.maxHp;
@@ -341,7 +345,9 @@ export class FpsGame {
     const p = [];
     for (const pl of this.players.values()) {
       if (!this.connected(pl)) continue;
-      p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, Math.ceil(pl.hp), pl.crouch ? 1 : 0, pl.weapon]);
+      p.push([pl.id, +pl.pos[0].toFixed(3), +pl.pos[1].toFixed(3), +pl.pos[2].toFixed(3), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), pl.alive ? 1 : 0, Math.ceil(pl.hp), pl.crouch ? 1 : 0, pl.weapon, pl.sim?.last ?? 0]);
+      // accusé de réception : état exact après la dernière commande jouée (le navigateur se réconcilie dessus)
+      if (pl.alive && pl.sim) this.room.gsend(pl.id, { type: 'ack', s: pl.seq, n: pl.sim.last, st: pl.sim.ackState() });
     }
     this.room.gbroadcast({ type: 'snap', t: Date.now(), p });
   }
@@ -365,26 +371,33 @@ export class FpsGame {
       return;
     }
 
-    if (d.a === 'st') {
-      if (!p.alive || d.s !== p.seq || !Array.isArray(d.p) || d.p.length !== 3 || !d.p.every(finite)) return;
-      if (!finite(d.y) || !finite(d.pi)) return;
-      const [lx0, lz0, lx1, lz1] = this.limits;
-      const np = [Math.max(lx0, Math.min(lx1, d.p[0])), Math.max(-30, Math.min(40, d.p[1])), Math.max(lz0, Math.min(lz1, d.p[2]))];
-      const dt = Math.max(0.03, (now - p.lastMove) / 1000);
-      if (Math.hypot(np[0] - p.pos[0], np[2] - p.pos[2]) > MAX_HSPEED * dt + 1 || Math.abs(np[1] - p.pos[1]) > MAX_VSPEED * dt + 1) {
-        // Déplacement impossible : on renvoie le joueur à sa dernière position connue.
-        this.room.gsend(id, { type: 'tp', seq: p.seq, pos: p.pos });
-        return;
-      }
-      p.pos = np;
-      p.yaw = d.y;
-      p.pitch = Math.max(-1.6, Math.min(1.6, d.pi));
+    if (d.a === 'in') {
+      if (!p.alive || d.s !== p.seq || !p.sim || !Array.isArray(d.c) || d.c.length > 120) return;
+      const canMove = this.phase === 'play' || this.phase === 'roundEnd' || this.phase === 'warmup';
+      const gate = () => ({ canMove, alive: p.alive, over: false });
+      const lo = this.lo(p);
+      // arme hors de l'équipement (triche ou changement de classe) : on joue avec l'arme tenue
+      const list = d.c.map((c) => (Array.isArray(c) && !lo.includes(c[5]) ? [...c.slice(0, 5), p.weapon] : c));
+      p.sim.run(list, now, gate);
+      p.pos = p.sim.st.pos;
+      const c = p.sim.lastCmd;
+      if (!c) return;
+      p.yaw = c[2];
+      p.pitch = Math.max(-1.6, Math.min(1.6, c[3]));
+      p.crouch = p.sim.st.crouch;
+      if (c[5] !== p.weapon && lo.includes(c[5])) { p.weapon = c[5]; p.weaponAt = now; }
       p.lastMove = now;
-      p.crouch = d.c === 1;
-      if (this.lo(p).includes(d.w) && d.w !== p.weapon) { p.weapon = d.w; p.weaponAt = now; }
-      p.history.push({ t: now, pos: [...np], crouch: p.crouch, yaw: p.yaw });
+      p.history.push({ t: now, pos: [...p.pos], crouch: p.crouch, yaw: p.yaw });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
       if (this.pk.length) this.touchPickups(p, now);
+      return;
+    }
+
+    // Téléportation : seulement pour les tests automatiques (serveur lancé avec FPS_TEST=1), jamais en jeu.
+    if (d.a === 'tp' && process.env.FPS_TEST === '1') {
+      if (!p.alive || !p.sim || !Array.isArray(d.p) || d.p.length !== 3 || !d.p.every(finite)) return;
+      p.sim.spawn(d.p);
+      p.pos = p.sim.st.pos;
       return;
     }
 
