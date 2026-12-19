@@ -138,12 +138,12 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
 #game { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; }
 .game-bar {
   display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 10px 0 16px;
-  background: linear-gradient(180deg, var(--ink-800), var(--ink-900)); border-bottom: var(--bw) solid var(--outline);
+  background: rgba(5, 5, 6, 0.92); border-bottom: 1px solid var(--line);
   position: relative; z-index: 5; font-size: 15px;
 }
-.game-bar b { flex: 1; font-family: var(--font-display); font-weight: 400; font-size: 20px; text-transform: uppercase; color: var(--white); text-shadow: 0 2px 0 var(--outline); }
+.game-bar b { flex: 1; font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 62%; font-size: 26px; text-transform: uppercase; color: var(--white); text-shadow: none; }
 .game-bar .btn { font-size: 13px; min-height: 32px; }
-#game-root { flex: 1; position: relative; display: flex; flex-direction: column; background: radial-gradient(ellipse 90% 70% at 50% 0%, #2c1766 0%, var(--ink-900) 75%); }
+#game-root { flex: 1; position: relative; display: flex; flex-direction: column; background: radial-gradient(ellipse 90% 70% at 50% 0%, color-mix(in oklab, var(--game) 16%, var(--ink-900)) 0%, var(--ink-900) 75%); }
 #game-root.game-cartes { background: radial-gradient(ellipse 80% 70% at 50% 30%, #22876a 0%, #14604c 45%, #0b3a2f 80%, #072720 100%); }
 .loading { color: var(--text-dim); padding: 24px; font-weight: 700; }
 

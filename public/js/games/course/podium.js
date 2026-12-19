@@ -131,7 +131,7 @@ function buildTrophy(owned) {
 // Étiquette au-dessus de chaque personnage : place, pseudo, temps
 function label(text, sub, color, owned) {
   const t = canvasTex(512, 160, (g, w) => {
-    g.font = '700 58px Fredoka, Rajdhani, system-ui, sans-serif';
+    g.font = '700 58px Archivo, system-ui, sans-serif';
     const tw = Math.min(480, g.measureText(text).width + 60);
     g.fillStyle = 'rgba(14,12,34,0.82)';
     g.beginPath(); g.roundRect(w / 2 - tw / 2, 8, tw, 84, 18); g.fill();
@@ -140,7 +140,7 @@ function label(text, sub, color, owned) {
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, w / 2, 52, 450);
     if (sub) {
-      g.font = '600 40px Rajdhani, system-ui, sans-serif';
+      g.font = '600 40px Archivo, system-ui, sans-serif';
       g.fillStyle = 'rgba(255,255,255,0.92)';
       g.strokeStyle = 'rgba(14,12,34,0.8)'; g.lineWidth = 8;
       g.strokeText(sub, w / 2, 128); g.fillText(sub, w / 2, 128);
@@ -196,7 +196,7 @@ export function createPodium(entries, { sound = null } = {}) {
     const n = 32, sq = w / n;
     for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#15161c' : '#f3f1ea'; g.fillRect(i * sq, j * sq, sq, sq); g.fillRect(i * sq, h - (j + 1) * sq, sq, sq); }
     g.fillStyle = '#ff4d6d'; g.fillRect(0, sq * 2, w, h - sq * 4);
-    g.font = '700 96px Fredoka, Rajdhani, system-ui, sans-serif';
+    g.font = '700 96px Archivo, system-ui, sans-serif';
     g.letterSpacing = '10px';
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('ARRIVÉE', w / 2, h / 2 + 4);
@@ -227,7 +227,7 @@ export function createPodium(entries, { sound = null } = {}) {
     const S = STEPS[e.place];
     if (!S) continue;
     const numTex = canvasTex(256, 256, (g, w, h) => {
-      g.fillStyle = '#ffffff'; g.font = '700 190px Fredoka, Rajdhani, system-ui, sans-serif';
+      g.fillStyle = '#ffffff'; g.font = '700 190px Archivo, system-ui, sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.shadowColor = 'rgba(0,0,0,0.25)'; g.shadowOffsetY = 8;
       g.fillText(String(e.place), w / 2, h / 2 + 10);

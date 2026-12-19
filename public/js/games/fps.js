@@ -1542,13 +1542,13 @@ export default {
         const wrap = el('div', 'f-pause');
         if (phase === 'over') return; // l'écran de fin prend la place
         wrap.append(el('h2', null, 'Pause'));
-        const go = el('button', 'btn btn--accent btn--xl btn--block f-go');
+        const go = el('button', 'btn btn--accent btn--xl btn--play btn--block f-go');
         go.innerHTML = `${icon('play')}Reprendre`;
         go.onclick = () => lock();
         const opts = el('button', 'btn btn--secondary btn--block f-opt');
         opts.innerHTML = `${icon('settings')}Paramètres`;
         opts.onclick = () => { menuTab = 'params'; renderSettings(); menu.classList.remove('is-pause'); menu.classList.add('is-set'); };
-        const quit = el('button', 'btn btn--pink btn--block f-opt');
+        const quit = el('button', 'btn btn--secondary btn--block f-opt');
         quit.innerHTML = `${icon('back')}Quitter`;
         quit.onclick = () => document.getElementById('btn-quit-game')?.click();
         for (const b of [go, opts, quit]) b.dataset.sfx = 'tick';

@@ -163,7 +163,7 @@ export function createScreenFx(host, scene3d) {
             g.save();
             g.globalAlpha = bombK * Math.min(1, 0.3 + f);
             g.fillStyle = '#ff3b3b'; g.strokeStyle = '#2a0000'; g.lineWidth = 10;
-            g.font = `700 ${Math.round(H * (0.16 + (1 - f) * 0.05))}px Fredoka, system-ui, sans-serif`;
+            g.font = `700 ${Math.round(H * (0.16 + (1 - f) * 0.05))}px Archivo, system-ui, sans-serif`;
             g.textAlign = 'center'; g.textBaseline = 'middle';
             g.strokeText(String(n), W / 2, H * 0.36); g.fillText(String(n), W / 2, H * 0.36);
             g.restore();

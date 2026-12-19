@@ -21,7 +21,7 @@ function nameSprite(name, color) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
   const g = c.getContext('2d');
-  g.font = '700 32px Rajdhani, Fredoka, system-ui, sans-serif';
+  g.font = '700 32px Archivo, system-ui, sans-serif';
   const label = name.toUpperCase();
   const w = Math.min(240, g.measureText(label).width + 34);
   g.fillStyle = 'rgba(8,10,18,0.72)';
