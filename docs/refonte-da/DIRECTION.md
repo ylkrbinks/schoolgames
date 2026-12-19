@@ -114,11 +114,10 @@ La version téléphone est mise de côté : le site doit rester utilisable sur t
   - 5 : habillage en jeu, Archivo partout, Fredoka et Rajdhani plus chargés (583b2f7, `etape5-en-jeu.jpg`) ;
   - 6 (téléphone) : abandonnée, le site vise l'ordinateur ;
   - 7 : vérification (`etape7-fins.jpg`) : écrans de fin de l'Arène et bandeau du podium Turbo mis au style.
-- Reste à faire, non commencé :
-  - vrais objets 3D par jeu dans le carrousel de l'accueil (captures d'écran pour l'instant) ;
-  - relier le préchargement de l'accueil au réveil du serveur Render ;
-  - supprimer les fichiers de polices qui ne servent plus (Fredoka, Rajdhani, Lilita, Rubik) ;
-  - version téléphone, si l'utilisateur la redemande.
+  - restes (`restes-lotA.jpg`) : objets 3D du jeu sur le socle de l'accueil (`public/js/home-objects.js` : kart et fusil
+    des jeux, cartes Chromo et bombe dessinées), préchargement qui attend le réveil du serveur, anciennes polices
+    supprimées, résultats du salon à la place de la grande capture (tout tient en 1366×768).
+- Reste à faire : version téléphone, si l'utilisateur la redemande.
 
 ## Règles de travail
 

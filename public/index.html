@@ -52,7 +52,7 @@
 
   <!-- Accueil « studio » : le jeu choisi posé sur un socle, carrousel en arc, prénom puis Jouer / Amis / Paramètres -->
   <main id="home" class="studio">
-    <div id="studio-load" class="studio-load hidden" aria-hidden="true"><div class="mark" id="load-mark">COOL<small>GAMES</small></div><div class="pct" id="load-pct">0 %</div></div>
+    <div id="studio-load" class="studio-load hidden" aria-hidden="true"><div class="mark" id="load-mark">COOL<small>GAMES</small></div><div class="pct" id="load-pct">0 %</div><div class="sub" id="load-sub" aria-live="polite"></div></div>
     <div class="studio-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
     <header class="studio-top">
@@ -72,6 +72,7 @@
     <div id="quick-list" class="ring" role="radiogroup" aria-label="Choisis un jeu"></div>
     <div class="ring-arrows"><button id="game-prev" class="btn-icon" aria-label="Jeu précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="game-next" class="btn-icon" aria-label="Jeu suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
     <div class="pedestal studio-pedestal" aria-hidden="true"></div>
+    <canvas id="home-obj" class="home-obj" aria-hidden="true"></canvas>
     <div class="studio-name" aria-live="polite"><h2 id="game-name" class="title-swap"></h2><p id="game-desc"></p></div>
 
     <!-- 1) le prénom -->
@@ -140,14 +141,13 @@
       <button id="btn-copy" class="btn btn--secondary btn--sm"><svg class="ico" data-i="copy"></svg>Copier le lien</button>
     </div>
 
-    <div id="results" class="panel hidden"></div>
-
     <div class="panel lobby-players">
       <div class="ribbon"><svg class="ico" data-i="users"></svg>Joueurs <span id="player-count"></span></div>
       <ul id="player-list" class="player-list"></ul>
     </div>
 
     <div class="lobby-game">
+      <div id="results" class="panel hidden"></div>
       <div class="lobby-stage">
         <div class="lobby-shot-wrap"><div id="lobby-shot" class="lobby-shot"></div></div>
         <div class="pedestal lobby-pedestal" aria-hidden="true"></div>

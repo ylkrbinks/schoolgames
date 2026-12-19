@@ -53,7 +53,7 @@ body.in-game #bg { display: none; }
 
 /* le jeu choisi : capture penchée, posée sur un socle, nom en grand */
 .lobby-stage { text-align: center; perspective: 1200px; }
-.lobby-shot-wrap { position: relative; z-index: 1; width: min(560px, 100%, calc((100vh - 520px) * 1.6)); min-width: 300px; margin: 0 auto; }
+.lobby-shot-wrap { position: relative; z-index: 1; width: min(560px, 100%, calc((100vh - 560px) * 1.6)); min-width: 300px; margin: 0 auto; }
 .lobby-shot { aspect-ratio: 16 / 10; border-radius: 14px; background: #111 center / cover no-repeat;
   transform: rotateY(-10deg) rotateX(6deg) rotateZ(-2deg);
   box-shadow: 0 0 0 6px #17171b, 0 0 0 7px rgba(255, 255, 255, 0.12), 0 40px 60px rgba(0, 0, 0, 0.6), 0 0 90px color-mix(in oklab, var(--game) 30%, transparent);
@@ -104,14 +104,18 @@ body.in-game #bg { display: none; }
 @media (min-width: 1100px) {
   #lobby:not(.is-arena) {
     width: min(1280px, calc(100% - 2 * 80px)); padding-top: 96px; display: grid; column-gap: 56px; align-items: start;
-    grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr;
-    grid-template-areas: 'head game' 'results game' 'players game' 'chat game' 'leave game';
+    grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: auto auto auto 1fr;
+    grid-template-areas: 'head game' 'players game' 'chat game' 'leave game';
   }
   #lobby:not(.is-arena) .lobby-top { position: fixed; top: 0; left: 0; right: 0; height: 76px; display: grid; place-items: center; pointer-events: none; }
   #lobby .lobby-top .site-logo { display: block; margin: 0; font-size: 34px; text-align: center; }
   #lobby .lobby-top .site-logo small { display: block; font-size: 0.42em; }
   #lobby .lobby-head { grid-area: head; }
-  #lobby #results { grid-area: results; }
+  /* après une partie, les résultats prennent la place de la grande capture : tout tient en 1366×768 */
+  #lobby #results:not(.hidden) ~ .lobby-stage :is(.lobby-shot-wrap, .lobby-pedestal) { display: none; }
+  #lobby #results:not(.hidden) ~ .lobby-stage .lobby-game-name { margin-top: var(--sp-3); font-size: 40px; }
+  #lobby #results h2 { font-size: 26px; margin-bottom: var(--sp-2); }
+  #lobby #results ol.results { grid-template-columns: 1fr 1fr; column-gap: var(--sp-4); gap: 0 var(--sp-4); }
   #lobby .lobby-players { grid-area: players; }
   #lobby .lobby-game { grid-area: game; padding-top: 8px; }
   #lobby .lobby-chat { grid-area: chat; }
@@ -264,6 +268,13 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
   width: calc(var(--cw) * 0.82); height: calc(var(--cw) * 0.15); translate: -50% 0; }
 
 /* nom du jeu, en grand sous le socle */
+/* objet 3D du jeu choisi : il remplace la capture de la carte du centre */
+.home-obj { --oh: calc(var(--ch) + 150px); position: fixed; left: 50%; width: calc(var(--cw) + 200px); height: var(--oh); translate: -50% 0;
+  top: calc(var(--cy) + var(--ch) / 2 + 14px - 0.73 * var(--oh)); /* le pied de l'objet (73 % de la hauteur, voir la caméra) tombe sur le socle */
+  z-index: 3; pointer-events: none; opacity: 0; transition: opacity var(--t-slow, 400ms) var(--ease-out); }
+#home.has-3d .home-obj { opacity: 1; }
+.ring-card .ring-face { transition: opacity var(--t-slow, 400ms) var(--ease-out); }
+#home.has-3d .ring-card[aria-checked='true'] .ring-face { opacity: 0; }
 .studio-name { position: fixed; left: 0; right: 0; top: calc(var(--cy) + var(--ch) / 2 + 26px); z-index: 6; text-align: center; pointer-events: none; }
 .studio-name h2 { margin: 0; font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 62%;
   font-size: clamp(56px, 6.2vw, 120px); line-height: 0.86; text-transform: uppercase; color: var(--white); }

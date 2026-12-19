@@ -194,6 +194,7 @@ const picks = {};
 const ORDER = Object.keys(GAMES);
 const PLAY_LABEL = { cartes: 'Jouer à Chromo', bombe: 'Jouer à Bombe à mots', course: 'Jouer à Turbo', fps: 'Entrer dans l’Arène' };
 let swapTimer = 0;
+let objs = null; // objets 3D de l'accueil (chargés plus bas)
 function placeCards() {
   const n = ORDER.length, w = picks[picked].offsetWidth || 440, cur = ORDER.indexOf(picked);
   ORDER.forEach((id, i) => {
@@ -213,6 +214,7 @@ function pick(id) {
   document.body.dataset.game = id;
   for (const [k, b] of Object.entries(picks)) { b.setAttribute('aria-checked', k === id); b.tabIndex = k === id ? 0 : -1; }
   placeCards();
+  objs?.show(id);
   $('game-track').style.setProperty('--pos', ORDER.indexOf(id) / (ORDER.length - 1));
   $('play-label').textContent = PLAY_LABEL[id];
   $('play-sub').textContent = id === 'fps' ? 'L’Arène a son propre menu : modes, cartes et personnage.' : 'Partie rapide : tu rejoins une partie ouverte, ou une nouvelle s’ouvre.';
@@ -260,20 +262,40 @@ addEventListener('pointerup', (e) => {
 addEventListener('resize', placeCards);
 pick(picked);
 
-// préchargement, une fois par visite : le logo se remplit pendant que les images des jeux arrivent
+// objet 3D du jeu sur le socle (chargé après l'accueil ; sinon, la capture du jeu reste affichée)
+if (!getPref('eco') && document.createElement('canvas').getContext('webgl2')) {
+  import('./home-objects.js').then(({ mountObjects }) => {
+    objs = mountObjects($('home-obj'), { still: getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches });
+    objs.show(picked);
+    $('home').classList.add('has-3d');
+  }).catch((e) => console.warn('objets 3D indisponibles', e));
+}
+
+// préchargement, une fois par visite : le logo se remplit pendant que les images arrivent ET que le serveur répond
+// (hébergement gratuit : il peut dormir 30 à 60 s ; c'est ce même écran qui fait patienter, pas la carte d'attente)
+let loadBusy = false;
 (function studioLoad() {
   const L = $('studio-load');
   if (sessionStorage.getItem('seen-load') || getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   sessionStorage.setItem('seen-load', '1');
   L.classList.remove('hidden');
-  let p = 0, ready = false;
+  loadBusy = true;
+  let p = 0, assets = false;
+  const t0 = Date.now();
   const imgs = ORDER.map((id) => { const i = new Image(); i.src = `img/home/${id}.jpg`; return i.decode().catch(() => {}); });
-  Promise.all([document.fonts.ready, ...imgs]).then(() => { ready = true; });
+  Promise.all([document.fonts.ready, ...imgs]).then(() => { assets = true; });
   const t = setInterval(() => {
-    p = Math.min(ready ? 100 : 90, p + 2 + Math.random() * 4);
+    const s = (Date.now() - t0) / 1000;
+    const online = net.isConnected() || s > 75; // au-delà, on laisse la carte d'attente prendre le relais
+    const cap = !assets ? 60 : online ? 100 : 60 + 35 * (1 - Math.exp(-s / 25)); // serveur endormi : avance lentement
+    p = Math.min(cap, p + 2 + Math.random() * 4);
     $('load-pct').textContent = Math.round(p) + ' %';
     $('load-mark').style.setProperty('--p', p * 1.3 - 25 + '%');
-    if (p >= 100) { clearInterval(t); setTimeout(() => L.classList.add('is-done'), 200); }
+    $('load-sub').textContent = assets && !online && s > 2 ? `Le serveur se réveille… ${Math.floor(s)} s` : '';
+    if (p >= 100) {
+      clearInterval(t);
+      setTimeout(() => { L.classList.add('is-done'); loadBusy = false; if (!net.isConnected() && wake.since) showWake(); }, 200);
+    }
   }, 50);
 })();
 $('btn-play').onclick = () => {
@@ -754,6 +776,7 @@ net.onStatus((s) => {
   }
   // connexion en cours : la carte n'apparaît que si ça tarde (ou tout de suite si une action attend)
   if (!wake.since) wake.since = Date.now();
+  if (loadBusy && !wake.pending) return; // l'écran de chargement fait déjà patienter
   if (wake.shown || wake.pending) showWake();
   else if (!wake.timer) wake.timer = setTimeout(() => { wake.timer = 0; showWake(); }, 1500); // chaque nouvel essai ne relance pas l'attente
 });
