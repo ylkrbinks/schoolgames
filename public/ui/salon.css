@@ -42,6 +42,8 @@
 .sal-last { display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--text-dim); font-weight: 700; }
 .sal-last .ico { width: 1.3em; height: 1.3em; color: var(--accent); }
 .sal-last b { color: var(--white); }
+.sal-bots { display: flex; align-items: center; gap: 0.5em; font-size: var(--fs-sm); color: var(--white); font-weight: 700; }
+.sal-bots .ico { width: 1.3em; height: 1.3em; color: var(--accent); }
 .sal-info-btn { margin-left: auto; align-self: center; }
 .sal-edit { display: grid; gap: var(--sp-2); flex: 1; min-width: 0; }
 .sal-edit-row { display: grid; grid-template-columns: 6.5em 1fr; align-items: center; gap: var(--sp-2); }
