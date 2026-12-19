@@ -16,7 +16,7 @@ export const MOVE = {
   gravity: 32, // gravité lourde : saut court et sec
   jump: 10.7, // ~1,8 m : on monte sur les caisses de 1,5 m
   jumpBuffer: 0.12, // appuyer sur Espace 120 ms avant de toucher le sol suffit
-  hopWindow: 0.06, // sauter dans les 60 ms après l'atterrissage : aucun élan perdu
+  hopWindow: 0.06, // fenêtre de saut : sauter dans les 60 ms après l'atterrissage ne freine pas (bunny hop)
   fastFall: 46, // accroupi en l'air : gravité ×2,4, on retombe très vite
   slideMin: 4, // vitesse mini pour glisser
   slideTime: 0.6,
@@ -25,7 +25,11 @@ export const MOVE = {
   slideFloor: 1.45, // …et au moins 1,45 × la vitesse de course
   softCap: 24, // le gain fond en approchant 24 m/s
   moonJump: 1.15, // lâcher l'accroupi juste avant de sauter en glissade : saut plus haut
-  airAccel: 3, // en l'air : on corrige un peu sa trajectoire, sans jamais gagner de vitesse (pas d'air-strafe)
+  airControl: 3, // en l'air : petite correction de trajectoire (jusqu'à la vitesse de course, jamais au-delà)
+  // Air strafe façon Source (AirAccelerate), réglable :
+  airAccel: 4, // accélération en l'air, en × vitesse de course par seconde (freinage en l'air avec S : ~0,25 s)
+  airWish: 0.06, // vitesse visée en l'air, en × vitesse de course : petite, on ne gagne qu'en tournant (Source : 0,12)
+  airMax: 1.4, // plafond de l'air strafe : 1,4 × la vitesse de course de l'arme en main
   step: 0.55, // hauteur de marche franchie automatiquement
   maxHoriz: 26,
 };
@@ -198,7 +202,7 @@ export function createMover(map) {
       if (st.slideT > 0) {
         // Glissade : presque pas de frottement, on peut juste infléchir un peu.
         if (sp > 0) scaleH(Math.max(0, sp - sp * MOVE.slideFriction * dt) / sp);
-        if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel * 3, dt);
+        if (wl > 0) accelerate(wx, wz, run, MOVE.airControl * 3, dt);
       } else if ((st.groundT || 0) < MOVE.hopWindow && sp > run) {
         // Juste après l'atterrissage avec de l'élan : on laisse le temps de ressauter sans freiner.
       } else if (wl > 0) {
@@ -216,10 +220,16 @@ export function createMover(map) {
       // En l'air : trajectoire directe. On peut corriger un peu (ou prendre de la vitesse après un saut
       // sur place, jusqu'à la vitesse de course), mais jamais accélérer ni virer en tournant la caméra.
       const before = hspeed();
-      accelerate(wx, wz, run, MOVE.airAccel, dt);
+      accelerate(wx, wz, run, MOVE.airControl, dt);
       const after = hspeed();
       const cap = Math.max(before, Math.min(run, after));
       if (after > cap) scaleH(cap / after);
+      // Air strafe (AirAccelerate de Source) : on n'ajoute de vitesse que tant que sa projection sur la direction
+      // voulue reste sous airWish. A ou D seul : cette projection grimpe vite et le gain s'arrête ; en tournant la
+      // souris du même côté, la direction voulue reste presque perpendiculaire à la vitesse et on accélère en virant.
+      accelerate(wx, wz, MOVE.airWish * run, MOVE.airAccel * run, dt);
+      const sp = hspeed(), top = Math.max(before, MOVE.airMax * run);
+      if (sp > top) scaleH(top / sp);
     }
     // Pentes : en glissade, on accélère en descendant (g·sin θ) et on ralentit en montant ;
     // accroupi dans une descente, on part en glissade. En haut d'une pente qui finit dans le vide, on décolle.

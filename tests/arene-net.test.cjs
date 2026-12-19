@@ -1,6 +1,6 @@
 // Test réseau de l'Arène (navigateur sans écran, Playwright) : le serveur fait autorité sur le déplacement.
 // Une latence de 50, 100 puis 150 ms aller-retour (± gigue, messages toujours dans l'ordre) est simulée dans la
-// page. Le joueur court, saute, glisse, tourne. On vérifie :
+// page. Le joueur court, saute, glisse, tourne, puis enchaîne des sauts en air strafe (A/D + souris). On vérifie :
 //  1. aucune correction de position venue du serveur (la prédiction tombe juste) ;
 //  2. la position du serveur rejoint exactement celle du navigateur une fois arrêté ;
 //  3. aucune erreur dans la page.
@@ -75,17 +75,20 @@ const LAG = `(() => {
         await new Promise((res) => {
           const tick = () => {
             const t = performance.now() - t0;
-            f.keys.f = t < 3600;
-            f.keys.r = t > 1800 && t < 2600;
-            f.keys.jump = (t > 400 && t < 500) || (t > 2000 && t < 2100);
+            const hop = t > 2600 && t < 3700; // air strafe : Espace maintenu, A/D alternés, souris du même côté
+            const side = Math.floor(t / 330) % 2 ? 1 : -1;
+            f.keys.f = t < 2600;
+            f.keys.r = (t > 1800 && t < 2600) || (hop && side > 0);
+            f.keys.l = hop && side < 0;
+            f.keys.jump = (t > 400 && t < 500) || (t > 2000 && t < 2100) || hop;
             f.keys.crouch = t > 900 && t < 1500;
-            f.me.yaw += 0.004;
+            f.me.yaw += hop ? -side * 0.03 : 0.004;
             path += Math.hypot(f.me.pos[0] - last[0], f.me.pos[2] - last[2]); last = [...f.me.pos];
             if (t < 4000) requestAnimationFrame(tick); else res();
           };
           requestAnimationFrame(tick);
         });
-        for (const k of ['f', 'r', 'jump', 'crouch']) f.keys[k] = false;
+        for (const k of ['f', 'r', 'l', 'jump', 'crouch']) f.keys[k] = false;
         await new Promise((res) => setTimeout(res, 800 + rtt * 2)); // arrêt : le dernier accusé arrive
         return { moved: path, corr: f.perf.stats.posCorrections, pos: [...f.me.pos], phase: f.phase };
       }, rtt);
