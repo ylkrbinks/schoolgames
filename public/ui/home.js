@@ -39,6 +39,20 @@ $('#pip-quests').textContent = DEMO.quests;
 $('#pip-quests').classList.toggle('hidden', !DEMO.quests);
 $('#pip-shop').classList.toggle('hidden', !DEMO.shopNew);
 
+// ---------- colonne de droite : JOUER et « Choisir un mode » ne passent jamais sous la barre du bas ----------
+// Fenêtre basse (barre de favoris, zoom…) : on retire l'actualité, puis le défi, tant que la colonne déborde.
+{
+  const side = $('.home-side'), play = $('#play'), drop = [$('#news'), $('#daily')];
+  // offsetTop/offsetHeight : position de mise en page, sans les animations d'entrée (scrollHeight les compte)
+  const over = () => play.offsetTop + play.offsetHeight > side.offsetTop + side.clientHeight + 1;
+  const fit = () => {
+    drop.forEach((el) => el.classList.remove('hidden'));
+    for (const el of drop) { if (!over()) break; el.classList.add('hidden'); }
+  };
+  new ResizeObserver(fit).observe(side);
+  document.fonts?.ready.then(fit);
+}
+
 // ---------- dernier mode joué (enregistré par le site quand une partie d'Arène démarre) ----------
 let last = null;
 try { last = JSON.parse(localStorage.getItem('arena-last') || 'null'); } catch { /* rien */ }

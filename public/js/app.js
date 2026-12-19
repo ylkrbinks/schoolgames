@@ -8,6 +8,7 @@ import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
 import { applyPrefs, setPref, getPref, mountBackground, bindSounds, bindTabs, hydrateIcons } from '../ui/ui-kit.js';
 import { sfx, setVolume, getVolume } from '../ui/ui-sfx.js';
+import { mountTour } from '../ui/tour.js';
 
 applyPrefs();
 mountBackground(document.getElementById('bg'), { shapes: 10, seed: 5 });
@@ -181,6 +182,7 @@ bindTabs(tabList, (id) => {
 });
 openTab = (id) => tabList.querySelector(`[data-tab="${id}"]`).click();
 if (/^\d{5}$/.test(hashCode) && localStorage.getItem('pseudo')) openTab('amis');
+mountTour($('home'));
 
 // Jeux qui demandent un clavier et une souris : sur un écran tactile sans souris, on les grise.
 const PC_ONLY = new Set(['fps']);
