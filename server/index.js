@@ -44,7 +44,15 @@ function readFile(full, gzip, cb) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  // Adresse mal formée (« // », « /%E0 ») : on répond 400 au lieu de faire tomber le serveur.
+  let url, filePath;
+  try {
+    url = new URL(req.url, 'http://localhost');
+    filePath = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
 
   // Petit point d'entrée pour vérifier que le serveur est réveillé.
   if (url.pathname === '/health') {
@@ -53,7 +61,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  let filePath = decodeURIComponent(url.pathname);
   if (filePath.endsWith('/')) filePath += 'index.html';
   const full = path.resolve(PUBLIC_DIR, '.' + filePath);
   if (!full.startsWith(PUBLIC_DIR + path.sep)) {

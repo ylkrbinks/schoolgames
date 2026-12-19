@@ -1,0 +1,98 @@
+{
+  "à-coup caméra en course à 60 i/s (%)": {
+    "avant": "0,0",
+    "apres": "0,0"
+  },
+  "à-coup caméra en course à 144 i/s (%)": {
+    "avant": "0,0",
+    "apres": "0,0"
+  },
+  "à-coup caméra en course à 240 i/s (%)": {
+    "avant": "0,0",
+    "apres": "0,0"
+  },
+  "écart de position affichée entre 60, 144 et 240 i/s (cm)": {
+    "avant": "1,51",
+    "apres": "1,51"
+  },
+  "état de la simulation à chaque pas identique à 60/144/240 i/s": {
+    "avant": "oui",
+    "apres": "oui"
+  },
+  "escalier à 60 i/s : caméra qui redescend en montant (cm)": {
+    "avant": "12,2",
+    "apres": "0,6"
+  },
+  "escalier à 144 i/s : caméra qui redescend en montant (cm)": {
+    "avant": "24,8",
+    "apres": "0,3"
+  },
+  "escalier à 240 i/s : caméra qui redescend en montant (cm)": {
+    "avant": "27,1",
+    "apres": "0,2"
+  },
+  "corrections visibles, latence 50 ms ± gigue (nombre)": {
+    "avant": 0,
+    "apres": 0
+  },
+  "corrections visibles, latence 100 ms ± gigue (nombre)": {
+    "avant": 0,
+    "apres": 0
+  },
+  "corrections visibles, latence 150 ms ± gigue (nombre)": {
+    "avant": 0,
+    "apres": 0
+  },
+  "triche : saut de 1,5 m à travers un mur fin, accepté": {
+    "avant": "oui",
+    "apres": "impossible"
+  },
+  "triche : horloge accélérée ×2, distance gardée par le serveur (%)": {
+    "avant": "201",
+    "apres": "103"
+  },
+  "à-coup de vitesse affichée, latence 50 ms (%)": {
+    "avant": "95,2",
+    "apres": "7,8"
+  },
+  "  irrégularité de la vitesse (écart-type, %)": {
+    "avant": "40,4",
+    "apres": "2,5"
+  },
+  "  téléportations (images)": {
+    "avant": 0,
+    "apres": 0
+  },
+  "à-coup de vitesse affichée, latence 100 ms (%)": {
+    "avant": "148,8",
+    "apres": "9,4"
+  },
+  "à-coup de vitesse affichée, latence 150 ms (%)": {
+    "avant": "119,8",
+    "apres": "7,8"
+  },
+  "événements retenus à 60 Hz, pointe 40 k comptes/s": {
+    "avant": "0/3",
+    "apres": "0/3"
+  },
+  "événements retenus à 60 Hz, pointe 80 k comptes/s": {
+    "avant": "1/3",
+    "apres": "0/3"
+  },
+  "événements retenus à 144 Hz, pointe 120 k comptes/s": {
+    "avant": "0/8",
+    "apres": "0/8"
+  },
+  "événements retenus à 1000 Hz, pointe 120 k comptes/s": {
+    "avant": "0/59",
+    "apres": "0/59"
+  },
+  "joueurs coincés (toutes cartes)": {
+    "avant": 0,
+    "apres": 0
+  },
+  "pas passés à l'intérieur d'un bloc": {
+    "avant": 0,
+    "apres": 0
+  }
+}

@@ -16,15 +16,15 @@ export function mountHero(canvas, { name, look = loadLook(), weapon = 0, still =
   const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   const target = new THREE.Vector3(0, 1.05, 0);
 
-  // ---------- éclairage coloré : clé chaude devant, contre-jours rose et cyan ----------
-  scene.add(new THREE.HemisphereLight(0xcab8ff, 0x2a1060, 1.4));
+  // ---------- éclairage studio : clé chaude devant, contre-jour blanc et contre-jour couleur de l'Arène ----------
+  scene.add(new THREE.HemisphereLight(0xe4e6ee, 0x1a1a1f, 1.3));
   const key = new THREE.DirectionalLight(0xfff1dc, 2.6);
   key.position.set(-2.5, 4, -4);
   scene.add(key);
-  const rimPink = new THREE.DirectionalLight(0xff3d9a, 3.2);
+  const rimPink = new THREE.DirectionalLight(0xffffff, 1.8);
   rimPink.position.set(3, 2.5, 3);
   scene.add(rimPink);
-  const rimCyan = new THREE.DirectionalLight(0x19cfff, 3);
+  const rimCyan = new THREE.DirectionalLight(0x22b5c9, 3);
   rimCyan.position.set(-3.5, 1.5, 2.5);
   scene.add(rimCyan);
 
@@ -33,23 +33,23 @@ export function mountHero(canvas, { name, look = loadLook(), weapon = 0, still =
   scene.add(stage);
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(0.95, 1.05, 0.18, 48),
-    new THREE.MeshStandardMaterial({ color: 0x3a1a8c, roughness: 0.45, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({ color: 0x1c1c21, roughness: 0.4, metalness: 0.3 }),
   );
   base.position.y = -0.09;
   stage.add(base);
   const top = new THREE.Mesh(
     new THREE.CylinderGeometry(0.9, 0.9, 0.02, 48),
-    new THREE.MeshStandardMaterial({ color: 0x5b2fd6, roughness: 0.35, emissive: 0x2a0e70, emissiveIntensity: 0.6 }),
+    new THREE.MeshStandardMaterial({ color: 0x2c2c33, roughness: 0.3, metalness: 0.2 }),
   );
   top.position.y = 0.0;
   stage.add(top);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0x19cfff, transparent: true, opacity: 0.9 });
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x22b5c9, transparent: true, opacity: 0.9 });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.025, 8, 80), ringMat);
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.0;
   stage.add(ring);
   // halo au sol (disque dégradé)
-  const haloTex = radialTexture('rgba(25,207,255,0.55)', 'rgba(123,47,247,0)');
+  const haloTex = radialTexture('rgba(34,181,201,0.45)', 'rgba(34,181,201,0)');
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = -0.17;
@@ -66,7 +66,7 @@ export function mountHero(canvas, { name, look = loadLook(), weapon = 0, still =
   // ---------- particules qui montent doucement ----------
   const N = lowPower ? 50 : 140;
   const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), speed = new Float32Array(N);
-  const palette = [0xffb320, 0xff3d9a, 0x19cfff, 0xb46bff, 0xffffff].map((c) => new THREE.Color(c));
+  const palette = [0xffffff, 0x9a9aa2, 0x22b5c9].map((c) => new THREE.Color(c));
   for (let i = 0; i < N; i++) {
     resetParticle(i, true);
     const c = palette[i % palette.length];

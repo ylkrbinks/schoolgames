@@ -16,14 +16,14 @@ export function mountPreview(canvas, { still = false, lowPower = false } = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.5;
-  scene.add(new THREE.HemisphereLight(0xdcd0ff, 0x2a1060, 1.0));
+  scene.add(new THREE.HemisphereLight(0xe4e6ee, 0x1a1a1f, 1.0));
   const key = new THREE.DirectionalLight(0xfff1dc, 1.8);
   key.position.set(1, 2, 2);
   scene.add(key);
-  const rimPink = new THREE.DirectionalLight(0xff3d9a, 2.2);
+  const rimPink = new THREE.DirectionalLight(0xffffff, 1.4);
   rimPink.position.set(2, 0.5, -2);
   scene.add(rimPink);
-  const rimCyan = new THREE.DirectionalLight(0x19cfff, 2.2);
+  const rimCyan = new THREE.DirectionalLight(0x22b5c9, 2.2);
   rimCyan.position.set(-2, 0.6, -1.5);
   scene.add(rimCyan);
 

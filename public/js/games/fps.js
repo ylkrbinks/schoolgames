@@ -4,49 +4,23 @@
 // 1 / 2 / 3 ou molette : arme principale / pistolet / couteau · R : recharger · B : classe · Tab : scores · Échap : menu
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
-import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer, rampTop } from './fps/shared.js';
+import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
 import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { createPerfDebug } from './fps/perfdebug.js';
+import { MOVE, FIXED_DT, createMover } from './fps/move.js';
+import { createPredictor, createRemoteBuffer, createMouse, resetSim } from './fps/netcode.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
 import { sfx, setVolume, getVolume } from '../../ui/ui-sfx.js';
 import { DEMO } from '../../ui/demo-data.js';
 
-// Physique du joueur (mètres, secondes). Pas de temps fixe : la physique est la même quel que soit le nombre d'images/s.
-const MOVE = {
-  speed: 7.5, // vitesse de course (multipliée par l'arme en main)
-  accel: 110, // accélération au sol (m/s²) : pleine vitesse en ~70 ms, très nerveux
-  friction: 16, // freinage au sol quand on lâche ZQSD : arrêt en ~100 ms
-  stopSpeed: 4,
-  crouchSpeed: 3.4,
-  adsMul: 0.65, // en visant
-  gravity: 32, // gravité lourde : saut court et sec
-  jump: 10.7, // ~1,8 m : on monte sur les caisses de 1,5 m
-  jumpBuffer: 0.12, // appuyer sur Espace 120 ms avant de toucher le sol suffit
-  hopWindow: 0.06, // sauter dans les 60 ms après l'atterrissage : aucun élan perdu
-  fastFall: 46, // accroupi en l'air : gravité ×2,4, on retombe très vite
-  slideMin: 4, // vitesse mini pour glisser
-  slideTime: 0.6,
-  slideFriction: 0.8,
-  slideBoost: 0.16, // +16 % à chaque glissade…
-  slideFloor: 1.45, // …et au moins 1,45 × la vitesse de course
-  softCap: 24, // le gain fond en approchant 24 m/s
-  moonJump: 1.15, // lâcher l'accroupi juste avant de sauter en glissade : saut plus haut
-  airAccel: 3, // en l'air : on corrige un peu sa trajectoire, sans jamais gagner de vitesse (pas d'air-strafe)
-  step: 0.55, // hauteur de marche franchie automatiquement
-  maxHoriz: 26,
-};
-const FIXED_DT = 1 / 60;
 const HIP_SPREAD = [1.55, 1.4];
 const SEND_MS = 33;
-const INTERP_MS = 100;
 const BASE_SENS = 0.0022;
-const EPS = 1e-4;
-const BOUND_AXES = [[0, 0, 2], [2, 1, 3]]; // [axe de position, borne min, borne max] dans map.bounds
 const DEG = Math.PI / 180;
 
 // Touches : deux touches réglables par action (Paramètres → Contrôles).
@@ -162,7 +136,6 @@ const fmtClock = (ms) => {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 // Petite icône « tir à la tête » (tête + viseur), pour le fil des éliminations.
-const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 // Champ de vision : on règle l'angle horizontal mesuré sur un écran 4:3 (comme la plupart des FPS),
 // three.js veut l'angle vertical.
@@ -327,7 +300,7 @@ export default {
     gunScene.add(gunFill);
 
     let world = null;
-    let map = null;
+    let map = null, mover = null, pred = null, jumpPress = false;
     const fx = { tracers: [], sparks: [], decals: [], shells: [] };
     const glowTex = glowTexture();
     const bloodTex = glowTexture('rgba(255,90,90,1)', 'rgba(160,0,0,0)');
@@ -346,7 +319,7 @@ export default {
       inspectT: 0, inspectDur: 0, team: 0, color: 0, pumpUntil: 0, reloadDur: 0, reloadNext: 0, slashSide: 1,
       armor: 0, powerEnd: 0,
     };
-    const remotes = new Map(); // id -> { avatar, snaps, ... }
+    const remotes = new Map(); // id -> { avatar, buf (positions reçues), ... }
     const info = new Map(); // id -> { name, team, color, kills, deaths }
     let mode = 'duel', M = MODES.duel, mapIndex = 0, solo = true, teamRounds = [0, 0];
     let spect = null; // coéquipier regardé quand on est éliminé (en manches)
@@ -527,234 +500,16 @@ export default {
     }
 
     // ---------- carte et collisions ----------
-    const bodyHeight = () => (me.crouch ? PLAYER.crouchHeight : PLAYER.height);
-    function overlaps(x, y, z, b, height = bodyHeight()) {
-      const h = PLAYER.half;
-      if (!(x - h < b[3] - EPS && x + h > b[0] + EPS && y + height > b[1] + EPS && z - h < b[5] - EPS && z + h > b[2] + EPS)) return false;
-      return y < (b[7] ? rampTop(b, x, z) : b[4]) - EPS; // pente : on compare au dessus de la pente sous le joueur
-    }
-    function blockedAt(x, y, z, height) {
-      for (const b of map.boxes) if (overlaps(x, y, z, b, height)) return b;
-      return null;
-    }
-    function moveAxis(axis, amount, canStep) {
-      if (!amount) return;
-      const p = me.pos, from = p[axis], fromY = p[1];
-      p[axis] += amount;
-      for (const b of map.boxes) {
-        if (!overlaps(p[0], p[1], p[2], b)) continue;
-        // Bloc déjà touché avant ce mouvement vertical : ce n'est ni un sol ni un plafond (sinon un saut
-        // contre un bloc frôlé de côté renverrait le joueur sous le sol).
-        if (axis === 1 && overlaps(p[0], fromY, p[2], b)) continue;
-        const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
-        if (axis !== 1) {
-          const rise = top - p[1];
-          // Marche (ou pente : on la monte même en l'air si on la frôle)
-          const maxRise = canStep ? MOVE.step : b[7] ? 0.35 : 0;
-          if (rise > 0 && rise <= maxRise && !blockedAt(p[0], top + 0.001, p[2])) {
-            p[1] = top + 0.001;
-            if (!b[7] || rise > 0.3) me.eyeOffset -= rise;
-            continue;
-          }
-          p[axis] = amount > 0 ? b[axis] - PLAYER.half - EPS : b[axis + 3] + PLAYER.half + EPS;
-          me.vel[axis] = 0;
-        } else {
-          if (amount < 0) { p[1] = top; me.grounded = true; } else { p[1] = b[1] - bodyHeight() - EPS; }
-          me.vel[1] = 0;
-        }
-      }
-      // Passage juste de la largeur du joueur : la correction l'a poussé dans un autre bloc. On annule ce pas.
-      if (blockedAt(p[0], p[1], p[2]) && !blockedAt(axis === 0 ? from : p[0], fromY, axis === 2 ? from : p[2])) {
-        p[axis] = from;
-        p[1] = fromY;
-        if (axis !== 1) me.vel[axis] = 0;
-      }
-    }
-    function groundBelow(maxDrop) {
-      const p = me.pos, h = PLAYER.half;
-      let best = -Infinity;
-      for (const b of map.boxes) {
-        if (!(p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2])) continue;
-        const top = b[7] ? rampTop(b, p[0], p[2]) : b[4];
-        if (top <= p[1] + 0.01 && top >= p[1] - maxDrop) best = Math.max(best, top);
-      }
-      return best;
-    }
-    // Pente sous les pieds (le centre du joueur est au-dessus de la partie inclinée).
-    function rampUnder() {
-      const p = me.pos, h = PLAYER.half;
-      for (const b of map.boxes) {
-        if (!b[7] || !(p[0] - h < b[3] && p[0] + h > b[0] && p[2] - h < b[5] && p[2] + h > b[2])) continue;
-        const ax = b[7][1] === 'x' ? 0 : 2;
-        if (p[ax] < b[ax] || p[ax] > b[ax + 3]) continue;
-        if (Math.abs(rampTop(b, p[0], p[2]) - p[1]) < 0.06) return b;
-      }
-      return null;
-    }
-
-    // Accélération « à la Quake » : on ne gagne de la vitesse que dans la direction voulue, jusqu'à wishSpeed.
-    function accelerate(dx, dz, wishSpeed, accel, dt) {
-      const cur = me.vel[0] * dx + me.vel[2] * dz;
-      const add = wishSpeed - cur;
-      if (add <= 0) return;
-      const a = Math.min(accel * dt, add);
-      me.vel[0] += a * dx;
-      me.vel[2] += a * dz;
-    }
-    const hspeed = () => Math.hypot(me.vel[0], me.vel[2]);
-    function scaleH(k) { me.vel[0] *= k; me.vel[2] *= k; }
-
-    // Glissade : +12 % de vitesse (de moins en moins près de 28 m/s), dirigée en partie vers le regard.
-    function startSlide(fromAir = false) {
-      const sp = hspeed();
-      me.slideReady = false;
-      me.slideT = MOVE.slideTime;
-      me.slideKick = 1;
-      const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
-      let dx = me.vel[0] / sp, dz = me.vel[2] / sp;
-      const dot = dx * fx + dz * fz;
-      if (dot > 0) { dx += fx * dot; dz += fz * dot; const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
-      const run = MOVE.speed * W().speed;
-      // En retombant d'un saut : toujours le boost (c'est le slide-hop). Depuis le sol, il ne revient
-      // qu'au bout de 0,8 s : spammer l'accroupi sur place ne fait pas gagner de vitesse.
-      const boost = fromAir || (me.slideCd || 0) <= 0;
-      me.slideCd = 0.8;
-      const ns = boost ? Math.max(sp * (1 + MOVE.slideBoost * Math.max(0, 1 - sp / MOVE.softCap)), Math.min(run * MOVE.slideFloor, MOVE.softCap)) : sp;
-      me.vel[0] = dx * ns; me.vel[2] = dz * ns;
-    }
-    function doJump(run) {
-      me.vel[1] = MOVE.jump;
-      me.grounded = false;
-      me.jumpKick = 1;
-      me.jumpBuf = 0;
-      me.slideReady = true; // on pourra glisser en retombant
-      // « Saut lunaire » : accroupi lâché juste avant de sauter pendant une glissade.
-      const moon = me.moonT > 0;
-      if (moon) me.vel[1] = MOVE.jump * MOVE.moonJump;
-      me.moonT = 0;
-      // Saut pendant une glissade, ou juste en touchant le sol (bon timing) : on garde tout l'élan.
-      // Sinon on repart à la vitesse de course.
-      const perfect = (me.groundT || 0) <= MOVE.hopWindow;
-      if (me.slideT <= 0 && !moon && !perfect) { const sp = hspeed(); if (sp > run) scaleH(run / sp); }
-      me.slideT = 0;
-    }
-
+    // Déplacement : module partagé avec le serveur (fps/move.js).
     function physics(dt) {
+      const w = W();
       const canMove = me.alive && (phase === 'play' || phase === 'roundEnd' || phase === 'warmup');
-      const f = canMove ? (keys.f ? 1 : 0) - (keys.b ? 1 : 0) : 0;
-      const s = canMove ? (keys.r ? 1 : 0) - (keys.l ? 1 : 0) : 0;
-      const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw);
-      let wx = -sy * f + cy * s, wz = -cy * f - sy * s;
-      const wl = Math.hypot(wx, wz);
-      if (wl > 0) { wx /= wl; wz /= wl; }
-
-      // Accroupi : on ne se relève que s'il y a la place au-dessus.
-      const wantCrouch = me.alive && phase !== 'over' && !!keys.crouch;
-      if (!keys.crouch) me.slideReady = true;
-      if (wantCrouch) me.crouch = true;
-      else if (me.crouch && !blockedAt(me.pos[0], me.pos[1], me.pos[2], PLAYER.height)) me.crouch = false;
-      me.moonT = Math.max(0, (me.moonT || 0) - dt);
-      if (!me.crouch) { if (me.slideT > 0) me.moonT = 0.15; me.slideT = 0; }
-
-      const run = MOVE.speed * W().speed * (1 - (1 - (W().ads?.move ?? 1)) * me.adsK);
-      me.jumpBuf = Math.max(0, me.jumpBuf - dt);
-      const wantJump = canMove && (keys.jump || me.jumpBuf > 0); // Espace maintenu = saut automatique
-      const wasGrounded = me.grounded;
-
-      if (me.grounded) {
-        if (me.crouch && me.slideReady && hspeed() > MOVE.slideMin) startSlide();
-        if (wantJump) doJump(run);
-      }
-      if (me.grounded) {
-        const sp = hspeed();
-        if (me.slideT > 0) {
-          // Glissade : presque pas de frottement, on peut juste infléchir un peu.
-          if (sp > 0) scaleH(Math.max(0, sp - sp * MOVE.slideFriction * dt) / sp);
-          if (wl > 0) accelerate(wx, wz, run, MOVE.airAccel * 3, dt);
-        } else if ((me.groundT || 0) < MOVE.hopWindow && sp > run) {
-          // Juste après l'atterrissage avec de l'élan : on laisse le temps de ressauter sans freiner.
-        } else if (wl > 0) {
-          const max = (me.crouch ? MOVE.crouchSpeed : run) * (me.ads ? MOVE.adsMul : 1);
-          if (sp > max) scaleH(Math.max(max, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
-          // On va vers la vitesse voulue (demi-tour net, sans glisser).
-          let dx = wx * max - me.vel[0], dz = wz * max - me.vel[2];
-          const dl = Math.hypot(dx, dz), a = MOVE.accel * dt;
-          if (dl > a) { dx *= a / dl; dz *= a / dl; }
-          me.vel[0] += dx; me.vel[2] += dz;
-        } else if (sp > 0) {
-          scaleH(Math.max(0, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
-        }
-      } else if (wl > 0) {
-        // En l'air : trajectoire directe. On peut corriger un peu (ou prendre de la vitesse après un saut
-        // sur place, jusqu'à la vitesse de course), mais jamais accélérer ni virer en tournant la caméra.
-        const before = hspeed();
-        accelerate(wx, wz, run, MOVE.airAccel, dt);
-        const after = hspeed();
-        const cap = Math.max(before, Math.min(run, after));
-        if (after > cap) scaleH(cap / after);
-      }
-      // Pentes : en glissade, on accélère en descendant (g·sin θ) et on ralentit en montant ;
-      // accroupi dans une descente, on part en glissade. En haut d'une pente qui finit dans le vide, on décolle.
-      const rb = me.grounded ? rampUnder() : null;
-      let rampVy = 0;
-      if (rb) {
-        const ax = rb[7][1] === 'x' ? 0 : 2, sg = rb[7][0] === '-' ? -1 : 1;
-        const k = (rb[4] - rb[1]) / (rb[ax + 3] - rb[ax]);
-        const up = me.vel[ax] * sg;
-        if (me.crouch && up < -1) me.slideT = Math.max(me.slideT, 0.15);
-        if (me.slideT > 0) me.vel[ax] -= sg * MOVE.gravity * (k / Math.hypot(1, k)) * 0.85 * dt;
-        rampVy = Math.max(0, up) * k;
-      }
-      me.slideT = Math.max(0, me.slideT - dt);
-      me.slideCd = Math.max(0, (me.slideCd || 0) - dt);
-      const hs = hspeed();
-      if (hs > MOVE.maxHoriz) scaleH(MOVE.maxHoriz / hs);
-      const gy = MOVE.gravity + (!me.grounded && me.crouch ? MOVE.fastFall : 0);
-      me.vel[1] = Math.max(-55, me.vel[1] - gy * dt); // vitesse de chute plafonnée (pas de traversée des dalles fines)
-
-      moveAxis(0, me.vel[0] * dt, wasGrounded);
-      moveAxis(2, me.vel[2] * dt, wasGrounded);
-      const jumping = me.vel[1] > 0;
-      const vyBefore = me.vel[1];
-      me.grounded = false;
-      moveAxis(1, (me.vel[1] + (gy * dt) / 2) * dt, false); // vitesse moyenne du pas : la courbe du saut est exacte
-      // Descente des marches sans « sauter »
-      if (!me.grounded && wasGrounded && !jumping) {
-        const g = groundBelow(MOVE.step);
-        if (rampVy > 1.2) {
-          me.vel[1] = rampVy; // tremplin
-        } else if (g > -Infinity) {
-          if (me.pos[1] - g > 0.3) me.eyeOffset += me.pos[1] - g;
-          me.pos[1] = g;
-          me.vel[1] = 0;
-          me.grounded = true;
-        }
-      }
-      if (me.grounded && !wasGrounded) {
-        // Atterrissage : petit tassement de la caméra et de l'arme, proportionnel à la chute.
-        const fall = Math.max(0, -vyBefore);
-        if (fall > 2) { me.eyeOffset -= Math.min(0.06, fall * 0.004); me.landKick = Math.max(me.landKick || 0, Math.min(1, fall / 14)); }
-        // Accroupi en touchant le sol assez vite : glissade. Saut prévu : il part à cette image même.
-        if (me.crouch && hspeed() > MOVE.slideMin) startSlide(true);
-        if (canMove && (keys.jump || me.jumpBuf > 0)) doJump(run);
-      }
-      me.groundT = me.grounded ? (wasGrounded ? (me.groundT || 0) + dt : 0) : 0;
-      // On reste dans l'enceinte, quelle que soit la hauteur du saut.
-      const ph = PLAYER.half;
-      for (const [ax, lo, hi] of BOUND_AXES) {
-        const min = map.bounds[lo] + ph, max = map.bounds[hi] - ph;
-        if (me.pos[ax] < min) { me.pos[ax] = min; me.vel[ax] = Math.max(0, me.vel[ax]); }
-        else if (me.pos[ax] > max) { me.pos[ax] = max; me.vel[ax] = Math.min(0, me.vel[ax]); }
-      }
-      if (me.pos[1] < -20) { // sécurité : retour au point d'apparition le plus proche
-        let best = null, bd = Infinity;
-        for (const sp of map.spawns.ffa) { const d = Math.hypot(sp[0] - me.pos[0], sp[2] - me.pos[2]); if (d < bd) { bd = d; best = sp; } }
-        me.pos = best ? [best[0], best[1] + 0.01, best[2]] : [0, 3, 0];
-        me.vel = [0, 0, 0];
-        me.prev = null;
-      }
+      void dt; // pas fixe (FIXED_DT), le même que celui du serveur
+      pred.step({ f: keys.f, b: keys.b, l: keys.l, r: keys.r, jump: keys.jump, crouch: keys.crouch, jumpPress, canMove, alive: me.alive, over: phase === 'over',
+        yaw: me.yaw, wspeed: w.speed, adsMove: w.ads?.move ?? 1, adsK: me.adsK, ads: me.ads }, me.pitch + me.recoil, me.weapon);
+      jumpPress = false;
+      if (me.teleported) { me.teleported = false; me.prev = null; }
     }
-
     // ---------- tir ----------
     // Axe de visée (sans dispersion) : regard + recul en cours.
     function aimDir() {
@@ -829,6 +584,7 @@ export default {
       const cone = w.melee ? 0 : netCone(currentCone());
       if (!WEAPONS[me.weapon]?.melee) stats.shots += 1; // précision (écran de fin)
       api.send({
+        ...(sendInputs(), {}), // les commandes d'abord : le serveur tire depuis la position à jour
         a: 'shot', w: me.weapon, o: o.map((v) => +v.toFixed(3)), d,
         ...(w.melee ? {} : { s: seed, c: cone }),
         ...(heavy ? { h: 1 } : {}), ...(me.slideT > 0 ? { sl: 1 } : {}), ...(!me.grounded ? { air: 1 } : {}),
@@ -1466,7 +1222,7 @@ export default {
       endBox.append(xp);
       // boutons
       const act = el('div', 'act');
-      const again = el('button', 'btn btn--accent btn--lg f-again');
+      const again = el('button', 'btn btn--accent btn--lg btn--play f-again');
       again.innerHTML = `${icon('play')}Rejouer`;
       again.onclick = () => {
         sessionStorage.setItem('arena-replay', '1'); // de retour au salon, on sera « Prêt » tout seul
@@ -1542,13 +1298,13 @@ export default {
         const wrap = el('div', 'f-pause');
         if (phase === 'over') return; // l'écran de fin prend la place
         wrap.append(el('h2', null, 'Pause'));
-        const go = el('button', 'btn btn--accent btn--xl btn--block f-go');
+        const go = el('button', 'btn btn--accent btn--xl btn--play btn--block f-go');
         go.innerHTML = `${icon('play')}Reprendre`;
         go.onclick = () => lock();
         const opts = el('button', 'btn btn--secondary btn--block f-opt');
         opts.innerHTML = `${icon('settings')}Paramètres`;
         opts.onclick = () => { menuTab = 'params'; renderSettings(); menu.classList.remove('is-pause'); menu.classList.add('is-set'); };
-        const quit = el('button', 'btn btn--pink btn--block f-opt');
+        const quit = el('button', 'btn btn--secondary btn--block f-opt');
         quit.innerHTML = `${icon('back')}Quitter`;
         quit.onclick = () => document.getElementById('btn-quit-game')?.click();
         for (const b of [go, opts, quit]) b.dataset.sfx = 'tick';
@@ -1921,6 +1677,8 @@ export default {
     function setupWorld(mapIndex) {
       if (world) return;
       map = MAPS[mapIndex];
+      mover = createMover(map);
+      pred = createPredictor(mover, me);
       world = buildWorld(map, settings.quality, renderer);
       flashLight = new THREE.PointLight(0xffc66b, 0, 9, 2);
       world.scene.add(flashLight);
@@ -1952,7 +1710,7 @@ export default {
       world.scene.add(avatar.root);
       avatar.root.position.set(p.pos[0], p.pos[1], p.pos[2]);
       // Ses shaders sont déjà prêts : le personnage témoin caché (setupWorld) utilise les mêmes.
-      remotes.set(p.id, { ...avatar, id: p.id, snaps: [], alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });
+      remotes.set(p.id, { ...avatar, id: p.id, buf: createRemoteBuffer(), alive: p.alive, last: new THREE.Vector3(...p.pos), speed: 0, protectUntil: 0, crouch: false, pitch: 0 });
       avatar.setDead(!p.alive);
       avatar.setWeapon(loadout(p.cls ?? 0)[0]);
     }
@@ -2025,9 +1783,9 @@ export default {
       for (const p of d.players) {
         info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0, look: p.look, ping: null });
         if (p.id === api.me) {
-          me.pos = [...p.pos];
+          resetSim(me, p.pos);
+          pred?.reset();
           me.prev = null;
-          me.vel = [0, 0, 0];
           me.yaw = p.yaw;
           me.pitch = 0;
           me.seq = p.seq;
@@ -2059,9 +1817,9 @@ export default {
 
     function onSpawn(d) {
       if (d.id === api.me) {
-        me.pos = [...d.pos];
+        resetSim(me, d.pos);
+        pred?.reset();
         me.prev = null;
-        me.vel = [0, 0, 0];
         me.yaw = d.yaw;
         me.pitch = 0;
         me.recoil = 0;
@@ -2074,7 +1832,7 @@ export default {
         me.armor = 0;
         me.powerEnd = 0;
         me.eyeOffset = 0;
-        me.crouch = false; me.crouchK = 0; me.slideT = 0;
+        me.crouchK = 0;
         me.protectUntil = performance.now() + d.protect;
         stopSpectate();
         applyLoadout(d.cls ?? me.cls);
@@ -2087,31 +1845,38 @@ export default {
       r.alive = true;
       r.powerEnd = 0;
       r.setDead(false);
-      r.snaps = [{ t: performance.now(), pos: [...d.pos], yaw: d.yaw, pitch: 0, crouch: false, w: loadout(d.cls ?? 0)[0] }];
+      r.buf.reset();
       r.root.position.set(...d.pos);
       r.root.rotation.y = d.yaw;
       r.protectUntil = performance.now() + d.protect;
     }
 
-    // Horloge des instantanés : on place chaque instantané à l'heure où le serveur l'a fait (et non à
-    // son arrivée), décalée de la latence la plus basse observée. Les paquets qui arrivent groupés
-    // (gigue réseau) ne font donc plus avancer les adversaires par à-coups.
-    let snapOff = null;
+    // Instantanés : chaque position est rangée au numéro de commande du joueur (son propre temps de jeu),
+    // pas à l'heure d'arrivée : la gigue du réseau ne fait plus avancer les adversaires par à-coups.
     function onSnap(d) {
-      let now = performance.now();
-      if (Number.isFinite(d.t)) {
-        const est = now - d.t;
-        snapOff = snapOff == null || est < snapOff ? est : snapOff + (est - snapOff) * 0.02;
-        now = d.t + snapOff;
-      }
-      for (const [id, x, y, z, yaw, pitch, alive, hp, crouch, w] of d.p) {
+      const now = performance.now();
+      for (const [id, x, y, z, yaw, pitch, alive, hp, crouch, w, n] of d.p) {
         if (id === api.me) { if (me.alive && alive) me.hp = hp; continue; }
         const r = remotes.get(id);
         if (!r || !alive) continue;
-        const lastT = r.snaps.length ? r.snaps[r.snaps.length - 1].t : -Infinity;
-        r.snaps.push({ t: Math.max(now, lastT + 1), pos: [x, y, z], yaw, pitch, crouch: crouch === 1, w });
-        if (r.snaps.length > 30) r.snaps.shift();
+        r.buf.push({ n, pos: [x, y, z], yaw, pitch, crouch: crouch === 1, w }, now);
       }
+    }
+
+    // Accusé du serveur : on se réconcilie (repartir de son état, rejouer les commandes en vol). Le code étant le
+    // même des deux côtés, l'écart est nul ; s'il ne l'est pas (commande refusée), il est fondu en 100 ms.
+    function sendInputs() {
+      if (!pred || !me.alive || phase === 'over') return;
+      const { c } = pred.flush();
+      if (c.length) api.send({ a: 'in', s: me.seq, c });
+    }
+    function onAck(d) {
+      const before = [...me.pos];
+      if (!pred.ack(d.n, d.st)) return;
+      const dl = [0, 1, 2].map((i) => me.pos[i] - before[i]);
+      if (Math.hypot(...dl) > 2) { me.prev = null; me.corr = [0, 0, 0]; return; } // trop loin : on y va directement
+      if (me.prev) for (let i = 0; i < 3; i++) me.prev[i] += dl[i];
+      me.corr = (me.corr || [0, 0, 0]).map((v, i) => v - dl[i]);
     }
 
     // Toute modification de la vue ou de la position par un message serveur est tracée (mode debug ?perf).
@@ -2154,7 +1919,7 @@ export default {
           firing = fireQueued = false;
           break;
         }
-        case 'tp': if (d.seq === me.seq) { me.pos = [...d.pos]; me.prev = null; me.vel = [0, 0, 0]; } break;
+        case 'ack': if (d.s === me.seq && pred && me.alive) onAck(d); break;
         case 'hit': showHit(d.head, d.kill); if (phase !== 'warmup' && !WEAPONS[me.weapon]?.melee) stats.hits += 1; break;
         case 'env': {
           world?.env?.(d);
@@ -2255,26 +2020,16 @@ export default {
 
     // ---------- boucle ----------
     function updateRemotes(dt, now) {
-      const t = now - INTERP_MS;
       for (const r of remotes.values()) {
-        const s = r.snaps;
-        if (r.alive && s.length) {
-          let a = s[0], b = s[0];
-          for (let i = s.length - 1; i >= 0; i--) { if (s[i].t <= t) { a = s[i]; b = s[i + 1] || s[i]; break; } }
-          let k = b === a ? 0 : Math.min(1, (t - a.t) / Math.max(1, b.t - a.t));
-          // Instantané en retard : on prolonge le dernier mouvement (100 ms au plus) au lieu de figer l'adversaire.
-          if (b === a && a === s[s.length - 1] && s.length > 1 && t > a.t) {
-            const p0 = s[s.length - 2];
-            if (a.t - p0.t < 250) { b = a; a = p0; k = 1 + Math.min(t - b.t, 100) / Math.max(1, b.t - a.t); }
-          }
-          r.root.position.set(a.pos[0] + (b.pos[0] - a.pos[0]) * k, a.pos[1] + (b.pos[1] - a.pos[1]) * k, a.pos[2] + (b.pos[2] - a.pos[2]) * k);
-          r.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
-          r.pitch = a.pitch + (b.pitch - a.pitch) * k;
+        const v = r.alive ? r.buf.sample(now) : null;
+        if (v) {
+          r.root.position.set(v.pos[0], v.pos[1], v.pos[2]);
+          r.root.rotation.y = v.yaw;
+          r.pitch = v.pitch;
           r.setAim(r.pitch);
-          const near = k < 0.5 ? a : b;
-          r.crouch = near.crouch;
+          r.crouch = v.crouch;
           r.setCrouch(r.crouch);
-          if (near.w != null) r.setWeapon(near.w);
+          if (v.w != null) r.setWeapon(v.w);
         }
         const dx = r.root.position.x - r.last.x, dz = r.root.position.z - r.last.z;
         r.speed += (Math.hypot(dx, dz) / Math.max(dt, 1e-3) - r.speed) * Math.min(1, dt * 10);
@@ -2559,11 +2314,14 @@ export default {
       physAcc = Math.min(physAcc + dt, FIXED_DT * 4);
       while (physAcc >= FIXED_DT) {
         if (me.prev) { me.prev[0] = me.pos[0]; me.prev[1] = me.pos[1]; me.prev[2] = me.pos[2]; } else me.prev = [...me.pos];
+        me.snapY = 0;
         physics(FIXED_DT);
+        if (me.prev) me.prev[1] += me.snapY; // marche franchie : pas d'interpolation à travers (la caméra la lisse)
         physAcc -= FIXED_DT;
       }
       const al = physAcc / FIXED_DT, pv = me.prev || me.pos;
-      for (let i = 0; i < 3; i++) me.rpos[i] = pv[i] + (me.pos[i] - pv[i]) * al;
+      if (me.corr) { const k = Math.exp(-dt / 0.1); for (let i = 0; i < 3; i++) me.corr[i] *= k; }
+      for (let i = 0; i < 3; i++) me.rpos[i] = pv[i] + (me.pos[i] - pv[i]) * al + (me.corr ? me.corr[i] : 0);
 
       const w = W();
       updateReload(now);
@@ -2661,7 +2419,7 @@ export default {
 
     sendTimer = setInterval(() => {
       if (!world || !me.alive || phase === 'over') return;
-      if (!(performance.now() < (me.holdSend || 0))) api.send({ a: 'st', s: me.seq, p: me.pos.map((v) => +v.toFixed(3)), y: +(me.yaw + me.recoilYaw).toFixed(4), pi: +(me.pitch + me.recoil).toFixed(4), c: me.crouch ? 1 : 0, w: me.weapon });
+      sendInputs();
     }, SEND_MS);
 
     // ---------- entrées ----------
@@ -2675,7 +2433,7 @@ export default {
       if (e.repeat && k !== 'f' && k !== 'b' && k !== 'l' && k !== 'r') { keys[k] = true; return; }
       if (lo.isOpen) { if (k === 'class' && !e.repeat) lo.close('game'); return; } // B : retour au jeu
       if (k === 'class') { if (phase !== 'over' && !e.repeat) openLoadout(); return; }
-      if (k === 'jump') me.jumpBuf = MOVE.jumpBuffer;
+      if (k === 'jump') jumpPress = true;
       if (k === 'reload') startReload(performance.now());
       if (k === 'inspect' && locked) startInspect();
       if (k === 'w1' || k === 'w2' || k === 'w3') selectSlot(Number(k[1]) - 1);
@@ -2686,41 +2444,25 @@ export default {
       const k = KEYS[e.code];
       if (k) keys[k] = false;
     };
-    // Souris. L'événement ne fait qu'additionner les déplacements bruts ; la boucle d'affichage les applique
-    // à la vue une fois par frame (applyLook), juste avant la physique. Le serveur ne touche jamais aux angles.
-    // Filtre de pics : un déplacement est suspect s'il dépasse de loin ce que la vitesse récente de la souris
-    // permet sur l'intervalle écoulé. Il est mis de côté un instant : si l'événement suivant va dans le même
-    // sens, c'était un vrai mouvement rapide et il est appliqué ; sinon c'était un saut parasite et il est jeté.
-    let lookDX = 0, lookDY = 0, mouseRate = 0, mouseTs = 0, skipFirst = false;
-    let heldDX = 0, heldDY = 0, heldAt = 0;
-    const SPIKE_MIN = 600; // comptes en un seul événement
+    // Souris brute : chaque déplacement est additionné tel quel et appliqué à la vue une fois par image
+    // (applyLook), juste avant la physique ; ni lissage, ni retard. Seul un saut physiquement impossible est
+    // jeté (voir createMouse). Le serveur ne touche jamais aux angles.
+    const mouse = createMouse();
     function feedMouse(dx, dy, ts) {
-      if (skipFirst) { skipFirst = false; return; } // premier événement après la capture : delta parasite connu
-      const gap = Math.min(1000, Math.max(1, mouseTs ? ts - mouseTs : 16));
-      mouseTs = ts;
-      const mag = Math.max(Math.abs(dx), Math.abs(dy));
-      if (heldAt) {
-        const hm = Math.max(Math.abs(heldDX), Math.abs(heldDY));
-        if (dx * heldDX + dy * heldDY > 0 && mag > hm * 0.1) { lookDX += heldDX; lookDY += heldDY; mouseRate = hm / 16; }
-        else perf.stats.rejected++;
-        heldAt = 0;
-      }
-      if (mag > Math.max(SPIKE_MIN, mouseRate * gap * 8)) { heldDX = dx; heldDY = dy; heldAt = ts || 1; return; }
-      mouseRate += (mag / gap - mouseRate) * 0.3;
-      lookDX += dx;
-      lookDY += dy;
+      const r = mouse.rejected;
+      mouse.feed(dx, dy, ts);
+      if (mouse.rejected !== r) perf.stats.rejected++;
     }
-    function applyLook(now) {
-      if (heldAt && now - heldAt > 60) { heldAt = 0; perf.stats.rejected++; } // pic isolé, rien après : jeté
+    function applyLook() {
+      const [lookDX, lookDY] = mouse.take();
       if (!lookDX && !lookDY) return;
       const s = BASE_SENS * settings.sens * (1 + (settings.adsSens * (W().scope && me.adsK > 0.9 ? 0.45 : 1) - 1) * me.adsK);
       me.yaw -= lookDX * s;
       me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - lookDY * s * (settings.invertY ? -1 : 1)));
       mouseDX += lookDX;
       mouseDY += lookDY;
-      lookDX = lookDY = 0;
     }
-    function resetMouse() { lookDX = lookDY = mouseRate = mouseTs = heldAt = 0; }
+    function resetMouse() { mouse.take(); mouse.reset(); }
     const onMouseMove = (e) => {
       if (!locked) return;
       const dx = e.movementX || 0, dy = e.movementY || 0;
@@ -2752,7 +2494,7 @@ export default {
     const onLockChange = () => {
       locked = document.pointerLockElement === canvas;
       resetMouse();
-      skipFirst = locked; // le navigateur envoie parfois un grand déplacement juste après la capture
+      if (locked) mouse.skipNext(); // le navigateur envoie parfois un grand déplacement juste après la capture
       menu.classList.toggle('hidden', locked);
       if (!locked) { firing = firing2 = fireQueued = false; for (const k in keys) keys[k] = false; }
       renderMenu();
@@ -2787,7 +2529,7 @@ export default {
     if (TEST) {
       window.__fps = {
         me, remotes, keys, lock, camera, perf, openMenu, chooseClass, selectSlot, startInspect, settings, views,
-        scene: () => world.scene, rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { me.holdSend = performance.now() + (Math.hypot(p[0] - me.pos[0], p[2] - me.pos[2]) / 25) * 1000 + 300; me.pos = [...p]; me.prev = null; me.vel = [0, 0, 0]; }, // test : le serveur accepte le saut une fois le délai écoulé
+        scene: () => world.scene, rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { sendInputs(); api.send({ a: 'tp', p }); resetSim(me, p); pred.reset(); me.prev = null; }, // serveur lancé avec FPS_TEST=1 seulement
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
         setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },

@@ -15,21 +15,6 @@ hydrateIcons();
 for (const id of ['home', 'lobby', 'modal']) bindSounds(document.getElementById(id));
 bindSounds(document.querySelector('.game-bar'));
 
-// Pictogrammes des jeux (traits simples, pas d'emoji)
-const ICONS = {
-  cartes: '<svg viewBox="0 0 32 32"><rect x="5" y="7" width="13" height="19" rx="2" transform="rotate(-10 11 16)"/><rect x="14" y="6" width="13" height="19" rx="2" transform="rotate(8 20 15)"/></svg>',
-  bombe: '<svg viewBox="0 0 32 32"><circle cx="14" cy="19" r="9"/><path d="M19.5 12.5q3-6 8-5"/><path d="M27 3v2M30 6h-2M29.5 3.5l-1.2 1.2"/></svg>',
-  course: '<svg viewBox="0 0 32 32"><path d="M7 28V5"/><path d="M7 6h18l-4 5 4 5H7"/></svg>',
-  fps: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/><path d="M16 3v7M16 22v7M3 16h7M22 16h7"/></svg>',
-};
-// Vignettes animées de l'accueil (SVG + CSS, aucune image) : l'animation tourne sur le jeu choisi et au survol
-const THUMBS = {
-  cartes: '<svg viewBox="0 0 80 52"><g class="th-fan"><rect class="th-c1" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c2" x="31" y="9" width="19" height="28" rx="3"/><rect class="th-c3" x="31" y="9" width="19" height="28" rx="3"/></g><circle class="th-dot" cx="40.5" cy="23" r="5"/><rect class="th-pile" x="6" y="30" width="14" height="19" rx="2"/><rect class="th-pile2" x="61" y="30" width="14" height="19" rx="2"/></svg>',
-  bombe: '<svg viewBox="0 0 80 52"><g class="th-bomb"><circle cx="34" cy="31" r="14"/><circle class="th-shine" cx="29" cy="26" r="3.5"/><path class="th-neck" d="M41.3 12.8L47 16.8L43.6 21.8L37.8 17.7Z"/><path class="th-fuse" d="M44 15q6-10 14-8"/></g><g class="th-spark"><path d="M58 3v8M54 7h8M55 4l6 6M61 4l-6 6"/></g><g class="th-bubble"><rect x="52" y="30" width="24" height="15" rx="5"/><text x="64" y="41.5">OU</text></g></svg>',
-  course: '<svg viewBox="0 0 80 52"><rect class="th-sky" width="80" height="26"/><path class="th-hill" d="M0 26l14-10 12 7 14-12 16 11 10-6 14 10z"/><rect class="th-road" y="26" width="80" height="26"/><g class="th-dash"><rect x="0" y="37" width="10" height="3" rx="1.5"/><rect x="24" y="37" width="10" height="3" rx="1.5"/><rect x="48" y="37" width="10" height="3" rx="1.5"/><rect x="72" y="37" width="10" height="3" rx="1.5"/><rect x="96" y="37" width="10" height="3" rx="1.5"/></g><g class="th-kart"><rect class="th-body" x="26" y="29" width="26" height="9" rx="3"/><rect class="th-seat" x="33" y="23" width="8" height="8" rx="2"/><circle class="th-wheel" cx="31" cy="40" r="4.5"/><circle class="th-wheel" cx="48" cy="40" r="4.5"/></g><g class="th-speed"><path d="M6 30h12M2 35h10M8 44h12"/></g></svg>',
-  fps: '<svg viewBox="0 0 80 52"><rect class="th-wall" x="4" y="34" width="72" height="14" rx="2"/><g class="th-target th-t1"><circle cx="20" cy="24" r="8"/><circle cx="20" cy="24" r="4"/></g><g class="th-target th-t2"><circle cx="60" cy="22" r="8"/><circle cx="60" cy="22" r="4"/></g><g class="th-aim"><circle cx="40" cy="24" r="7"/><path d="M40 13v6M40 29v6M29 24h6M45 24h6"/></g></svg>',
-};
-const thumb = (id) => { const t = el('span', 'thumb th-' + id + ' c-' + GAMES[id].color); t.innerHTML = THUMBS[id]; t.setAttribute('aria-hidden', 'true'); return t; };
 const GAMES = {
   // partie rapide : 2 à 8 (pas d'ordinateurs) ; partie privée : 1 à 8, contre l'ordinateur si on veut (priv)
   cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
@@ -104,10 +89,10 @@ function show(screen) {
     const end = (e) => { if (e.target !== sc) return; sc.classList.remove('screen-in'); sc.removeEventListener('animationend', end); };
     sc.addEventListener('animationend', end);
   }
-  if (screen === 'home') lobbySeen = null; // de retour à l'accueil : le prochain salon repart de zéro
+  if (screen === 'home') { lobbySeen = null; document.body.dataset.game = picked; } // de retour à l'accueil : le prochain salon repart de zéro
   for (const id of ['home', 'lobby', 'game']) $(id).classList.toggle('hidden', id !== screen);
   document.body.classList.toggle('in-game', screen === 'game');
-  $('btn-home').classList.toggle('hidden', screen === 'game');
+  $('btn-home').classList.toggle('hidden', screen !== 'lobby'); // l'accueil a son propre en-tête
 }
 
 // Petite fenêtre de choix : actions = [{ label, cls, fn, disabled, note }]
@@ -129,7 +114,6 @@ function ask(title, text, actions) {
 }
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').classList.add('hidden'); });
-const icon = (id) => { const i = el('span', 'gico c-' + GAMES[id].color); i.innerHTML = ICONS[id]; return i; };
 
 // ---------- venue de l'accueil de l'Arène (arene.html) ----------
 // #arene-jouer : partie rapide · #arene-mode : partie privée réglée sur l'Arène (mode + carte) · #arene-code-12345 : rejoindre
@@ -155,7 +139,7 @@ let openTab = () => {};
 function step(name) {
   $('step-name').classList.toggle('hidden', name !== 'name');
   $('step-play').classList.toggle('hidden', name !== 'play');
-  $('me-chip').classList.toggle('hidden', name !== 'play');
+  for (const id of ['me-chip', 'home-tabs']) $(id).classList.toggle('hidden', name !== 'play');
   if (name === 'play') {
     const p = localStorage.getItem('pseudo') || '';
     $('hello-name').textContent = p;
@@ -191,7 +175,7 @@ function pseudo() {
 }
 
 // Onglets
-const tabList = $('step-play').querySelector('.tabs');
+const tabList = $('home-tabs');
 bindTabs(tabList, (id) => {
   for (const pg of document.querySelectorAll('.tab-page')) pg.classList.toggle('hidden', pg.dataset.page !== id);
 });
@@ -204,40 +188,116 @@ const TOUCH_ONLY = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-
 const offHere = (id) => TOUCH_ONLY && PC_ONLY.has(id);
 const PC_ONLY_MSG = (id) => `${id === 'fps' ? 'L’Arène' : GAMES[id].name} se joue au clavier et à la souris\u00a0: ouvre le site sur un ordinateur.`;
 
-// Jouer : on choisit un jeu, puis le gros bouton lance une partie rapide
+// Jouer : carrousel en arc, le jeu du milieu est le jeu choisi ; sa couleur teinte toute la scène
 let picked = GAMES[localStorage.getItem('site-game')] && !offHere(localStorage.getItem('site-game')) ? localStorage.getItem('site-game') : 'cartes';
 const picks = {};
+const ORDER = Object.keys(GAMES);
+const PLAY_LABEL = { cartes: 'Jouer à Chromo', bombe: 'Jouer à Bombe à mots', course: 'Jouer à Turbo', fps: 'Entrer dans l’Arène' };
+let swapTimer = 0;
+let objs = null; // objets 3D de l'accueil (chargés plus bas)
+function placeCards() {
+  const n = ORDER.length, w = picks[picked].offsetWidth || 440, cur = ORDER.indexOf(picked);
+  ORDER.forEach((id, i) => {
+    let o = i - cur;
+    if (o > n / 2) o -= n;
+    if (o < -n / 2 + 1) o += n; // 4 jeux : un à gauche, deux à droite (le dernier passe derrière)
+    const a = Math.abs(o), b = picks[id];
+    b.style.transform = `translate3d(${o * w * 0.92}px, ${-a * 10}px, ${-a * w * 0.8}px) rotateY(${-o * 28}deg) rotateZ(${o === 0 ? -3 : o * 3}deg) rotateX(6deg)`;
+    b.style.zIndex = 10 - a;
+    b.classList.toggle('is-side', o !== 0);
+    b.classList.toggle('is-far', a > 1);
+  });
+}
 function pick(id) {
   picked = id;
   localStorage.setItem('site-game', id);
+  document.body.dataset.game = id;
   for (const [k, b] of Object.entries(picks)) { b.setAttribute('aria-checked', k === id); b.tabIndex = k === id ? 0 : -1; }
-  $('play-sub').textContent = id === 'fps' ? 'Arène · son propre menu' : 'Partie rapide · ' + GAMES[id].name;
+  placeCards();
+  objs?.show(id);
+  $('game-track').style.setProperty('--pos', ORDER.indexOf(id) / (ORDER.length - 1));
+  $('play-label').textContent = PLAY_LABEL[id];
+  $('play-sub').textContent = id === 'fps' ? 'L’Arène a son propre menu : modes, cartes et personnage.' : 'Partie rapide : tu rejoins une partie ouverte, ou une nouvelle s’ouvre.';
+  const h = $('game-name');
+  clearTimeout(swapTimer);
+  h.classList.add('is-out');
+  swapTimer = setTimeout(() => { h.textContent = GAMES[id].name; $('game-desc').textContent = GAMES[id].desc; h.classList.remove('is-out'); }, h.textContent ? 220 : 0);
 }
-for (const [id, g] of Object.entries(GAMES)) {
-  const b = el('button', 'pick');
+function stepGame(d) {
+  const ids = ORDER.filter((id) => !offHere(id));
+  pick(ids[(ids.indexOf(picked) + d + ids.length) % ids.length]);
+}
+for (const id of ORDER) {
+  const b = el('button', 'ring-card');
   b.setAttribute('role', 'radio');
-  b.append(thumb(id), el('b', null, g.name), el('span', null, g.players + ' joueurs' + (offHere(id) ? ' · sur ordinateur' : '')));
+  b.setAttribute('aria-label', GAMES[id].name + (offHere(id) ? ', sur ordinateur' : ''));
+  b.innerHTML = `<span class="ring-face" style="background-image:url(img/home/${id}.jpg)"></span>`;
   if (offHere(id)) {
     b.classList.add('is-off');
     b.setAttribute('aria-disabled', 'true');
     b.onclick = () => toast(PC_ONLY_MSG(id), 4000);
   } else {
-    b.onclick = () => pick(id);
-    b.ondblclick = () => $('btn-play').click();
+    b.onclick = () => { if (!dragged && id !== picked) pick(id); };
   }
   picks[id] = b;
   $('quick-list').append(b);
 }
-$('quick-list').addEventListener('keydown', (e) => {
-  const ids = Object.keys(GAMES).filter((id) => !offHere(id));
-  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (!d) return;
+$('game-prev').onclick = () => stepGame(-1);
+$('game-next').onclick = () => stepGame(1);
+// flèches gauche/droite n'importe où sur l'accueil (sauf dans un champ ou un panneau ouvert)
+addEventListener('keydown', (e) => {
+  const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!d || $('home').classList.contains('hidden') || e.target.closest('input, [role="tab"], .studio-drawer')) return;
   e.preventDefault();
-  const id = ids[(ids.indexOf(picked) + d + ids.length) % ids.length];
-  pick(id);
-  picks[id].focus();
+  stepGame(d);
+  if (e.target.closest('#quick-list')) picks[picked].focus();
 });
+// glisser à la souris sur la scène
+let dragX = null, dragged = false;
+$('quick-list').addEventListener('pointerdown', (e) => { dragX = e.clientX; dragged = false; });
+addEventListener('pointerup', (e) => {
+  if (dragX !== null && Math.abs(e.clientX - dragX) > 40) { dragged = true; stepGame(e.clientX < dragX ? 1 : -1); } // le clic qui suit est ignoré
+  dragX = null;
+});
+addEventListener('resize', placeCards);
 pick(picked);
+
+// objet 3D du jeu sur le socle (chargé après l'accueil ; sinon, la capture du jeu reste affichée)
+if (!getPref('eco') && document.createElement('canvas').getContext('webgl2')) {
+  import('./home-objects.js').then(({ mountObjects }) => {
+    objs = mountObjects($('home-obj'), { still: getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches });
+    objs.show(picked);
+    $('home').classList.add('has-3d');
+  }).catch((e) => console.warn('objets 3D indisponibles', e));
+}
+
+// préchargement, une fois par visite : le logo se remplit pendant que les images arrivent ET que le serveur répond
+// (hébergement gratuit : il peut dormir 30 à 60 s ; c'est ce même écran qui fait patienter, pas la carte d'attente)
+let loadBusy = false;
+(function studioLoad() {
+  const L = $('studio-load');
+  if (sessionStorage.getItem('seen-load') || getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  sessionStorage.setItem('seen-load', '1');
+  L.classList.remove('hidden');
+  loadBusy = true;
+  let p = 0, assets = false;
+  const t0 = Date.now();
+  const imgs = ORDER.map((id) => { const i = new Image(); i.src = `img/home/${id}.jpg`; return i.decode().catch(() => {}); });
+  Promise.all([document.fonts.ready, ...imgs]).then(() => { assets = true; });
+  const t = setInterval(() => {
+    const s = (Date.now() - t0) / 1000;
+    const online = net.isConnected() || s > 75; // au-delà, on laisse la carte d'attente prendre le relais
+    const cap = !assets ? 60 : online ? 100 : 60 + 35 * (1 - Math.exp(-s / 25)); // serveur endormi : avance lentement
+    p = Math.min(cap, p + 2 + Math.random() * 4);
+    $('load-pct').textContent = Math.round(p) + ' %';
+    $('load-mark').style.setProperty('--p', p * 1.3 - 25 + '%');
+    $('load-sub').textContent = assets && !online && s > 2 ? `Le serveur se réveille… ${Math.floor(s)} s` : '';
+    if (p >= 100) {
+      clearInterval(t);
+      setTimeout(() => { L.classList.add('is-done'); loadBusy = false; if (!net.isConnected() && wake.since) showWake(); }, 200);
+    }
+  }, 50);
+})();
 $('btn-play').onclick = () => {
   const name = pseudo();
   if (!name) return;
@@ -256,6 +316,23 @@ for (const [id, k] of [['o-reduce', 'reduce'], ['o-eco', 'eco'], ['o-cb', 'cb']]
   $(id).checked = getPref(k);
   $(id).onchange = () => setPref(k, $(id).checked);
 }
+
+$('btn-to-join').onclick = () => { openTab('amis'); $('code').focus(); };
+for (const x of document.querySelectorAll('#home [data-close]')) x.onclick = () => openTab('jouer');
+$('home').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.closest('.studio-drawer')) openTab('jouer'); });
+function showSound() {
+  const on = vol.value > 0;
+  $('btn-sound').setAttribute('aria-pressed', on);
+  $('snd-label').textContent = on ? 'Son' : 'Muet';
+}
+let volBefore = vol.value > 0 ? vol.value : 60;
+$('btn-sound').onclick = () => {
+  if (vol.value > 0) volBefore = vol.value;
+  vol.value = vol.value > 0 ? 0 : volBefore;
+  vol.dispatchEvent(new Event('input'));
+};
+vol.addEventListener('input', showSound);
+showSound();
 
 $('btn-create').onclick = () => {
   const name = pseudo();
@@ -392,6 +469,7 @@ function renderLobby() {
   const fresh = lobbyArrivals(r);
   const isHost = r.hostId === state.me;
   const arena = r.gameId === 'fps';
+  document.body.dataset.game = r.gameId; // la scène prend la couleur du jeu choisi dans le salon
   $('lobby').classList.toggle('is-arena', arena);
   $('btn-home').classList.toggle('hidden', arena); // le salon de l'Arène a son propre bouton retour
   $('salon').classList.toggle('hidden', !arena);
@@ -408,7 +486,11 @@ function renderLobby() {
     salon.render(r, state.me);
     return;
   }
-  $('lobby-code').replaceChildren(...[...r.code].map((d) => el('span', null, d)));
+  $('lobby-code').replaceChildren(...[...r.code].map((d) => el('kbd', null, d)));
+  const cur = (!r.public && GAMES[r.gameId].priv) || GAMES[r.gameId];
+  $('lobby-shot').style.backgroundImage = `url(img/home/${r.gameId}.jpg)`;
+  $('lobby-game-name').textContent = GAMES[r.gameId].name;
+  $('lobby-game-desc').textContent = `${cur.desc} ${cur.players} joueurs.`;
   $('lobby-kind').textContent = r.public ? 'Partie rapide · ouverte à tous' : 'Partie privée · donne le code à tes potes';
   $('player-count').textContent = `(${r.players.length}/8)`;
 
@@ -429,12 +511,16 @@ function renderLobby() {
 
   const gl = $('game-list');
   gl.replaceChildren();
+  gl.classList.toggle('hidden', r.public); // partie rapide : le jeu est fixé, la scène suffit
   for (const [id, g] of Object.entries(GAMES)) {
     if (r.public && r.gameId !== id) continue; // partie rapide : le jeu est fixé
     const card = el('button', 'game-card' + (r.gameId === id ? ' selected' : '') + (offHere(id) ? ' is-off' : ''));
     card.disabled = !isHost || r.public;
     const t = (!r.public && g.priv) || g; // textes du salon privé (ordinateurs possibles) ou de la partie rapide
-    card.append(icon(id), el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : t.players + ' joueurs'), el('span', 'desc', t.desc));
+    const shot = el('span', 'gc-shot');
+    shot.style.backgroundImage = `url(img/home/${id}.jpg)`;
+    card.append(shot, el('b', null, g.name), el('span', 'players', offHere(id) ? 'sur ordinateur' : t.players + ' joueurs'));
+    card.title = t.desc;
     card.onclick = () => net.send({ t: 'select', gameId: id });
     if (offHere(id)) { // grisée mais appuyable : un appui explique pourquoi
       card.setAttribute('aria-disabled', 'true');
@@ -690,6 +776,7 @@ net.onStatus((s) => {
   }
   // connexion en cours : la carte n'apparaît que si ça tarde (ou tout de suite si une action attend)
   if (!wake.since) wake.since = Date.now();
+  if (loadBusy && !wake.pending) return; // l'écran de chargement fait déjà patienter
   if (wake.shown || wake.pending) showWake();
   else if (!wake.timer) wake.timer = setTimeout(() => { wake.timer = 0; showWake(); }, 1500); // chaque nouvel essai ne relance pas l'attente
 });

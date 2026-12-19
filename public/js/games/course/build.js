@@ -211,7 +211,7 @@ function makeTextures(th, fancy) {
     g.fillStyle = '#1d2a6b'; g.fillRect(0, 0, 1024, 128);
     for (let x = 0; x < 64; x++) for (let y = 0; y < 2; y++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 16, y * 16, 16, 16); g.fillRect(x * 16, 96 + y * 16, 16, 16); }
     g.fillStyle = '#ffd23f';
-    g.font = '700 64px Fredoka, system-ui, sans-serif';
+    g.font = '700 64px Archivo, system-ui, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('DÉPART · ARRIVÉE', 512, 66);
     T.banner = tex(c);
@@ -316,8 +316,8 @@ function makeTextures(th, fancy) {
     g.fillStyle = '#1e6bff'; g.fillRect(8, 48, 240, 160);
     g.fillStyle = '#fff';
     g.beginPath(); g.moveTo(60, 120); g.lineTo(150, 120); g.lineTo(150, 92); g.lineTo(200, 135); g.lineTo(150, 178); g.lineTo(150, 150); g.lineTo(60, 150); g.closePath(); g.fill();
-    g.font = '700 30px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('RACCOURCI', 128, 82);
-    g.font = '600 22px Fredoka, system-ui, sans-serif'; g.fillStyle = '#ffd23f'; g.fillText('risqué !', 128, 200);
+    g.font = '700 30px Archivo, system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('RACCOURCI', 128, 82);
+    g.font = '600 22px Archivo, system-ui, sans-serif'; g.fillStyle = '#ffd23f'; g.fillText('risqué !', 128, 200);
   });
   // Halo (soleil, lune, lampadaires)
   {
@@ -345,7 +345,7 @@ function makeTextures(th, fancy) {
       g2.fillStyle = '#0b0b16'; g2.fillRect(0, 0, 256, 96);
       const col = ['#ff2fa8', '#2ff3ff', '#ffd23f', '#9b7bff'][i];
       g2.strokeStyle = col; g2.lineWidth = 6; g2.strokeRect(6, 6, 244, 84);
-      g2.fillStyle = col; g2.font = '700 44px Fredoka, system-ui, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+      g2.fillStyle = col; g2.font = '700 44px Archivo, system-ui, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
       g2.fillText(txt, 128, 50);
       return tex(c2);
     });
@@ -1722,7 +1722,7 @@ export function buildCar(color, number = '', opts = {}) {
     const [c, g] = canvas(128);
     g.fillStyle = '#f3f1ea'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill();
     g.lineWidth = 8; g.strokeStyle = '#15161c'; g.stroke();
-    g.fillStyle = '#15161c'; g.font = '700 78px Rajdhani, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#15161c'; g.font = '700 78px Archivo, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(String(number), 64, 70);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const nm = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.6 });
@@ -1923,7 +1923,7 @@ function blobTexture() {
 // Étiquette avec le pseudo au-dessus des autres voitures.
 export function nameTag(name, color) {
   const [c, g] = canvas(256, 64);
-  g.font = '600 30px Fredoka, system-ui, sans-serif';
+  g.font = '600 30px Archivo, system-ui, sans-serif';
   const w = Math.min(244, g.measureText(name).width + 36);
   g.fillStyle = 'rgba(10,11,24,0.72)';
   g.beginPath(); g.roundRect(128 - w / 2, 10, w, 44, 22); g.fill();

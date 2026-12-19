@@ -50,13 +50,15 @@ const fmt = (ms) => { const s = ms / 1000; return `${Math.floor(s / 60)}:${(s % 
 const F_BOOST = 8, F_SHIELD = 16, F_SPIN = 32, F_MEGA = 128;
 
 export class CourseGame {
-  constructor(room, ids) {
+  constructor(room, ids, options = {}) {
     this.room = room;
     this.playerIds = [...ids];
     this.phase = 'vote';
     this.t0 = Date.now();
     this.votes = {};
-    this.botCount = Math.max(0, Math.min(MAX_KARTS - ids.length, DEFAULT_KARTS - ids.length));
+    // contre-la-montre (lot 3.6) : seul, sans ordinateurs ni objets ; les tours se comptent comme d'habitude
+    this.chrono = options.chrono === '1' && ids.length === 1;
+    this.botCount = this.chrono ? 0 : Math.max(0, Math.min(MAX_KARTS - ids.length, DEFAULT_KARTS - ids.length));
     this.botLevel = 'normal'; // niveau de l'ordinateur (BOT_LEVELS), choisi par l'hôte au vote
     this.track = null; // indice du circuit
     this.trk = null; // circuit construit (géométrie)
@@ -112,7 +114,8 @@ export class CourseGame {
       votes: this.votes,
       bots: this.botCount,
       level: this.botLevel,
-      maxBots: MAX_KARTS - this.playerIds.length,
+      maxBots: this.chrono ? 0 : MAX_KARTS - this.playerIds.length,
+      chrono: this.chrono,
       host: this.room.hostId,
       names: Object.fromEntries(this.playerIds.map((p) => [p, this.room.nameOf(p)])),
     };
@@ -190,6 +193,7 @@ export class CourseGame {
       type: 'init',
       track: this.track,
       laps: LAPS,
+      chrono: this.chrono,
       grid: this.grid,
       bots: [...this.bots.keys()],
       names: Object.fromEntries(this.grid.map((p) => [p, this.nameOf(p)])),
@@ -338,7 +342,7 @@ export class CourseGame {
         this.votes[id] = k;
         this.sendVote();
         this.checkVotes();
-      } else if (d.a === 'bots' && id === this.room.hostId) {
+      } else if (d.a === 'bots' && id === this.room.hostId && !this.chrono) {
         const n = Number.isInteger(d.n) ? Math.max(0, Math.min(MAX_KARTS - this.playerIds.length, d.n)) : null;
         if (n === null) return;
         this.botCount = n;
@@ -354,7 +358,7 @@ export class CourseGame {
     if (!h) return;
     if (d.a === 'pos' || d.a === 'finish') { this.onPos(id, h, d); return; }
     if (d.a === 'pause') { this.setPause(!!d.on); return; }
-    if (Date.now() < this.startAt || this.isFinished(id)) return;
+    if (Date.now() < this.startAt || this.isFinished(id) || this.chrono) return; // contre-la-montre : aucun objet
     // Objets des cubes surprise : le serveur vérifie la cadence et la position du kart.
     if (d.a === 'oil') {
       const x = num(d.x, -1e5, 1e5), y = num(d.y, -1e5, 1e5);

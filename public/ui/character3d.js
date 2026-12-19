@@ -17,24 +17,24 @@ export function mountCharacter(canvas, { name, look, still = false, lowPower = f
   const target = new THREE.Vector3(0, 1.08, 0);
 
   // Lumières : douce de face (on voit bien les couleurs choisies) + contre-jours rose et cyan
-  scene.add(new THREE.HemisphereLight(0xe6dcff, 0x3a1a70, 1.6));
+  scene.add(new THREE.HemisphereLight(0xe4e6ee, 0x1a1a1f, 1.6));
   const key = new THREE.DirectionalLight(0xfff4e6, 2.4);
   key.position.set(-2, 3.5, -4);
   scene.add(key);
-  const rimPink = new THREE.DirectionalLight(0xff3d9a, 2.4);
+  const rimPink = new THREE.DirectionalLight(0xffffff, 1.6);
   rimPink.position.set(3, 2.5, 3);
   scene.add(rimPink);
-  const rimCyan = new THREE.DirectionalLight(0x19cfff, 2.2);
+  const rimCyan = new THREE.DirectionalLight(0x22b5c9, 2.2);
   rimCyan.position.set(-3.5, 1.5, 2.5);
   scene.add(rimCyan);
 
   // Socle
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.18, 48), new THREE.MeshStandardMaterial({ color: 0x3a1a8c, roughness: 0.45 }));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.18, 48), new THREE.MeshStandardMaterial({ color: 0x1c1c21, roughness: 0.4, metalness: 0.3 }));
   base.position.y = -0.09;
   scene.add(base);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.02, 48), new THREE.MeshStandardMaterial({ color: 0x5b2fd6, roughness: 0.35, emissive: 0x2a0e70, emissiveIntensity: 0.6 }));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.02, 48), new THREE.MeshStandardMaterial({ color: 0x2c2c33, roughness: 0.3, metalness: 0.2 }));
   scene.add(top);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.025, 8, 80), new THREE.MeshBasicMaterial({ color: 0x19cfff, transparent: true, opacity: 0.85 }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.025, 8, 80), new THREE.MeshBasicMaterial({ color: 0x22b5c9, transparent: true, opacity: 0.85 }));
   ring.rotation.x = Math.PI / 2;
   scene.add(ring);
 

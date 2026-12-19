@@ -1,5 +1,65 @@
 # Journal de progression — nuit Arène + voiture
 
+## ☀️ Bilan du réveil — nuit du 18 au 19/12/2026 (à lire en premier)
+
+Tout est poussé sur GitHub. Rien sur `main`, aucun déploiement Render, aucun force-push.
+Ce bilan est sur la branche `refonte-moteur-arene` (la plus récente, elle contient aussi tout `refonte-da`).
+
+### Fait
+
+**Branche `refonte-da` — fin du lot 3**
+
+| Commit | Étape | Vérifié |
+|---|---|---|
+| `ab28447` | 3.6 Turbo : contre-la-montre avec fantôme (seul, sans ordinateurs ni objets, 3 tours, meilleur tour rejoué en kart translucide ; le serveur compte toujours les tours) | npm test ✅ · feel : déterminisme 0,00 m (30/60/144 i/s) · diag : 0 faux positif anti-triche, 0 kart coincé |
+| `039cb44` | 3.8 Station Fantôme : habillage « céramique de nuit » (couleurs, carrelage, panneaux, éclairage) | empreinte SHA-256 de la géométrie + 400 rayons de tir identiques avant/après · captures `docs/lot3/station-avant.jpg` / `station-apres.jpg` |
+
+3.9 (ordinateurs de l'Arène) : pas commencé, comme demandé.
+
+**Branche `refonte-moteur-arene` — créée depuis `refonte-da` (pour comparer ou revenir en arrière)**
+
+| Commit | Étape |
+|---|---|
+| `892cb05` | Déplacement extrait dans `fps/move.js`, le MÊME code dans le navigateur et sur le serveur (0 différence avec l'ancien code sur 262 500 pas). |
+| `f0ad4fc` | Banc de mesure `npm run bench-arene` + audit chiffré ; escaliers sans creux de caméra. |
+| `091262e` | Serveur autoritaire + prédiction/réconciliation ; autres joueurs sur leur horloge de pas ; souris brute ; test navigateur avec latence. |
+| `d03f6fa` | Calculs identiques au bit près navigateur/serveur (Node et Chromium arrondissent `Math.sin/cos` différemment : trouvé par le test sous charge, corrigé). |
+| `ddec246` | Tableau avant/après, courbe et capture dans `docs/moteur-arene/`. |
+
+### Mesures avant → après (détail : `docs/moteur-arene/README.md`)
+
+| | Avant | Après |
+|---|---|---|
+| Autres joueurs : irrégularité de vitesse (50/100/150 ms) | 37 / 41 / 40 % | 2,3 / 2,4 / 2,5 % |
+| Autres joueurs : pire à-coup | 95 / 149 / 120 % | 7,8 / 9,4 / 7,8 % |
+| Escalier : la caméra redescend (60/144/240 i/s) | 12 / 25 / 27 cm | 0,6 / 0,3 / 0,2 cm |
+| Souris : geste brusque retardé | 16,7 ms (1 évt sur 3) | 0 |
+| Joueur local : corrections visibles à 50–150 ms (vrai navigateur) | — | 0 |
+| Triche : mur fin traversé / horloge ×2 | accepté / 201 % | impossible / 103 % |
+| Caméra en course 60/144/240 i/s · joueurs coincés (7 cartes) | 0 % · 0 | 0 % · 0 |
+
+### Choix faits cette nuit
+
+Liste complète dans la rubrique « Choix faits cette nuit » plus bas. En bref : pas de Rapier (cartes = boîtes et
+pentes, collisions maison exactes et identiques navigateur/serveur) ; accélération/friction/contrôle en l'air NON
+retouchés (déjà le modèle des moteurs de tir classiques, et changer la sensation sans ton essai était risqué) ;
+autres joueurs 110 ms dans le passé ; budget de 60 commandes/s ; téléportation de test seulement avec `FPS_TEST=1`.
+
+### Pas vérifié
+
+- Fluidité réelle sur une vraie carte graphique et un écran 144/240 Hz (ici : rendu logiciel, quelques images/s) :
+  **à essayer en priorité**, à plusieurs, sur `refonte-moteur-arene`.
+- Vrai réseau (Wi-Fi, 4G) ; calculs identiques au bit près sous Firefox/Safari (sinon : petite correction lissée).
+- Turbo : podium et contre-la-montre sur une vraie carte graphique.
+
+### Reste à faire
+
+- Essayer `refonte-moteur-arene` en vraie partie, puis décider : la fusionner dans `refonte-da` (ou l'abandonner).
+- 3.9 ordinateurs de l'Arène (à faire APRÈS le moteur : ils utiliseront `move.js`).
+- Fusion de `refonte-da` dans `main` et déploiement : seulement avec ton accord.
+
+---
+
 Branche de travail : `auto/nuit-arene-voiture` (jamais `main`, aucun déploiement Render).
 La branche est aussi poussée sur GitHub (`ylkrbinks/schoolgames`, branche du même nom) pour pouvoir reprendre
 si le conteneur est recyclé. Ce n'est pas la production : Render déploie `main`, et uniquement à la main.
@@ -768,3 +828,130 @@ Mode économe (fin de mission, à la demande) : vérificateurs moins nombreux et
 - L'adresse Render garde l'ancien nom (jeux-entre-potes) ; sur iPhone le bouton JOUER de l'accueil est sous la ligne de flottaison.
 - Remarques mineures des vérificateurs : deux toits qui se touchent (Station, Port-Soleil), `mouse.test` fragile sous forte charge,
   panneau de diagnostic au-dessus des boutons tactiles.
+
+## Restes + lot 3 (suite) — branche `refonte-da` (19/12/2026)
+
+- **3.5 Turbo : touches au choix** (`public/js/games/course/keys.js`, test `turbo-keys`) : menu pause → Touches ;
+  clic sur une action puis appui sur la touche ; refus d'une touche déjà prise ou réservée (flèches, Échap, F3, F4) ;
+  « Par défaut » ; gardé dans le navigateur (`turbo-touches`) ; l'aide et les bulles affichent les touches choisies.
+- **3.7 Bombe à mots : niveau et mode Ambiance** (test `bombe-modes`) : options du salon Niveau (Facile 18 s, syllabes
+  avec le plus de mots courants ; Normal comme avant ; Difficile 10 s, moitié la plus dure) et Mode (Classique ;
+  Ambiance : personne n'est éliminé, explosions comptées pendant 5 min, classement du moins au plus explosé).
+- **Dépassements du Turbo (diagnostic ❌ 27,8/min)** : pas de changement du jeu. Mesures sur Bourg-les-Moulins :
+  réglages actuels 27,7/min ; rattrapage nettement adouci 31,7/min (pas d'effet) ; sans ordinateurs 3,5/min.
+  Le chiffre compte les échanges entre toutes les PAIRES de karts : 15 paires à 6 karts contre 3 à 3 karts, avec des
+  testeurs robots de niveau presque égal (0,93 à 0,99). La cible 5–15/min ne tient pas compte du nombre de karts :
+  à juger en vraie partie avant de toucher aux ordinateurs ou aux objets.
+- **3.6 Turbo : contre-la-montre avec fantôme** (`public/js/games/course/ghost.js`, test `turbo-ghost`) : option du
+  salon privé Mode → Contre-la-montre (1 joueur seul). Serveur : 0 ordinateur, vote « ordis » ignoré, objets, fusées et
+  flaques refusés ; tours, temps et anti-triche inchangés (le serveur compte toujours). Client : positions du tour
+  enregistrées 10 fois/s ; le meilleur tour est gardé par circuit dans le navigateur et rejoué en kart translucide ;
+  « Fantôme battu ! » quand on le bat. Vérifié : npm test ✅ ; npm run feel → déterminisme 0,00 m (30/60/144 img/s) ;
+  npm run diag → 0 faux positif anti-triche, 0 kart coincé, 0 problème (6 « à surveiller » : dépassements, voir plus
+  haut). Pilote auto en mode chrono : fantôme de 67 s / 497 positions enregistré, 0 erreur JS.
+  Captures : `docs/lot3/chrono-salon.jpg`, `docs/lot3/chrono-fantome.jpg` (fantôme décalé de 1 s pour être visible).
+- **3.8 Arène : nouvel habillage de la Station Fantôme** (`maps/station.view.js`, test `station-skin`) : « céramique de
+  nuit » inventée — murs en carreaux carrés de 15 cm vert céladon posés droit, piliers en baguettes verticales
+  lie-de-vin, sol terrazzo à éclats et joints laiton, plafond vert sombre, panneaux vert sombre à filet laiton (nom de
+  la station sur fond lie-de-vin), wagon crème à bande vert bouteille, LED cyan de l'Arène + ambre + corail, lumière
+  plus chaude, brouillard vert-noir. Géométrie et collisions : le test compare l'empreinte SHA-256 des données de la
+  carte (boîtes, rampes, apparitions, zones, bonus, dangers) et de 400 rayons de tir à celle calculée AVANT : identiques.
+  Captures aux 4 mêmes points de vue : `docs/lot3/station-avant.jpg`, `docs/lot3/station-apres.jpg`.
+- Pas fait : 3.9 ordinateurs de l'Arène (non commencé, à la demande).
+
+### Choix faits cette nuit
+
+- 3.6 : l'option s'appelle `chrono` (pas `mode`, déjà réservé à l'Arène par la partie rapide) et n'existe qu'en salon
+  privé ; la partie rapide reste une course normale.
+- 3.6 : les caisses restent sur la piste comme obstacles, mais ne donnent plus d'objet (le serveur refuse tout objet).
+- 3.6 : le fantôme est gardé dans le navigateur du joueur (localStorage, un par circuit), pas sur le serveur :
+  rien à stocker ni à protéger côté serveur ; le record officiel du circuit reste celui du serveur.
+- Dépassements du Turbo : réglages laissés tels quels (voir la mesure ci-dessus).
+- 3.8 : seuls les couleurs, textures, panneaux et lumières changent ; aucune boîte ni aucun accessoire déplacé ou ajouté
+  (même les éléments de décor sans collision), pour ne rien changer aux lignes de vue des joueurs.
+- Moteur Arène : pas de Rapier (voir « Choix techniques » plus bas).
+- Moteur Arène : accélération, friction et contrôle en l'air NON modifiés. Ils suivent déjà le modèle des moteurs de
+  tir classiques (accélération vers une vitesse visée, friction avec vitesse d'arrêt, contrôle en l'air limité,
+  sans air-strafe) ; changer leurs valeurs changerait la sensation de jeu sans que tu l'aies essayée.
+- Moteur Arène : un arme envoyée par le navigateur qui n'est pas dans sa classe est remplacée par l'arme en main côté
+  serveur (pas de rejet de la commande, pour ne pas figer le joueur).
+- Moteur Arène : budget de 60 commandes par seconde réelle, réserve maxi 60 (1 s) : absorbe la gigue du réseau sans
+  permettre l'accélération d'horloge. Commandes refusées : n déjà vu, ou plus de 120 par message.
+- Moteur Arène : autres joueurs affichés 110 ms dans le passé (2 instantanés de 50 ms + marge), sans extrapolation.
+- Moteur Arène : souris, seul un pic impossible est jeté (au moins 2500 comptes ET plus de 250 comptes/ms) ; le
+  premier événement après la capture du pointeur est ignoré (saut connu des navigateurs).
+- Moteur Arène : la téléportation de test (`tp`) n'existe que si le serveur est lancé avec `FPS_TEST=1`.
+- Moteur Arène : sin/cos maison (série de Taylor après réduction, précision 1e-14) plutôt qu'une bibliothèque : 15 lignes,
+  aucune dépendance, et c'est le seul moyen garanti d'avoir le même résultat dans Node et tous les navigateurs.
+
+## Refonte du moteur de déplacement de l'Arène — branche `refonte-moteur-arene` (créée depuis `refonte-da`)
+
+### Audit mesuré (banc `npm run bench-arene`, sans navigateur, avec le vrai code du jeu)
+
+Le banc rejoue la boucle d'images (60, 144, 240 i/s, images irrégulières ± 15 %), la chaîne réseau complète
+(latence 50 à 150 ms aller-retour avec gigue, liaisons dans l'ordre comme une WebSocket) et des joueurs
+automatiques sur les 7 cartes. Les anciens algorithmes sont gardés à l'identique dans `tools/bench-legacy.mjs`.
+
+Causes des saccades, chiffrées (avant la refonte) :
+
+1. **Autres joueurs : vitesse affichée irrégulière de 37 à 41 % (écart-type), à-coups de 95 à 149 % d'une image
+   à l'autre.** Cause : chaque navigateur envoie sa position 30 fois/s, le serveur la ré-échantillonne 20 fois/s
+   et la date à l'envoi de l'instantané, pas au moment où elle a été calculée. Selon l'instant, un instantané
+   contient 1 ou 2 envois de retard : l'adversaire avance par saccades (+/- 33 ms de mouvement par 50 ms).
+2. **Escaliers : la caméra redescend de 12 cm (60 i/s) à 27 cm (240 i/s) à chaque marche avant de remonter.**
+   Cause : la marche est franchie d'un coup dans la physique et compensée par la caméra (eyeOffset), mais
+   l'affichage interpole AUSSI la position à travers la marche : la compensation est donc appliquée deux fois
+   pendant une image.
+3. **Souris : un coup de poignet brusque est retardé de 16,7 ms** (1 événement sur 3 à 60 Hz pour un geste à
+   80 000 comptes/s). Cause : le filtre de pics retenait tout gros déplacement soudain jusqu'à l'événement suivant.
+4. **Le serveur ne faisait pas autorité sur le déplacement** : il acceptait la position envoyée par le navigateur
+   si la vitesse restait sous 34 m/s. Mesures : traverser un mur fin de 1,5 m d'un coup est accepté ; une horloge
+   accélérée ×2 fait parcourir 201 % de la distance d'un joueur honnête sans aucune correction.
+
+Déjà sain (aucun changement nécessaire) : pas fixe de 1/60 s avec interpolation (0 % d'à-coup en course à
+60/144/240 i/s ; état de la simulation identique à chaque pas quelle que soit la cadence) ; aucun joueur coincé et
+aucun pas passé dans un bloc sur 7 × 43 200 pas de joueurs automatiques ; 0 correction du joueur local (il n'y en
+avait pas : le serveur le croyait sur parole, voir 4).
+
+Non mesurable ici : la régularité réelle des images sur une vraie carte graphique, les pauses du ramasse-miettes
+du navigateur.
+
+### Choix techniques
+
+- **Pas de Rapier.** Licence vérifiée (Apache-2.0, rapier.rs), mais les cartes ne sont que des boîtes alignées et des
+  pentes : les collisions maison sont exactes et en JS pur, donc identiques au bit près dans le navigateur et sur le
+  serveur, sans WebAssembly à charger. Rapier n'est déterministe d'une machine à l'autre qu'avec sa variante
+  « deterministic », plus lente : il n'apporterait rien ici.
+- Approche éprouvée (Quake/Source, articles « Fast-Paced Multiplayer » de G. Gambetta, « Fix Your Timestep! » de
+  G. Fiedler) : le navigateur envoie ses commandes (une par pas), le serveur rejoue le même code (`fps/move.js`)
+  et fait foi ; le navigateur prédit et se réconcilie ; les autres joueurs sont rejoués sur leur propre horloge
+  de pas, 110 ms dans le passé.
+
+### Fait
+
+| Commit | Étape |
+|---|---|
+| `892cb05` | Déplacement extrait dans `fps/move.js`, partagé navigateur/serveur ; équivalence prouvée (262 500 pas aléatoires sur 7 cartes, 0 différence avec l'ancien code). |
+| `f0ad4fc` | Banc `npm run bench-arene`, audit chiffré ; escaliers : l'interpolation ne traverse plus la marche (`snapY`). |
+| `091262e` | Serveur autoritaire (commandes rejouées avec `move.js`, budget anti-horloge), prédiction + réconciliation, autres joueurs sur leur horloge de pas, souris brute ; test navigateur `tests/arene-net.test.cjs`. |
+| `d03f6fa` | Calculs identiques au bit près navigateur/serveur : `Math.sin/cos/hypot` (approximés différemment par Node et Chromium, trouvé par le test sous charge) remplacés par des calculs exacts partout ; accusés répétés ignorés. |
+
+Protections serveur gardées : touches (validation des commandes), cadence de tir, temps de sortie des armes, armes de
+la classe, rembobinage des tirs (historique des positions, désormais celles calculées par le serveur).
+
+Tableau avant/après complet et captures : `docs/moteur-arene/README.md`.
+
+### Vérifié
+
+- `npm test` au vert (dont `arene-net.test.cjs`, aussi 4 fois en parallèle pour charger la machine : 0 correction à 50/100/150 ms + gigue dans un vrai Chromium, position
+  serveur = position navigateur à l'arrêt, et un décalage volontaire de 0,5 m est bien détecté et corrigé).
+- `tests/mouse.test.cjs` : 0 correction d'angle ou de position pendant qu'un autre joueur court et saute.
+
+### Pas vérifié
+
+- Fluidité sur une vraie carte graphique et un vrai écran 144/240 Hz (ici : rendu logiciel, ~7 à 30 i/s).
+- Vrai réseau (pertes, Wi-Fi) : seule une latence avec gigue, sans perte, est simulée (WebSocket = TCP, donc pas de
+  perte visible, mais des rafales possibles).
+- Firefox et Safari : non lancés ici. Le déplacement n'utilise plus que + − × ÷, `Math.sqrt`, `round`, `min`, `max`,
+  `abs` (exacts selon la norme), donc il doit être identique au bit près ; au pire, une correction douce (0,1 s).
+

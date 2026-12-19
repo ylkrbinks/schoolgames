@@ -30,6 +30,8 @@ import { createDiag } from './course/diag.js';
 import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
 import { createTips, createKeyNames, TIPS } from './course/tips.js';
+import { ACTIONS, DEFAULTS, loadBinds, saveBinds, keymap, assign } from './course/keys.js';
+import { createRecorder, ghostAt, loadGhost, keepIfBetter } from './course/ghost.js';
 
 // Circuits : course/tracks.js (doit correspondre à TRACK_COUNT dans server/games/course.js) ;
 // chaque circuit a son ambiance (voir THEMES dans course/build.js).
@@ -192,10 +194,13 @@ export default {
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
     // les lettres affichées sont celles du clavier du joueur (AZERTY, QWERTY… : tips.js, audit #14)
-    const keyNames = createKeyNames(), kn = (c) => keyNames.name(c);
+    // touches au choix (menu pause → Touches) : kn('KeyE') affiche la touche choisie pour l'objet
+    let binds = loadBinds(), KEYMAP = keymap(binds);
+    const DEF_ACTION = Object.fromEntries(Object.entries(DEFAULTS).map(([a, c]) => [c, a]));
+    const keyNames = createKeyNames(), kn = (c) => keyNames.name(DEF_ACTION[c] ? binds[DEF_ACTION[c]] : c);
     const help = el('div', 't-keys');
     function renderHelp() {
-      const KEYS_HELP = [[`${kn('KeyW')} ↑`, 'Accélérer'], [`${kn('KeyS')} ↓`, 'Freiner'], [`${kn('KeyA')} ${kn('KeyD')}`, 'Tourner'], [`Espace + ${kn('KeyA')}/${kn('KeyD')}`, 'Dérapage'], ['Espace en l\'air', 'Figure'], ['Maj', 'Boost'], [kn('KeyE'), 'Objet'], [`${kn('KeyS')} + ${kn('KeyE')}`, 'Objet derrière'], [`${kn('KeyR')} (garder)`, 'Point de contrôle'], [kn('KeyC'), 'Caméra'], [kn('KeyP'), 'Pause'], ['Souris', 'Regarder'], [kn('KeyH'), 'Cacher l\'aide']];
+      const KEYS_HELP = [[`${kn('KeyW')} ↑`, 'Accélérer'], [`${kn('KeyS')} ↓`, 'Freiner'], [`${kn('KeyA')} ${kn('KeyD')}`, 'Tourner'], [`${kn('Space')} + ${kn('KeyA')}/${kn('KeyD')}`, 'Dérapage'], [`${kn('Space')} en l'air`, 'Figure'], [kn('ShiftLeft'), 'Boost'], [kn('KeyE'), 'Objet'], [`${kn('KeyS')} + ${kn('KeyE')}`, 'Objet derrière'], [`${kn('KeyR')} (garder)`, 'Point de contrôle'], [kn('KeyC'), 'Caméra'], [kn('KeyP'), 'Pause'], ['Souris', 'Regarder'], [kn('KeyH'), 'Cacher l\'aide']];
       help.replaceChildren(el('div', 'ttl', 'Commandes'));
       for (const [k, t] of KEYS_HELP) { const r = el('div', 'row'); r.append(el('kbd', null, k), el('span', null, t)); help.append(r); }
     }
@@ -299,6 +304,9 @@ export default {
     const others = new Map(); // id -> { x, y, a, z, buf (états reçus), f (état : dérapage, turbo…), p, car, tag }
     const finishedIds = new Map(); // id -> place
     let bots = new Set(); // karts pilotés par l'ordinateur
+    // contre-la-montre (lot 3.6) : pas d'objets ; le meilleur tour est rejoué par un kart translucide
+    let chrono = false, ghost = null, ghostCar = null;
+    const ghostRec = createRecorder();
     // Horloge du serveur : écart estimé (ms) entre son temps et performance.now()
     const clock = createClock(); // course/net.js
     const srvNow = () => clock.now(performance.now());
@@ -319,18 +327,17 @@ export default {
     let trackIndex = 0, hudTimer = 0;
 
     // ---------- commandes ----------
-    const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', Enter: 'item', KeyR: 'reset' };
     const onKey = (down) => (e) => {
-      if (down && !e.repeat && track && (e.code === 'KeyP' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
+      if (down && !e.repeat && track && (KEYMAP[e.code] === 'pause' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
       if (menuOpen || !track) return;
-      if (down && !e.repeat && me.finished && spec !== null && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) { cycleSpec(e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1); return; }
-      if (down && e.code === 'KeyC' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
-      if (down && e.code === 'KeyH' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
+      if (down && !e.repeat && me.finished && spec !== null && (KEYMAP[e.code] === 'left' || KEYMAP[e.code] === 'right')) { cycleSpec(KEYMAP[e.code] === 'left' ? -1 : 1); return; }
+      if (down && KEYMAP[e.code] === 'cam' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
+      if (down && KEYMAP[e.code] === 'help' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
       if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
       if (down && e.code === 'F4' && !e.repeat) { toggleTune(); e.preventDefault(); return; }
       if (down) driftFx?.sound.start(); // le son ne peut démarrer qu'après un geste du joueur
       const k = KEYMAP[e.code];
-      if (!k) return;
+      if (!k || k === 'cam' || k === 'help' || k === 'pause') return;
       if (!e.repeat) input.key(k, down, e.timeStamp); // pris en compte au pas de physique de SON heure
       e.preventDefault();
     };
@@ -483,6 +490,7 @@ export default {
       if (racing && !me.started) {
         me.started = true;
         me.lapStart = startAt;
+        ghostRec.reset();
         const lead = me.startHold ? (startAt - me.startHold) / 1000 : -1;
         diag?.on('start', { kind: lead >= 0.15 && lead <= 1 ? 'turbo' : lead > 1 && lead <= 1.6 ? 'bon' : lead > 1.6 ? 'calé' : lead < 0 ? 'aucun' : 'trop tard', lead });
         if (lead >= 0.15 && lead <= 1) { me.boostT = 1.2; showBig('Départ turbo !', 1000); driftFx?.sound.whoosh(3); vib(40); }
@@ -620,6 +628,12 @@ export default {
         me.lapStart = now;
         const isBest = !me.best || ms < me.best;
         if (isBest) me.best = ms;
+        if (chrono) {
+          const had = ghost;
+          ghost = keepIfBetter(trackIndex, ms, ghostRec.samples(), ghost);
+          if (ghost !== had && had) showBig('Fantôme battu !', 1500);
+          ghostRec.reset();
+        }
         const isRec = !rec.lap || ms < rec.lap;
         if (isRec) { rec.lap = ms; saveRecords(); }
         showLapMsg(`Tour ${me.lap} : ${fmtTime(ms)}`, isRec ? 'Nouveau record du tour !' : isBest && me.lap > 1 ? 'Meilleur tour' : '', isRec);
@@ -723,6 +737,7 @@ export default {
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
     }
     function itemStep(dt, racing) {
+      if (chrono) return; // contre-la-montre : ni cubes ni objets
       // cubes
       for (let c = 0; c < track.cubes.length; c++) {
         if (cubeT[c] > 0) { cubeT[c] -= dt; if (cubeT[c] <= 0) circuit?.showCube(c, true); continue; }
@@ -909,6 +924,19 @@ export default {
       };
       hz = placeHazards(track);
       hzMesh = buildHazards(circuit.scene, hz);
+      if (chrono) {
+        for (let c = 0; c < track.cubes.length; c++) circuit.showCube(c, false);
+        // kart fantôme : matériaux copiés (ceux des karts sont partagés), translucides
+        ghostCar = buildCar(0xdfe6ee, '', { name: 'Fantôme' }).root;
+        ghostCar.traverse((o) => {
+          if (!o.material) return;
+          o.material = o.material.clone();
+          Object.assign(o.material, { transparent: true, opacity: 0.32, depthWrite: false });
+          o.castShadow = false;
+        });
+        ghostCar.visible = false;
+        circuit.scene.add(ghostCar);
+      }
       crateT = hz.crates.map(() => 0);
       crateBack = hz.crates.map(() => 0);
       critT = hz.critters.map(() => 0);
@@ -1487,7 +1515,7 @@ export default {
       lapTxt.textContent = `Tour ${Math.min(laps, Math.max(1, me.lap + 1))}/${laps}`;
       timeTxt.textContent = fmtTime(t);
       const rec = records[TRACKS[trackIndex].name];
-      bestTxt.textContent = me.best ? `Meilleur tour ${fmtTime(me.best)}` : rec?.lap ? `Record ${fmtTime(rec.lap)}` : '';
+      bestTxt.textContent = chrono && ghost ? `Fantôme ${fmtTime(ghost.time)}` : me.best ? `Meilleur tour ${fmtTime(me.best)}` : rec?.lap ? `Record ${fmtTime(rec.lap)}` : '';
       slipBox.style.opacity = me.slipT > 0 ? String(Math.min(1, 0.25 + me.slipT / SLIP_TIME)) : '0';
       slipBox.classList.toggle('full', me.slipT > SLIP_TIME * 0.7);
       spNum.textContent = String(Math.round(Math.hypot(me.vx, me.vy) * S * 3.6));
@@ -1612,6 +1640,15 @@ export default {
         fixT = Math.max(0, fixT - dt);
       }
 
+      // contre-la-montre : on enregistre ce tour et l'on rejoue le meilleur au même temps du tour
+      if (chrono && me.started && !me.finished && !paused) {
+        const lt = Date.now() - me.lapStart;
+        ghostRec.add(lt, me.x, me.y, me.z, me.a);
+        const g = ghostAt(ghost, lt);
+        ghostCar.visible = !!g;
+        if (g) { ghostCar.position.set(g.x * S, g.z, g.y * S); ghostCar.rotation.y = yawOf(g.a); }
+      } else if (ghostCar) ghostCar.visible = false;
+
       // ma voiture
       const P = me.phys;
       myCar.root.position.set(view.x * S, view.z, view.y * S);
@@ -1702,6 +1739,34 @@ export default {
       calmBox.addEventListener('change', () => { settings.calm = calmBox.checked; scrFx.setCalm(settings.calm); saveSettings(); });
       const calmRow = el('label', 'row check');
       calmRow.append(el('span', null, 'Réduire les effets (flashs, secousses)'), calmBox);
+      // touches : clic sur une action, puis appui sur la nouvelle touche (Échap annule)
+      const keysBtn = el('button', 't-btn', 'Touches');
+      const keysBox = el('div', 't-binds');
+      keysBox.hidden = true;
+      const keysMsg = el('p', 'note');
+      let waiting = null;
+      const renderBinds = () => {
+        keysBox.replaceChildren(el('p', 'note', 'Clique sur une action puis appuie sur sa nouvelle touche. Les flèches marchent toujours.'));
+        for (const [a, label] of ACTIONS) {
+          const b = el('button', 'bind' + (waiting === a ? ' is-wait' : ''));
+          b.append(el('span', null, label), el('kbd', null, waiting === a ? '…' : keyNames.name(binds[a])));
+          b.addEventListener('click', () => { waiting = waiting === a ? null : a; keysMsg.textContent = waiting ? 'Appuie sur une touche (Échap : annuler).' : ''; renderBinds(); });
+          keysBox.append(b);
+        }
+        const reset = el('button', 't-btn', 'Par défaut');
+        reset.addEventListener('click', () => { applyBinds({ ...DEFAULTS }); keysMsg.textContent = 'Touches d’origine remises.'; });
+        keysBox.append(keysMsg, reset);
+      };
+      const applyBinds = (b) => { binds = b; KEYMAP = keymap(b); saveBinds(b); waiting = null; renderBinds(); renderHelp(); setResetLabel(); };
+      bindKey = (e) => {
+        if (!waiting || pauseBox.hidden) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.code === 'Escape') { waiting = null; keysMsg.textContent = ''; renderBinds(); return; }
+        const r = assign(binds, waiting, e.code);
+        if (r.ok) { applyBinds(r.binds); keysMsg.textContent = 'C’est noté.'; } else keysMsg.textContent = r.why;
+      };
+      keysBtn.addEventListener('click', () => { keysBox.hidden = !keysBox.hidden; waiting = null; keysMsg.textContent = ''; renderBinds(); });
+      renderBinds();
       const quit = el('button', 't-btn ghost', 'Quitter la partie');
       quit.addEventListener('click', () => api.leave());
       card.append(
@@ -1710,13 +1775,15 @@ export default {
         slider('Musique', 0, 1, 0.05, settings.music, pct, (v) => { settings.music = v; music?.setVolume(v); saveSettings(); }),
         slider('Effets sonores', 0, 1, 0.05, settings.sfx, pct, (v) => { settings.sfx = v; driftFx?.sound.setVolume(v); saveSettings(); }),
         slider('Champ de vision', 55, 85, 1, fovBase(), (v) => `${Math.round(v)}°`, (v) => { settings.fov = v; saveSettings(); }),
-        camRow, calmRow, quit,
+        camRow, calmRow, keysBtn, keysBox, quit,
       );
       pauseBox.append(card);
       pauseBox.addEventListener('pointerdown', (e) => { if (e.target === pauseBox) closeMenu(); });
       return { note, camSel };
     }
+    let bindKey = null;
     const pauseUi = buildPauseMenu();
+    window.addEventListener('keydown', bindKey, true); // avant les touches du jeu (capture)
     function openMenu() {
       if (menuOpen) return;
       menuOpen = true;
@@ -1882,6 +1949,8 @@ export default {
           clearInterval(voteTimer);
           trackIndex = d.track;
           track = buildTrack(TRACKS[trackIndex]);
+          chrono = !!d.chrono;
+          if (chrono && !ghost) ghost = loadGhost(trackIndex);
           bots = new Set(d.bots || []);
           if (d.srvT != null) clock.set(d.srvT, performance.now());
           laps = d.laps;
@@ -2022,6 +2091,7 @@ export default {
         if (rocketParts) { for (const g of rocketParts.geos) g.dispose(); rocketParts.pink.dispose(); rocketParts.yellow.dispose(); rocketParts.fire.dispose(); rocketParts.glow.dispose(); }
         ro.disconnect();
         window.removeEventListener('keydown', kd);
+        window.removeEventListener('keydown', bindKey, true);
         window.removeEventListener('keyup', ku);
         window.removeEventListener('blur', blur);
         canvas.removeEventListener('mousedown', onLookDown);
