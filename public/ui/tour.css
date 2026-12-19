@@ -1,0 +1,30 @@
+/* « Comment jouer » : bouton en bas à gauche de l'accueil + visite guidée */
+.tour-btn { position: fixed; left: 40px; bottom: 44px; z-index: 10; display: inline-flex; align-items: center; gap: 9px;
+  padding: 7px 12px 7px 8px; font: 500 12px var(--font-mono); color: var(--text-dim); cursor: pointer;
+  background: rgba(12, 12, 14, 0.55); border: 1px solid var(--line-2); border-radius: 999px; backdrop-filter: blur(6px); }
+.tour-btn:hover { color: var(--text); border-color: rgba(242, 242, 244, 0.35); }
+.tour-btn:focus-visible { outline: 2px solid var(--game-l); outline-offset: 2px; }
+.tour-i { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%;
+  font: italic 800 13px/1 Georgia, 'Times New Roman', serif; color: var(--game-ink); background: var(--game-l); }
+
+.tour { position: fixed; inset: 0; z-index: 200; }
+.tour-hole { position: fixed; border-radius: 14px; outline: 2px solid var(--game-l); outline-offset: 0;
+  box-shadow: 0 0 0 200vmax rgba(5, 5, 6, 0.72); cursor: pointer;
+  transition: left 0.28s ease, top 0.28s ease, width 0.28s ease, height 0.28s ease; }
+.tour-dot { position: fixed; width: 24px; height: 24px; font-size: 15px; box-shadow: 0 0 0 4px rgba(5, 5, 6, 0.6); pointer-events: none;
+  transition: left 0.28s ease, top 0.28s ease; animation: tour-pop 1.6s ease-in-out infinite; }
+@keyframes tour-pop { 50% { transform: scale(1.15); } }
+.tour-card { position: fixed; width: min(360px, calc(100vw - 24px)); padding: 16px 16px 12px; border-radius: 14px;
+  background: var(--ink-800); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); color: var(--text);
+  transition: left 0.28s ease, top 0.28s ease; }
+.tour-head { display: flex; align-items: center; gap: 10px; }
+.tour-title { font: 700 16px var(--font-body); }
+.tour-count { margin-left: auto; font: 500 11px var(--font-mono); color: var(--text-mute); }
+.tour-text { margin: 10px 0 14px; font: 400 14px/1.5 var(--font-body); color: var(--text-dim); }
+.tour-acts { display: flex; align-items: center; gap: 8px; }
+.tour-acts > span { flex: 1; }
+.tour-acts [hidden], .tour-dot[hidden] { display: none; }
+
+@media (max-width: 700px) { .tour-btn { left: 12px; bottom: 12px; } }
+@media (prefers-reduced-motion: reduce) { .tour-hole, .tour-dot, .tour-card { transition: none; animation: none; } }
+.reduce-motion .tour-hole, .reduce-motion .tour-dot, .reduce-motion .tour-card { transition: none; animation: none; }
