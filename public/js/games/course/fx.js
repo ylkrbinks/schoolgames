@@ -192,7 +192,7 @@ function makeSound() {
       o.connect(g).connect(master);
       o.start(t); o.stop(t + 0.3);
     },
-    // podium : petite fanfare montante (do-mi-sol-do, puis accord tenu)
+    // arrivée : petite fanfare montante (do-mi-sol-do, puis accord tenu)
     fanfare() {
       if (!ctx || ctx.state !== 'running') return;
       const t0 = ctx.currentTime;

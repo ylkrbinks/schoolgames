@@ -77,7 +77,7 @@ const cases = [
   ['explosion de la bombe', (fx) => fx.boom(), 2],
   ['tourbillon (huile, Bougon, caisse)', (fx) => fx.spin(), 1.5],
   ['bouclier qui casse', (fx) => fx.shieldBreak(), 1],
-  ['confettis', (fx) => fx.confetti(), 2.5],
+  ['carapace', (fx) => fx.shell(), 2.5],
 ];
 console.log('Effets plein écran : au plus 3 flashs par seconde');
 for (const calm of [false, true]) {

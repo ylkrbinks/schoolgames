@@ -122,7 +122,23 @@ body.in-game #bg { display: none; }
   #lobby #btn-leave { grid-area: leave; margin: 0; justify-self: start; }
 }
 
-#btn-again { margin-top: var(--sp-3); }
+/* écran de fin : les résultats et deux boutons, rien d'autre (le salon complet est derrière « Aller au salon ») */
+#lobby.is-end:not(.is-arena) { display: block; width: min(760px, calc(100% - 32px)); margin: 0 auto; padding-top: 110px; }
+#lobby.is-end :is(.lobby-head, .lobby-players, .lobby-chat, #btn-leave, .lobby-stage, #game-list, #game-options, #lobby-hint, .lobby-go) { display: none !important; }
+#lobby.is-end .lobby-top { position: fixed; top: 0; left: 0; right: 0; height: 76px; display: grid; place-items: center; pointer-events: none; }
+#lobby.is-end .lobby-top .site-logo { display: block; margin: 0; font-size: 34px; text-align: center; }
+#lobby.is-end .lobby-top .site-logo small { display: block; font-size: 0.42em; }
+#lobby.is-end #results ol.results { grid-template-columns: 1fr; }
+@media (max-width: 600px) { #lobby.is-end ol.results li { flex-wrap: wrap; row-gap: 0; } #lobby.is-end ol.results li .muted { flex-basis: 100%; padding-left: 2.5em; font-size: var(--fs-xs); } }
+/* Turbo : la course continue derrière l'écran de fin (app.js, keepOnEnd) */
+body.game-over #bg, body.game-over #game .game-bar { display: none; }
+body.game-over #game { position: fixed; inset: 0; z-index: 0; }
+body.game-over #game .game-course { height: 100vh; height: 100dvh; }
+body.game-over #lobby { z-index: 2; }
+@media (min-width: 900px) { body.game-over #lobby.is-end:not(.is-arena) { margin: 0 0 0 4vw; width: min(520px, 40vw); } } /* le kart reste visible au milieu */
+body.game-over #lobby.is-end .lobby-top .site-logo { text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7); }
+.end-act { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
+.end-act .btn { flex: 1 1 12em; justify-content: center; }
 ol.results { margin: 0; padding: 0; list-style: none; counter-reset: r; display: grid; gap: var(--sp-2); }
 ol.results li { counter-increment: r; display: flex; align-items: center; gap: 0.7em; padding: 0.45em 0.2em; border-bottom: 1px solid var(--line); }
 ol.results li::before { content: counter(r); width: 1.8em; height: 1.8em; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 0.85em; background: var(--ink-700); }

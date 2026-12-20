@@ -8,7 +8,9 @@ import { TRACKS, buildTrack, locate, scProgress } from '../../public/js/games/co
 import { placeHazards } from '../../public/js/games/course/hazards.js';
 import { pickItem } from '../../public/js/games/course/items.js';
 import { rubber } from '../../public/js/games/course/catchup.js';
-import { ROCKET, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
+import { ROCKET, SHELLS, homing, homeAlong, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
+const SHELL_RATE = { carapace: 1000, chercheuse: 3000, royale: 12000 }; // ms entre deux lancers (anti-triche)
+export const DODGE_S = 2; // banane lancée derrière : elle arrête les carapaces qui touchent dans les 2 s
 import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES, BOT_LEVELS, levelSkill } from '../../public/js/games/course/bot.js';
 import { sanitizeLook, JACKET_COLORS, PARTS } from '../../public/js/games/fps/skins.js';
 
@@ -19,7 +21,6 @@ const STEP = 1 / 60; // pas de la physique des pilotes de l'ordinateur
 const VOTE_MS = 15000;
 const COUNTDOWN_MS = 4000;
 const FINISH_WAIT_MS = 30000; // après le 1er joueur arrivé, les autres ont 30 s pour finir
-export const PODIUM_MS = 9000; // podium (top 3 qui célèbre) avant le tableau des scores
 const MAX_RACE_MS = 7 * 60000;
 const MAX_PAUSE_MS = 10 * 60000;
 const MAX_KARTS = 8;
@@ -38,6 +39,7 @@ const POS_WIN_MS = 1000;
 const CP_AHEAD = 25; // un retour au point de contrôle peut avancer de 25 points au plus (départ)
 const CUBE_R = 30, BOMB_R = 40;
 const CRATE_BACK_MS = 10000; // une caisse cassée revient au bout de 10 s
+export const CUBE_BACK_MS = 3500; // un cube pris se recharge : il revient pour tout le monde au bout de 3,5 s
 const CRATE_NEAR = 260; // un joueur peut annoncer une caisse cassée jusqu'à cette distance (retard réseau compris)
 
 const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null);
@@ -70,7 +72,7 @@ export class CourseGame {
     this.paused = 0;
     this.oils = new Map(); // id -> { x, y, z, by, at }
     this.oilSeq = 0;
-    this.rockets = new Map(); // id -> { i, lat, dir, by, at }
+    this.rockets = new Map(); // carapaces : id -> { k, by, at, … } (course/rocket.js)
     this.rocketSeq = 0;
     this.lastAct = new Map(); // anti-spam des objets : `${id}:${objet}` -> heure
     // Même personnage que dans l'Arène : apparence de l'écran Personnage, et sa couleur (kart + veste)
@@ -150,6 +152,7 @@ export class CourseGame {
     this.hz = placeHazards(this.trk);
     // caisses partagées (audit #12) : heure serveur (ms) où la caisse k revient ; 0 = en place
     this.crateUntil = this.hz.crates.map(() => 0);
+    this.cubeUntil = this.trk.cubes.map(() => 0);
     this.lanes = crateLanes(this.trk, this.hz);
     this.startAt = Date.now() + COUNTDOWN_MS;
     // grille : l'ordinateur devant, les joueurs derrière (dans un ordre tiré au sort)
@@ -169,7 +172,7 @@ export class CourseGame {
         const L = BOT_LEVELS[this.botLevel];
         const b = createBot(this.trk, slot, { skill: levelSkill(this.botLevel, k, this.botCount), drift: L.drift, brakeAng: L.brakeAng });
         b.slowK = L.slowK; b.itemDelay = L.item;
-        Object.assign(b, { id, name: names[k % names.length], item: null, uses: 0, itemT: 0, rollT: 0, pending: null, recent: [], bombT: 0, bombGrace: 0, cubeCd: [], lapStart: this.startAt, best: 0 });
+        Object.assign(b, { id, name: names[k % names.length], item: null, uses: 0, itemT: 0, rollT: 0, pending: null, recent: [], bombT: 0, bombGrace: 0, lapStart: this.startAt, best: 0 });
         this.bots.set(id, b);
       } else {
         const g = gridSlot(this.trk, slot);
@@ -203,9 +206,10 @@ export class CourseGame {
       srvT: this.srvT(),
       me: h && h.lap > -1 ? [h.x, h.y, h.a, this.progress(id), h.z] : null,
       finished: this.finished.map((f) => ({ id: f.id, time: f.time })),
-      oils: [...this.oils].map(([oid, o]) => [oid, o.x, o.y, o.z]),
+      oils: [...this.oils].map(([oid, o]) => [oid, o.x, o.y, o.z, o.k]),
       rockets: [...this.rockets].map(([rid, r]) => ({ id: rid, ...r })),
       crates: this.crateUntil.map((u, k) => [k, u]).filter(([, u]) => u > this.srvT()),
+      cubes: this.cubeUntil.map((u, k) => [k, u]).filter(([, u]) => u > this.srvT()),
     });
   }
 
@@ -216,7 +220,7 @@ export class CourseGame {
   }
   posOf(id) { return this.humans.get(id) || this.bots.get(id) || null; }
 
-  // ---------- boucle : ordinateur, fusées, envoi de l'état ----------
+  // ---------- boucle : ordinateur, carapaces, envoi de l'état ----------
   update() {
     if (this.over || this.phase !== 'race') return;
     const now = Date.now();
@@ -318,18 +322,8 @@ export class CourseGame {
       ...this.finished.map((f) => ({ name: label(f.id), info: fmt(f.time) + (f.best ? ` · meilleur tour ${fmt(f.best)}` : '') })),
       ...rest.map((id) => ({ name: label(id), info: 'pas fini' })),
     ];
-    // Podium : les 3 premiers (arrivés, puis les plus avancés) montent sur la boîte et célèbrent,
-    // puis le salon affiche le tableau des scores.
-    const order = [...this.finished.map((f) => ({ id: f.id, time: f.time })), ...rest.map((id) => ({ id, time: null }))];
-    this.podium = {
-      type: 'podium',
-      ms: PODIUM_MS,
-      top: order.slice(0, 3).map((o, k) => ({ id: o.id, place: k + 1, name: this.nameOf(o.id), time: o.time, bot: this.bots.has(o.id) })),
-      places: Object.fromEntries(order.map((o, k) => [o.id, k + 1])),
-      end: Date.now() + PODIUM_MS,
-    };
-    this.room.gbroadcast(this.podium);
-    this.podiumTimer = setTimeout(() => this.room.endGame(results), PODIUM_MS);
+    // Tableau des scores tout de suite : chaque navigateur le montre par-dessus la course qui continue.
+    this.room.endGame(results);
   }
 
   // ---------- messages des joueurs ----------
@@ -366,6 +360,20 @@ export class CourseGame {
       this.addOil(id, x, y, num(d.z, -50, 60) ?? h.z);
       return;
     }
+    // Banane, lancée derrière : elle arrête d'abord les carapaces qui me touchent dans les DODGE_S secondes ;
+    // sinon la peau reste sur la route (comme une flaque).
+    if (d.a === 'banana') {
+      if (!this.rate(id, 'banana', 500) || Date.now() < this.startAt || this.isFinished(id)) return;
+      if (!this.dodge(id)) this.addOil(id, h.x - Math.cos(h.a) * 45, h.y - Math.sin(h.a) * 45, h.z, 'banane');
+      return;
+    }
+    if (d.a === 'cube') {
+      // cube pris par un joueur : seulement s'il est tout près (retard réseau compris)
+      const k = Number.isInteger(d.k) ? d.k : -1, q = this.trk.cubes[k];
+      if (!q || Math.hypot(q.x - h.x, q.y - h.y) > CUBE_R + 90 || Math.abs((q.h || 0) - h.z) > 6) return;
+      this.takeCube(k, id);
+      return;
+    }
     if (d.a === 'crate') {
       // caisse cassée par un joueur : seulement s'il est près d'elle (le retard réseau compris) et en course
       const k = Number.isInteger(d.k) ? d.k : -1, c = this.hz.crates[k];
@@ -386,14 +394,14 @@ export class CourseGame {
       return;
     }
     if (d.a === 'rocket') {
-      if (!this.rate(id, 'rocket', 1000)) return;
-      const nr = locate(this.trk, h.x, h.y, h.z, { idx: h.idx, sc: false, scIdx: 0 }).nr;
-      this.launchRocket(id, h.idx, nr.lat, d.dir === -1 ? -1 : 1);
+      const k = SHELLS.includes(d.k) ? d.k : 'carapace';
+      if (!this.rate(id, 'rocket-' + k, SHELL_RATE[k])) return;
+      this.launchRocket(id, k, Number.isFinite(d.yaw) ? d.yaw : h.a);
       return;
     }
-    if (d.a === 'rocketHit') {
+    if (d.a === 'rocketHit') { // carapace droite seulement : la chercheuse et la royale, c'est le serveur qui décide
       const r = this.rockets.get(d.id);
-      if (!r) return;
+      if (!r || homing(r)) return;
       const t = (this.srvT() - r.at) / 1000;
       const near = [t, t - 0.25, t - 0.5].some((tt) => { const p = rocketAt(this.trk, r, tt); return Math.hypot(p.x - h.x, p.y - h.y) < 160; });
       if (!near) return;
@@ -492,6 +500,7 @@ export class CourseGame {
       for (const s of [...this.humans.values(), ...this.bots.values()]) s.lapStart += delta;
       for (const r of this.rockets.values()) r.at += delta;
       this.crateUntil = this.crateUntil.map((u) => (u > 0 ? u + delta : 0));
+      this.cubeUntil = this.cubeUntil.map((u) => (u > 0 ? u + delta : 0));
       this.lastSim = now;
       for (const id of this.playerIds) this.room.gsend(id, { type: 'resume', startIn: this.startAt - now });
     }
@@ -507,13 +516,50 @@ export class CourseGame {
     return true;
   }
 
+  // Cube pris : il disparaît pour tout le monde et se recharge (CUBE_BACK_MS). Faux s'il était déjà pris.
+  takeCube(k, by) {
+    const t = this.srvT();
+    if (this.cubeUntil[k] > t) return false;
+    this.cubeUntil[k] = t + CUBE_BACK_MS;
+    this.room.gbroadcast({ type: 'cube', k, until: this.cubeUntil[k], by });
+    return true;
+  }
+
   // ---------- objets ----------
-  addOil(by, x, y, z) {
+  addOil(by, x, y, z, k = 'huile') {
     const oid = ++this.oilSeq;
-    const o = { x: Math.round(x), y: Math.round(y), z: r1(z), by, at: Date.now() };
+    const o = { x: Math.round(x), y: Math.round(y), z: r1(z), by, at: Date.now(), k };
     this.oils.set(oid, o);
     if (this.oils.size > 24) this.oils.delete(this.oils.keys().next().value);
-    this.room.gbroadcast({ type: 'oil', id: oid, x: o.x, y: o.y, z: o.z, by });
+    this.room.gbroadcast({ type: 'oil', id: oid, x: o.x, y: o.y, z: o.z, by, k });
+  }
+
+  // Esquive : les carapaces qui toucheraient ce kart dans les DODGE_S secondes cassent sur la banane
+  // (temps avant l'impact = distance / vitesse de rapprochement, la cible roule aussi).
+  // Chercheuse / royale : celles qui le visent ; carapace droite : celle qui arrive sur lui (pas la sienne).
+  dodge(id) {
+    const s = this.posOf(id), trk = this.trk, now = this.srvT();
+    if (!s) return false;
+    let n = 0;
+    for (const [rid, r] of this.rockets) {
+      const t = (now - r.at) / 1000;
+      let eta;
+      if (homing(r)) {
+        if (r.to !== id) continue;
+        eta = ((this.progress(id) * trk.N - r.i - homeAlong(trk, t)) * (trk.length / trk.N)) / Math.max(200, ROCKET.homeSpeed - Math.hypot(s.vx || 0, s.vy || 0));
+      } else {
+        const p = rocketAt(trk, r, t);
+        if (r.by === id || !p.alive) continue;
+        const dx = s.x - p.x, dy = s.y - p.y, c = Math.cos(r.a), sn = Math.sin(r.a);
+        if (dx * c + dy * sn <= 0 || Math.abs(dy * c - dx * sn) > ROCKET.r + 40) continue; // pas sur sa ligne
+        eta = Math.hypot(dx, dy) / Math.max(200, ROCKET.speed - ((s.vx || 0) * c + (s.vy || 0) * sn));
+      }
+      if (eta > DODGE_S) continue;
+      this.rockets.delete(rid);
+      this.room.gbroadcast({ type: 'rocketGone', id: rid, hit: null, dodged: id });
+      n++;
+    }
+    return n > 0;
   }
 
   // Éclair : tous les karts devant celui qui l'a lancé partent en tête-à-queue (les joueurs le gèrent chez eux).
@@ -533,19 +579,41 @@ export class CourseGame {
     return true;
   }
 
-  launchRocket(by, idx, lat, dir) {
+  // Chercheuse : vise le kart juste devant ; royale : le premier. Personne devant : elle part tout droit.
+  launchRocket(by, k, yaw) {
+    const s = this.posOf(by);
+    if (!s) return;
+    const p = this.progress(by), N = this.trk.N, W = this.trk.W;
+    const ahead = [...this.humans.keys(), ...this.bots.keys()]
+      .filter((o) => o !== by && !this.isFinished(o) && (this.bots.has(o) || this.room.players.has(o)) && this.progress(o) > p)
+      .sort((a, b) => this.progress(a) - this.progress(b));
+    const to = k === 'chercheuse' ? ahead[0] : k === 'royale' ? ahead.at(-1) : undefined;
+    let r;
+    if (to !== undefined) {
+      const lat = locate(this.trk, s.x, s.y, s.z, { idx: s.idx, sc: false, scIdx: 0 }).nr.lat;
+      r = { k, i: p * N + 2, lat: Math.round(Math.max(-W, Math.min(W, lat))), to };
+    } else r = { k: 'carapace', x: s.x, y: s.y, z: s.z, a: yaw };
+    r.by = by; r.at = this.srvT();
     const rid = ++this.rocketSeq;
-    const W = this.trk.W;
-    const r = { i: (idx + dir * 2 + this.trk.N) % this.trk.N, lat: Math.round(Math.max(-W, Math.min(W, lat))), dir, by, at: this.srvT() };
     this.rockets.set(rid, r);
     this.room.gbroadcast({ type: 'rocket', id: rid, ...r, name: this.nameOf(by) });
   }
 
-  // Les fusées touchent l'ordinateur ici ; les joueurs vérifient eux-mêmes s'ils sont touchés (rocketHit).
+  // Les carapaces touchent l'ordinateur ici ; une carapace droite, les joueurs vérifient eux-mêmes s'ils sont touchés (rocketHit).
   rocketStep() {
     const now = this.srvT();
     for (const [rid, r] of this.rockets) {
       const t = (now - r.at) / 1000;
+      if (homing(r)) {
+        // elle touche sa cible quand elle la rattrape le long de la route (tours compris)
+        const gone = t > ROCKET.homeLife || this.isFinished(r.to) || !this.posOf(r.to);
+        if (!gone && r.i + homeAlong(this.trk, t) < this.progress(r.to) * this.trk.N) continue;
+        const b = gone ? null : this.bots.get(r.to);
+        if (b) this.hitBot(b, 1.2, 1.5);
+        this.rockets.delete(rid);
+        this.room.gbroadcast({ type: 'rocketGone', id: rid, hit: gone ? null : r.to, k: r.k });
+        continue;
+      }
       const p = rocketAt(this.trk, r, t);
       if (!p.alive) { this.rockets.delete(rid); continue; }
       for (const b of this.bots.values()) {
@@ -574,9 +642,7 @@ export class CourseGame {
     const ids = [...this.humans.keys(), ...this.bots.keys()].filter((o) => !this.humans.has(o) || this.room.players.has(o));
     // cubes surprise
     trk.cubes.forEach((q, c) => {
-      if ((b.cubeCd[c] || 0) > 0) { b.cubeCd[c] -= dt; return; }
-      if (Math.hypot(q.x - b.x, q.y - b.y) > CUBE_R || Math.abs((q.h || 0) - b.z) > 2.2) return;
-      b.cubeCd[c] = 3;
+      if (Math.hypot(q.x - b.x, q.y - b.y) > CUBE_R || Math.abs((q.h || 0) - b.z) > 2.2 || !this.takeCube(c, b.id)) return;
       if (!b.item && b.rollT <= 0) {
         const rank = ids.filter((o) => this.progress(o) > this.progress(b.id)).length;
         const r = ids.length > 1 ? rank / (ids.length - 1) : 0.5;
@@ -629,13 +695,13 @@ export class CourseGame {
       if (near(-600, 0) || b.itemT < -6) { this.addOil(b.id, b.x - Math.cos(b.a) * 45, b.y - Math.sin(b.a) * 45, b.z); used = true; }
     } else if (k === 'eclair') {
       if (rivals.some((o) => this.progress(o) > p)) { this.zap(b.id); used = true; } else if (b.itemT < -10) used = true;
-    } else if (k === 'fusee') {
+    } else if (k === 'banane') {
+      if (this.dodge(b.id)) used = true; // une carapace arrive : il esquive
+      else if (near(-600, 0) || b.itemT < -8) { this.addOil(b.id, b.x - Math.cos(b.a) * 45, b.y - Math.sin(b.a) * 45, b.z, 'banane'); used = true; }
+    } else if (SHELLS.includes(k)) {
       const ahead = near(0, 1500), behind = near(-400, 0);
-      if (ahead || behind || b.itemT < -6) {
-        const nr = locate(trk, b.x, b.y, b.z, { idx: b.idx, sc: false, scIdx: 0 }).nr;
-        this.launchRocket(b.id, b.idx, nr.lat, !ahead && behind ? -1 : 1);
-        used = true;
-      }
+      const go = k === 'carapace' ? ahead || behind : rivals.some((o) => this.progress(o) > p);
+      if (go || b.itemT < -6) { this.launchRocket(b.id, k, !ahead && behind && k === 'carapace' ? b.a + Math.PI : b.a); used = true; }
     } else used = true;
     if (!used) return;
     b.uses -= 1;
@@ -646,7 +712,6 @@ export class CourseGame {
   onRejoin(id) {
     if (this.phase === 'vote') this.sendVote(id);
     else this.sendInit(id);
-    if (this.podium) this.room.gsend(id, { ...this.podium, ms: Math.max(0, this.podium.end - Date.now()) });
   }
 
   onLeave(id) {
@@ -660,7 +725,6 @@ export class CourseGame {
     clearTimeout(this.voteTimer);
     clearTimeout(this.finishTimer);
     clearTimeout(this.endTimer);
-    clearTimeout(this.podiumTimer);
   }
 }
 

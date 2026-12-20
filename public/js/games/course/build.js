@@ -960,6 +960,13 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   const oilGeo = keep(new THREE.PlaneGeometry(3.6, 3.6));
   oilGeo.rotateX(-Math.PI / 2);
   const oilMat = keep(new THREE.MeshStandardMaterial({ map: T.oil, transparent: true, roughness: 0.1, metalness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+  // Peau de banane : 4 lanières jaunes posées en étoile + la queue
+  const peelGeo = keep(new THREE.SphereGeometry(0.5, 10, 6));
+  peelGeo.scale(0.9, 0.22, 0.38); peelGeo.translate(0.45, 0.1, 0);
+  const peelMat = keep(new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.6 }));
+  const stemGeo = keep(new THREE.CylinderGeometry(0.06, 0.09, 0.28, 6));
+  stemGeo.translate(0, 0.22, 0);
+  const stemMat = keep(new THREE.MeshStandardMaterial({ color: 0x5a3b12, roughness: 0.9 }));
 
   // ----- arches au-dessus de la piste et panneaux dans les virages -----
   const signAt = (p, k, side) => !p.tunnel[k] && !p.void[k] && !info.get(p).deck(k) && heightAt(p, k, 0, side * (p.W + p.band)) < 0.3;
@@ -1521,8 +1528,17 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   let lastCp = -1;
   return {
     scene,
-    showCube(i, v) { if (cubeMeshes[i]) cubeMeshes[i].visible = v; },
-    addOil(x, z, y = 0) { const m = new THREE.Mesh(oilGeo, oilMat); m.position.set(x, y + 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m; },
+    showCube(i, v) { const m = cubeMeshes[i]; if (!m || m.visible === v) return; m.visible = v; if (v) m.userData.back = time; }, // retour : il regrossit (recharge)
+    addOil(x, z, y = 0, k) {
+      let m;
+      if (k === 'banane') {
+        m = new THREE.Group();
+        for (let i = 0; i < 4; i++) { const p = new THREE.Mesh(peelGeo, peelMat); p.rotation.set(0, i * Math.PI / 2 + 0.3, -0.25); m.add(p); }
+        m.add(new THREE.Mesh(stemGeo, stemMat));
+        m.scale.setScalar(2.6);
+      } else m = new THREE.Mesh(oilGeo, oilMat);
+      m.position.set(x, y + 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m;
+    },
     removeOil(m) { scene.remove(m); },
     // portique du dernier point de contrôle franchi : vert
     setCheckpoint(k) {
@@ -1545,7 +1561,11 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       if (scrollTex) scrollTex.offset.y = -time * 1.5;
       for (const sp of spinners) sp.o.rotation[sp.axis] += sp.v * dt;
       if (waterTex) { waterTex.offset.x = time * 0.004; waterTex.offset.y = Math.sin(time * 0.3) * 0.01; }
-      cubeMeshes.forEach((m, i) => { m.rotation.set(time * 0.7 + i, time * 1.1 + i, 0); m.position.y = m.userData.y0 + Math.sin(time * 2 + i) * 0.25; });
+      cubeMeshes.forEach((m, i) => {
+        m.rotation.set(time * 0.7 + i, time * 1.1 + i, 0); m.position.y = m.userData.y0 + Math.sin(time * 2 + i) * 0.25;
+        const k = m.userData.back === undefined ? 1 : Math.min(1, (time - m.userData.back) / 0.45); // 0 → 1 en 0,45 s, petit dépassement
+        m.scale.setScalar(k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2);
+      });
       if (balloons) {
         const m = new THREE.Matrix4();
         balloons.list.forEach(([bx, by, bz], i) => balloons.mesh.setMatrixAt(i, m.makeTranslation(bx, by + Math.sin(time * 1.3 + i) * 0.4, bz)));
@@ -1754,14 +1774,20 @@ export function buildCar(color, number = '', opts = {}) {
   const motif = new THREE.Group();
   torso.add(motif);
   buildMotif(motif, st.motif, attire, (...a) => deco(pbox(...a)), 0.5, -0.167, 0.262);
-  // bras vers le volant (manche, poignet sombre, gant)
-  for (const sx of [-1, 1]) {
-    const a = new THREE.Vector3(sx * 0.3, 0.42, -0.02), b = new THREE.Vector3(sx * 0.15, 0.2, -0.46);
-    const arm = add(rb(0.15, a.distanceTo(b), 0.15, 0.04), paint, 0, 0, 0, driver);
-    arm.position.copy(a).add(b).multiplyScalar(0.5);
-    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    add(rb(0.13, 0.13, 0.13, 0.03), gloveMat, b.x, b.y, b.z, driver);
-  }
+  // bras vers le volant (manche, poignet sombre, gant), articulés à l'épaule (bras levés à l'arrivée)
+  const shoulders = [-1, 1].map((sx) => {
+    const a = new THREE.Vector3(sx * 0.3, 0.42, -0.02), d = new THREE.Vector3(sx * 0.15, 0.2, -0.46).sub(a);
+    const sh = new THREE.Group();
+    sh.position.copy(a);
+    sh.rotation.order = 'ZXY';
+    sh.userData.sx = sx;
+    driver.add(sh);
+    const arm = add(rb(0.15, d.length(), 0.15, 0.04), paint, 0, 0, 0, sh);
+    arm.position.copy(d).multiplyScalar(0.5);
+    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    add(rb(0.13, 0.13, 0.13, 0.03), gloveMat, d.x, d.y, d.z, sh);
+    return sh;
+  });
   // tête : exactement celle de l'Arène (0,5 m), réduite à 80 % ; cheveux, yeux et coiffe du joueur.
   // Sans coiffe choisie (« selon la classe »), le pilote porte des lunettes relevées sur le front.
   const head = new THREE.Group();
@@ -1847,7 +1873,7 @@ export function buildCar(color, number = '', opts = {}) {
   shield.visible = false;
   root.add(shield);
 
-  let roll = 0, pitch = 0, t = 0;
+  let roll = 0, pitch = 0, t = 0, cheer = 0;
   return {
     root,
     // vitesse (m/s), braquage (-1..1), glisse latérale, accélération, effets { drift: 0..4 (palier + 1), boost }
@@ -1860,6 +1886,13 @@ export function buildCar(color, number = '', opts = {}) {
       col.rotation.z = steer * 0.9;
       head.rotation.y = -steer * 0.3;
       head.rotation.z = steer * 0.06;
+      // arrivée : les deux bras en l'air qui s'agitent, la tête qui hoche (monte en 0,4 s)
+      cheer += ((fx?.cheer ? 1 : 0) - cheer) * Math.min(1, dt * 6);
+      for (const sh of shoulders) {
+        sh.rotation.x = cheer * (2 + Math.sin(t * 9 + sh.userData.sx) * 0.3);
+        sh.rotation.z = -sh.userData.sx * cheer * (0.35 + Math.sin(t * 9 + sh.userData.sx) * 0.15);
+      }
+      head.rotation.x = cheer * Math.sin(t * 9) * 0.12;
       driver.rotation.z = -roll * 1.5; // le pilote se penche dans les virages
       roll += (-slip * 0.012 - roll) * Math.min(1, dt * 6);
       pitch += (accel * 0.004 - pitch) * Math.min(1, dt * 5);

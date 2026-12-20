@@ -21,13 +21,12 @@ import { JACKET_COLORS } from './fps/skins.js';
 import { pickItem } from './course/items.js';
 import { topBonus, rechargeMul } from './course/catchup.js';
 import { BOOST, driftFeed } from './course/boost.js';
-import { gridSlot, lapStep, BOT_LEVELS } from './course/bot.js';
-import { ROCKET, rocketAt, rocketHits } from './course/rocket.js';
+import { gridSlot, lapStep, BOT_LEVELS, createBot, botStep } from './course/bot.js';
+import { ROCKET, SHELLS, homing, rocketAt, rocketHits } from './course/rocket.js';
 import { createMusic } from './course/music.js';
 import { nearest, heightAt } from './course/tracks.js';
 import { createClock, pushSample, sampleOther, displayTime } from './course/net.js';
 import { createDiag } from './course/diag.js';
-import { createPodium } from './course/podium.js';
 import { createScreenFx } from './course/screenfx.js';
 import { createTips, createKeyNames, TIPS } from './course/tips.js';
 import { ACTIONS, DEFAULTS, loadBinds, saveBinds, keymap, assign } from './course/keys.js';
@@ -65,8 +64,11 @@ const ITEMS = {
   triple: { name: 'Triple turbo', uses: 3, color: '#6fd4ff' },
   mega: { name: 'Méga turbo', uses: 1, color: '#c8ff3d' },
   huile: { name: "Flaque d'huile", uses: 1, color: '#9b7bff' },
+  banane: { name: 'Banane', uses: 1, color: '#ffd23f' }, // posée derrière ; juste avant l'impact, elle arrête une carapace
   eclair: { name: 'Éclair', uses: 1, color: '#ffd23f' },
-  fusee: { name: 'Fusée à confettis', uses: 1, color: '#ff6bd6' },
+  carapace: { name: 'Carapace', uses: 1, color: '#ff8a1f' }, // part tout droit là où l'on regarde
+  chercheuse: { name: 'Carapace chercheuse', uses: 1, color: '#b26bff' }, // file sur le kart juste devant
+  royale: { name: 'Carapace royale', uses: 1, color: '#ffc928' }, // file sur le premier
   bouclier: { name: 'Bouclier', uses: 1, color: '#4ade80' },
   encre: { name: "Pot d'encre", uses: 0, color: '#ff5f5f', bad: true },
   bombe: { name: 'Bombe', uses: 1, color: '#ff3b3b', bad: true },
@@ -75,20 +77,27 @@ const INK_TIME = 4.5;
 const BOMB_TIME = 6; // la bombe explose au bout de 6 s si on ne l'a pas refilée
 const BOMB_R = 40; // distance pour la refiler (on touche l'autre kart)
 // Icônes des objets (dessins vectoriels, 48 × 48)
+// carapace : dôme à plaques, bord clair (couleur, couleur foncée, ornement)
+function shellIcon(c, d, extra = '') {
+  return `<path d="M5 33a19 18 0 0 1 38 0z" fill="${c}"/><path d="M18 19l6-3 6 3v7l-6 3-6-3z" fill="${d}"/><path d="M9 29l7-3M39 29l-7-3M24 29v4" stroke="${d}" stroke-width="3"/><rect x="3" y="32" width="42" height="7" rx="3.5" fill="#fff4d6"/>${extra}`;
+}
 const ICON = {
   turbo: '<path d="M24 4c3 8 12 12 12 24a12 12 0 0 1-24 0c0-6 3-9 5-12 1 4 3 6 5 6-2-6 0-13 2-18z" fill="#ff8a1f"/><path d="M24 22c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-5 0-7z" fill="#ffe27a"/>',
   triple: ['translate(-1 14) scale(.55)', 'translate(21 14) scale(.55)', 'translate(10 -1) scale(.55)'].map((t) => `<g transform="${t}"><path d="M24 4c3 8 12 12 12 24a12 12 0 0 1-24 0c0-6 3-9 5-12 1 4 3 6 5 6-2-6 0-13 2-18z" fill="#ff8a1f"/><path d="M24 22c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-5 0-7z" fill="#ffe27a"/></g>`).join(''),
   mega: '<path d="M24 2l5 12 13 1-10 8 4 13-12-7-12 7 4-13-10-8 13-1z" fill="#c8ff3d"/><path d="M24 30c2 4 6 6 6 10a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-4 0-6z" fill="#ff8a1f"/>',
   huile: '<path d="M24 5C20 14 11 21 11 30a13 13 0 0 0 26 0c0-9-9-16-13-25z" fill="#5b3bb8"/><ellipse cx="19" cy="29" rx="4" ry="6" fill="#a98bff" opacity=".7"/>',
+  banane: '<path d="M10 9c-3 14 3 30 21 33 6 1 10-1 11-3-14 0-24-12-25-29z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 5l4 5" stroke="#5a3b12" stroke-width="4" stroke-linecap="round"/>',
   eclair: '<path d="M28 3L10 27h11l-4 18 20-26H26z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/>',
-  fusee: '<g transform="rotate(45 24 24)"><path d="M24 3c6 6 8 14 8 22v9H16v-9c0-8 2-16 8-22z" fill="#ff6bd6"/><circle cx="24" cy="18" r="4" fill="#bdf4ff" stroke="#fff" stroke-width="1.5"/><path d="M16 25l-6 10h6zM32 25l6 10h-6z" fill="#ffd23f"/><path d="M19 34h10l-2 7h-6z" fill="#ff8a1f"/></g><circle cx="7" cy="11" r="2.4" fill="#4ade80"/><rect x="37" y="36" width="5" height="4" fill="#6fd4ff" transform="rotate(20 39 38)"/><circle cx="41" cy="8" r="2" fill="#ffd23f"/><rect x="5" y="37" width="5" height="3" fill="#ff5fa2" transform="rotate(-25 7 38)"/>',
+  carapace: shellIcon('#ff8a1f', '#b4530a'),
+  chercheuse: shellIcon('#b26bff', '#5f2bb0', '<circle cx="39" cy="10" r="6" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M39 1v5M39 14v5M30 10h5M43 10h5" stroke="#fff" stroke-width="2.5"/>'),
+  royale: shellIcon('#ffc928', '#a87b00', '<path d="M15 13l3-9 6 5 6-5 3 9z" fill="#fff4d6" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/>'),
   bouclier: '<path d="M24 4l16 6v11c0 11-7 19-16 23C15 40 8 32 8 21V10z" fill="#2bb673"/><path d="M24 9l11 4v8c0 8-5 14-11 17z" fill="#7ff0b0"/>',
   encre: '<path d="M24 6c4 6 3 9 8 9s4 6 9 7-2 6 0 10-6 3-7 8-6 1-10 2-6-3-10-3-5-5-7-9 3-5 1-10 5-4 6-8 6-2 10-6z" fill="#18181f"/><circle cx="18" cy="21" r="3" fill="#4a4a58"/><circle cx="41" cy="9" r="3" fill="#18181f"/><circle cx="7" cy="42" r="2.5" fill="#18181f"/>',
   bombe: '<circle cx="22" cy="28" r="15" fill="#22222b"/><circle cx="17" cy="23" r="4" fill="#5a5a6a"/><rect x="26" y="9" width="8" height="7" rx="2" transform="rotate(35 30 12)" fill="#55556a"/><path d="M33 9q4-6 9-3" fill="none" stroke="#c9a46a" stroke-width="2.5"/><path d="M42 2l1.5 3.5L47 6l-3.5 1.5L42 11l-1.5-3.5L37 6l3.5-1.5z" fill="#ffd23f"/>',
 };
 const iconSvg = (k) => `<svg viewBox="0 0 48 48" width="48" height="48">${ICON[k]}</svg>`;
 const CUBE_R = 30; // rayon de ramassage
-const CUBE_RESPAWN = 3;
+const CUBE_RESPAWN = 3.5; // comme CUBE_BACK_MS du serveur : le cube se recharge pour tout le monde
 const OIL_R = 26;
 
 const fmtTime = (ms) => {
@@ -178,18 +187,23 @@ export default {
     reel.append(strip);
     itemBox.append(reel, itemName, el('small', null, 'E'));
     let shownItem = null;
-    // Roulette : une bande d'icônes défile puis ralentit et s'arrête sur l'objet tiré.
+    // Roulette : une bande d'icônes défile vite, ralentit en douceur, dépasse un peu et revient sur l'objet tiré.
+    // Animation Web (transform seul) : le navigateur la joue à part, elle reste fluide même si la 3D rame.
+    let reelAnim = null;
     function spinReel(result) {
       const keysI = Object.keys(ITEMS);
       const seq = [];
-      for (let i = 0; i < 16; i++) seq.push(keysI[Math.floor(Math.random() * keysI.length)]);
+      for (let i = 0; i < 26; i++) seq.push(keysI[(i * 5 + Math.floor(Math.random() * 3)) % keysI.length]); // jamais deux pareilles de suite
       seq.push(result);
       strip.innerHTML = seq.map((k) => `<i>${iconSvg(k)}</i>`).join('');
-      strip.style.transition = 'none';
-      strip.style.transform = 'translateY(0)';
-      void strip.offsetHeight;
-      strip.style.transition = 'transform 1.5s cubic-bezier(0.12, 0.7, 0.2, 1)';
-      strip.style.transform = `translateY(-${(seq.length - 1) * 56}px)`;
+      const end = (seq.length - 1) * 56;
+      reelAnim?.cancel();
+      // ralentit régulièrement (les 2-3 dernières icônes passent lentement, vers 1,2 s), petit rebond, posé à 1,5 s
+      reelAnim = strip.animate([
+        { transform: 'translateY(0)', easing: 'cubic-bezier(0.5, 1, 0.89, 1)' },
+        { transform: `translateY(-${end + 10}px)`, offset: 0.9, easing: 'ease-in-out' },
+        { transform: `translateY(-${end}px)` },
+      ], { duration: 1500, fill: 'forwards' });
       shownItem = result;
     }
     // Panneau des commandes (bien visible au départ, réduit ensuite ; H pour l'afficher / le cacher)
@@ -244,9 +258,7 @@ export default {
     voteBox.hidden = true;
     const pauseBox = el('div', 't-pause');
     pauseBox.hidden = true;
-    // fin de course : podium (scène 3D course/podium.js) + ma place et le compte à rebours
-    const podBox = el('div', 't-podium');
-    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, tipBox, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox, podBox);
+    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, tipBox, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox);
     root.append(canvas, hud);
     // effets plein écran (éclair, bombe, confettis, turbo…), sous le reste de l'interface
     const scrFx = createScreenFx(hud, canvas);
@@ -314,11 +326,11 @@ export default {
     const confetti = []; // explosions de confettis en cours
     let paused = false, pauseAt = 0, pauseSrv = 0, menuOpen = false;
     let music = null;
-    let spec = null, specT = 0; // spectateur après l'arrivée : kart suivi
+    let spec = null; // spectateur après l'arrivée : kart suivi (null : mon pilote qui fête, vu de face)
     let quality = 1, perfT = 0, perfN = 0, perfGood = 0; // qualité adaptative (résolution)
     let voteState = null, voteTimer = 0, testVoted = false, levelSent = false;
-    let raf = 0, last = 0, sendTimer = 0, bigTimer = 0, bigText = '';
-    let podium = null, podiumEnd = 0, podiumSec = -1;
+    let raf = 0, last = 0, sendTimer = 0, bigTimer = 0, bigText = '', bigC = '', bigFx = '', bigKey = '';
+    let over = false, camCheer = 0; // partie finie (écran de fin par-dessus) ; poids de la caméra de face
     // Touches horodatées, pas de physique sur une grille fixe de 1/60 s : même suite d'appuis = même trajectoire,
     // à 30, 60 ou 144 images/s (voir course/kart.js)
     const input = createInputLoop(STEP_DT);
@@ -328,9 +340,10 @@ export default {
 
     // ---------- commandes ----------
     const onKey = (down) => (e) => {
+      if (over) { if (down && !e.repeat && (KEYMAP[e.code] === 'left' || KEYMAP[e.code] === 'right')) cycleSpec(KEYMAP[e.code] === 'left' ? -1 : 1); return; } // écran de fin par-dessus
       if (down && !e.repeat && track && (KEYMAP[e.code] === 'pause' || (e.code === 'Escape' && document.pointerLockElement !== canvas))) { togglePause(); e.preventDefault(); return; }
       if (menuOpen || !track) return;
-      if (down && !e.repeat && me.finished && spec !== null && (KEYMAP[e.code] === 'left' || KEYMAP[e.code] === 'right')) { cycleSpec(KEYMAP[e.code] === 'left' ? -1 : 1); return; }
+      if (down && !e.repeat && me.finished && (KEYMAP[e.code] === 'left' || KEYMAP[e.code] === 'right')) { cycleSpec(KEYMAP[e.code] === 'left' ? -1 : 1); return; }
       if (down && KEYMAP[e.code] === 'cam' && !e.repeat) { camMode = (camMode + 1) % 3; camDist = null; settings.cam = camMode; saveSettings(); return; }
       if (down && KEYMAP[e.code] === 'help' && !e.repeat) { helpOn = !helpOn; helpAuto = false; return; }
       if (down && e.code === 'F3' && !e.repeat) { debugOn = !debugOn; debugBox.hidden = !debugOn; e.preventDefault(); return; }
@@ -399,7 +412,6 @@ export default {
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       driftFx?.smoke.setScale(h * pr);
-      podium?.resize(w, h);
       scrFx.resize();
       camera.updateProjectionMatrix();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -409,34 +421,6 @@ export default {
     }
     const ro = new ResizeObserver(resize);
     ro.observe(root);
-
-    // ---------- podium de fin ----------
-    const podTitle = el('div', 'ttl'), podCount = el('div', 'cnt');
-    podBox.append(podTitle, podCount);
-    function startPodium(d) {
-      if (podium) return;
-      podiumEnd = performance.now() + (d.ms || 0);
-      const entries = (d.top || []).map((e) => ({
-        place: e.place,
-        name: names[e.id] || e.name || '?',
-        color: colorOf(e.id),
-        look: looks[e.id],
-        time: e.time != null ? fmtTime(e.time) : 'pas fini',
-        me: e.id === api.me,
-      }));
-      scrFx.clear();
-      podium = createPodium(entries, { sound: driftFx?.sound });
-      podium.resize(root.clientWidth, root.clientHeight);
-      const mine = d.places?.[api.me];
-      podTitle.textContent = mine === 1 ? 'Victoire ! Tu gagnes la course 🏆'
-        : mine && mine <= 3 ? `Bravo ! Tu montes sur le podium (${place(mine)})`
-          : mine ? `Tu finis ${place(mine)}${me.finished && me.finishTime ? ` en ${fmtTime(me.finishTime)}` : ''}` : 'Fin de la course';
-      podBox.className = 't-podium on' + (mine === 1 ? ' win' : '');
-      hud.classList.add('podium');
-      driftFx?.sound.skid(0, 0);
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
-      podiumSec = -1;
-    }
 
     // ---------- départ ----------
     function placeOnGrid() {
@@ -456,8 +440,9 @@ export default {
     }
 
     const vib = (ms) => { try { navigator.vibrate?.(ms); } catch { /* non pris en charge */ } };
-    function showBig(text, ms = 0) {
-      bigText = text;
+    // Gros texte au centre : couleur (c) et effet (fx : 'hit' = secousse quand on se fait avoir)
+    function showBig(text, ms = 0, c = '', fx = '') {
+      bigText = text; bigC = c; bigFx = fx;
       clearTimeout(bigTimer);
       if (ms) bigTimer = setTimeout(() => { bigText = ''; }, ms);
     }
@@ -474,6 +459,25 @@ export default {
       me.respawnT = 0.8; // court moment sans pouvoir être poussé ni ramasser d'objet
       showBig(why, 1100);
       driftFx?.marks.clear();
+    }
+
+    // ---------- après l'arrivée : le kart roule tout seul (même pilote que l'ordinateur, course/bot.js) ----------
+    function startAuto() {
+      if (me.auto) return;
+      Object.assign(me, {
+        auto: true, keys: { up: false, down: false, steer: 0 }, skill: 0.85, topMul: 0.85, rnd: Math.random, seed: Math.random() * 10,
+        lane: 0, laneGoal: 0, laneT: 1, boostOK: false, straight: false, stuck: 0, wrongT: 0, useSc: false, scRoute: false,
+        driftOn: true, brakeAng: 0.75, critCd: [], crateCd: [], wobT: 0, item: null, uses: 0, drift: false,
+      });
+      spec = null; camAng = null;
+    }
+    function autoStep(dt) {
+      botStep(me, track, dt, { racing: true, time: (Date.now() - startAt) / 1000, others: [...others.values()] });
+      const P = me.phys;
+      me.steer = me.air ? me.keys.steer * 0.5 : P.sF;
+      me.driftDir = me.drift ? me.driftDir : 0;
+      me.slip = me.air ? 0 : P.v * 0.6;
+      me.accel = 0;
     }
 
     // ---------- physique de ma voiture ----------
@@ -493,9 +497,9 @@ export default {
         ghostRec.reset();
         const lead = me.startHold ? (startAt - me.startHold) / 1000 : -1;
         diag?.on('start', { kind: lead >= 0.15 && lead <= 1 ? 'turbo' : lead > 1 && lead <= 1.6 ? 'bon' : lead > 1.6 ? 'calé' : lead < 0 ? 'aucun' : 'trop tard', lead });
-        if (lead >= 0.15 && lead <= 1) { me.boostT = 1.2; showBig('Départ turbo !', 1000); driftFx?.sound.whoosh(3); vib(40); }
-        else if (lead > 1 && lead <= 1.6) { me.boostT = 0.5; showBig('Bon départ', 900); driftFx?.sound.whoosh(1); }
-        else if (lead > 1.6) { me.stallT = 0.7; showBig('Calé !', 900); }
+        if (lead >= 0.15 && lead <= 1) { me.boostT = 1.2; showBig('Départ turbo !', 1000, '#6fd4ff'); driftFx?.sound.whoosh(3); vib(40); }
+        else if (lead > 1 && lead <= 1.6) { me.boostT = 0.5; showBig('Bon départ', 900, '#4ade80'); driftFx?.sound.whoosh(1); }
+        else if (lead > 1.6) { me.stallT = 0.7; showBig('Calé !', 900, '#ff6170', 'hit'); }
       }
       me.stallT = Math.max(0, me.stallT - dt);
       const driftPress = keys.drift && !me.driftWas;
@@ -593,7 +597,7 @@ export default {
           if (racing && me.airTime >= TRICK_AIR) diag?.on('air');
           if (me.trick) {
             if (racing && me.airTime >= TRICK_AIR) diag?.on('trick');
-            if (racing && me.airTime >= TRICK_AIR) { me.boostT = Math.max(me.boostT, 0.9); showBig('Figure !', 800); driftFx?.sound.whoosh(2); }
+            if (racing && me.airTime >= TRICK_AIR) { me.boostT = Math.max(me.boostT, 0.9); showBig('Figure !', 800, '#ff7ad9'); driftFx?.sound.whoosh(2); }
             me.trick = false;
           }
         } else if (k === 'fall') {
@@ -631,7 +635,7 @@ export default {
         if (chrono) {
           const had = ghost;
           ghost = keepIfBetter(trackIndex, ms, ghostRec.samples(), ghost);
-          if (ghost !== had && had) showBig('Fantôme battu !', 1500);
+          if (ghost !== had && had) showBig('Fantôme battu !', 1500, '#c8ff3d');
           ghostRec.reset();
         }
         const isRec = !rec.lap || ms < rec.lap;
@@ -644,11 +648,12 @@ export default {
         if (!rec.race || me.finishTime < rec.race) { rec.race = me.finishTime; me.raceRecord = true; saveRecords(); }
         api.send(posMsg('finish'));
         diag?.on('finish', me.finishTime);
-        showBig('Arrivé !', 3000);
-        specT = 3; // on regarde les autres au bout de 3 s
+        showBig('Arrivé !', 3000, '#ffd23f');
+        startAuto();
+        driftFx?.sound.fanfare?.();
         music?.setFast(false);
       } else if (me.lap > 0) {
-        showBig(me.lap === laps - 1 ? 'Dernier tour !' : `Tour ${me.lap + 1}`, 1500);
+        showBig(me.lap === laps - 1 ? 'Dernier tour !' : `Tour ${me.lap + 1}`, 1500, me.lap === laps - 1 ? '#ff8a1f' : '');
         if (me.lap === laps - 1) music?.setFast(true);
       }
     }
@@ -681,7 +686,7 @@ export default {
         me.slipT = 0;
         me.boostT = Math.max(me.boostT, 1.1);
         driftFx?.sound.whoosh(2);
-        showBig('Aspiration !', 800);
+        showBig('Aspiration !', 800, '#6fd4ff');
         diag?.on('slip');
       }
     }
@@ -699,8 +704,8 @@ export default {
     function applyBad(k) {
       me.badK = k; me.badT = 1.6;
       if (k !== 'bombe' && me.shieldT > 0) { shieldBlock(); return; }
-      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200); driftFx?.sound.puff(); }
-      else if (k === 'bombe') { me.bombT = BOMB_TIME; me.bombGrace = 0.6; showBig('Bombe ! Touche un kart pour la refiler', 1800); }
+      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200, '#b9a8ff', 'hit'); driftFx?.sound.puff(); }
+      else if (k === 'bombe') { me.bombT = BOMB_TIME; me.bombGrace = 0.6; showBig('Bombe ! Touche un kart pour la refiler', 1800, '#ff3b3b', 'hit'); }
       vib([60, 40, 60]);
     }
     function explodeBomb() {
@@ -709,12 +714,12 @@ export default {
       scrFx.boom();
       driftFx?.sound.boom();
       vib([120, 60, 160]);
-      if (spinOut(1.4)) { me.slowT = 2; showBig('BOUM !', 1300); }
+      if (spinOut(1.4)) { me.slowT = 2; showBig('BOUM !', 1300, '#ff8a1f', 'hit'); }
     }
     // le bouclier bloque un malus : il éclate (éclats verts à l'écran, bruit de verre)
     function shieldBlock() {
       me.shieldT = 0;
-      showBig('Bouclier !', 900);
+      showBig('Bouclier !', 900, '#4ade80');
       scrFx.shieldBreak();
       driftFx?.sound.shatter();
     }
@@ -731,8 +736,9 @@ export default {
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
       else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45, z: me.z });
+      else if (k === 'banane') api.send({ a: 'banana' });
       else if (k === 'eclair') api.send({ a: 'zap' });
-      else if (k === 'fusee') { api.send({ a: 'rocket', dir: keys.down ? -1 : 1 }); driftFx?.sound.whoosh(2); }
+      else if (SHELLS.includes(k)) { api.send({ a: 'rocket', k, yaw: me.a + look.yaw + (keys.down ? Math.PI : 0) }); driftFx?.sound.whoosh(2); } // là où l'on regarde (S/↓ : derrière)
       me.uses -= 1;
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
     }
@@ -745,6 +751,7 @@ export default {
         if (Math.abs(q.x - me.x) > CUBE_R || Math.abs(q.y - me.y) > CUBE_R || Math.hypot(q.x - me.x, q.y - me.y) > CUBE_R || Math.abs((q.h || 0) - me.z) > 2.2 || me.respawnT > 0) continue;
         cubeT[c] = CUBE_RESPAWN;
         circuit?.showCube(c, false);
+        if (!chrono) api.send({ a: 'cube', k: c }); // il disparaît aussi chez les autres
         if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); diag?.on('roll'); }
       }
       if (me.rollT > 0) {
@@ -769,12 +776,12 @@ export default {
             if (finishedIds.has(id) || Math.hypot(o.x - me.x, o.y - me.y) > BOMB_R || Math.abs((o.z ?? me.z) - me.z) > 3) continue;
             api.send({ a: 'bomb', to: id, t: me.bombT });
             me.item = null; me.uses = 0; me.bombT = 0;
-            showBig(`Bombe refilée à ${names[id] || '?'} !`, 1300);
+            showBig(`Bombe refilée à ${names[id] || '?'} !`, 1300, '#4ade80');
             break;
           }
         }
       }
-      if (racing && keys.item && !me.itemWas && me.item === 'bombe') showBig('Touche un kart pour refiler la bombe !', 1200);
+      if (racing && keys.item && !me.itemWas && me.item === 'bombe') showBig('Touche un kart pour refiler la bombe !', 1200, '#ff3b3b');
       else if (racing && keys.item && !me.itemWas && me.item && me.rollT <= 0 && me.spinT <= 0) useItem();
       me.itemWas = keys.item;
       // flaques d'huile
@@ -782,29 +789,33 @@ export default {
         o.t += dt;
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
         if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
-          if (spinOut(1.1)) { scrFx.spin('#9b7bff'); driftFx?.sound.puff(); }
-          diag?.on('hit', 'flaque');
+          if (spinOut(1.1)) { scrFx.spin(o.k === 'banane' ? '#ffd23f' : '#9b7bff'); driftFx?.sound.puff(); }
+          diag?.on('hit', o.k === 'banane' ? 'banane' : 'flaque');
           api.send({ a: 'oilHit', id });
           removeOil(id);
         }
       }
       rocketHitStep();
     }
-    // Fusées : chaque navigateur vérifie si la sienne le touche (le serveur contrôle que c'est plausible)
+    // Carapace droite : chaque navigateur vérifie si elle le touche (le serveur contrôle que c'est plausible).
+    // La chercheuse et la royale : le serveur décide (message rocketGone).
     function rocketHitStep() {
       if (me.finished || me.respawnT > 0 || clock.off === null) return;
       const now = srvNow();
       for (const [id, r] of rockets) {
         const t = (now - r.at) / 1000;
-        if (r.by === api.me && t < ROCKET.safe) continue;
+        if (homing(r) || (r.by === api.me && t < ROCKET.safe)) continue;
         const p = rocketAt(track, r, t);
         if (!rocketHits(p, me.x, me.y, me.z)) continue;
         api.send({ a: 'rocketHit', id });
-        burst(p.x * S, p.h, p.y * S);
+        burst(p.x * S, p.h, p.y * S, r.k);
         removeRocket(id);
-        diag?.on('hit', 'fusée');
-        if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig('Confettis !', 1000); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.confetti(); driftFx?.sound.puff(); }
+        shellHit('carapace');
       }
+    }
+    function shellHit(k) {
+      diag?.on('hit', k);
+      if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig(`${ITEMS[k].name} !`, 1000, ITEMS[k].color, 'hit'); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.shell(ITEMS[k].color); driftFx?.sound.puff(); }
     }
     function removeOil(id) {
       const o = oils.get(id);
@@ -812,9 +823,9 @@ export default {
       if (o.mesh) circuit.removeOil(o.mesh);
       oils.delete(id);
     }
-    function addOil(id, x, y, by, z = 0) {
+    function addOil(id, x, y, by, z = 0, k) {
       if (oils.has(id)) return;
-      oils.set(id, { x, y, z, by, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S, z) : null });
+      oils.set(id, { x, y, z, by, k, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S, z, k) : null });
     }
 
     // palier de la jauge de dérapage : 0 (rien encore), 1 bleu, 2 orange, 3 violet
@@ -846,6 +857,12 @@ export default {
     // la nôtre casse tout de suite à l'écran, puis le serveur cale l'heure de retour.
     // crateBack[k] : heure du serveur (ms) où la caisse revient ; crateT[k] : secondes restantes (0 = en place)
     let crateBack = [];
+    // Cube pris par quelqu'un (moi compris) : caché jusqu'à l'heure de retour donnée par le serveur
+    function applyCube(k, until) {
+      if (!track.cubes[k] || until <= srvNow()) return;
+      cubeT[k] = (until - srvNow()) / 1000;
+      circuit?.showCube(k, false);
+    }
     function applyCrate(k, until, by) {
       if (!hz || !hz.crates[k]) return;
       if (crateT[k] > 0) { crateBack[k] = until; return; } // déjà cassée ici : même heure de retour que le serveur
@@ -893,7 +910,7 @@ export default {
         critT[k] = 4; // écrasé : il se relève au bout de 4 s
         if (me.megaT > 0) { shake = Math.max(shake, 0.3); continue; }
         diag?.on('critter');
-        if (spinOut(1.0)) { showBig('Bougon !', 1000); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
+        if (spinOut(1.0)) { showBig('Bougon !', 1000, '#ffb347', 'hit'); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
       }
     }
     function drawHazards(dt) {
@@ -957,39 +974,33 @@ export default {
       return o;
     }
 
-    // ---------- fusées et confettis ----------
+    // ---------- carapaces (course/rocket.js) ----------
     let rocketParts = null;
-    function rocketMesh() {
+    function rocketMesh(k) {
       if (!rocketParts) {
-        const body = new THREE.CylinderGeometry(0.2, 0.25, 1.0, 12); body.rotateX(Math.PI / 2);
-        const nose = new THREE.ConeGeometry(0.2, 0.45, 12); nose.rotateX(-Math.PI / 2); nose.translate(0, 0, -0.72);
-        const fin = new THREE.BoxGeometry(0.05, 0.34, 0.3); fin.translate(0, 0.28, 0.38);
-        const flame = new THREE.SphereGeometry(0.2, 10, 8); flame.translate(0, 0, 0.62);
-        const trail = new THREE.ConeGeometry(0.22, 2.2, 10, 1, true); trail.rotateX(Math.PI / 2); trail.translate(0, 0, 1.7);
+        const dome = new THREE.SphereGeometry(0.45, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(1, 0.75, 1);
+        const rim = new THREE.TorusGeometry(0.45, 0.09, 6, 18); rim.rotateX(Math.PI / 2);
+        const plate = new THREE.CylinderGeometry(0.17, 0.2, 0.08, 6); plate.translate(0, 0.33, 0);
+        const crown = new THREE.ConeGeometry(0.06, 0.2, 5); crown.translate(0.16, 0.42, 0);
+        const mat = (c, e = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, emissive: e, flatShading: true });
         rocketParts = {
-          geos: [body, nose, fin, flame, trail],
-          body, nose, fin, flame, trail,
-          glow: new THREE.MeshBasicMaterial({ color: 0xff9be8, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }),
-          pink: new THREE.MeshStandardMaterial({ color: 0xff6bd6, roughness: 0.4, emissive: 0x5a1048 }),
-          yellow: new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }),
-          fire: new THREE.MeshBasicMaterial({ color: 0xffa640 }),
+          geos: [dome, rim, plate, crown], dome, rim, plate, crown,
+          mats: { carapace: [mat(0xff8a1f), mat(0xb4530a)], chercheuse: [mat(0xb26bff, 0x2a0d55), mat(0x5f2bb0)], royale: [mat(0xffc928, 0x4a3500), mat(0xa87b00)] },
+          rimMat: mat(0xfff4d6),
         };
       }
-      const q = rocketParts, g = new THREE.Group();
-      g.add(new THREE.Mesh(q.body, q.pink), new THREE.Mesh(q.nose, q.yellow));
-      for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(q.fin, q.yellow); f.rotation.z = (k * Math.PI * 2) / 3; g.add(f); }
-      const fl = new THREE.Mesh(q.flame, q.fire);
-      g.add(fl, new THREE.Mesh(q.trail, q.glow));
-      g.userData.flame = fl;
-      g.scale.setScalar(1.7); // bien visible de loin
+      const q = rocketParts, [c, d] = q.mats[k] || q.mats.carapace, g = new THREE.Group();
+      g.add(new THREE.Mesh(q.dome, c), new THREE.Mesh(q.rim, q.rimMat), new THREE.Mesh(q.plate, d));
+      if (k === 'royale') for (let n = 0; n < 5; n++) { const m = new THREE.Mesh(q.crown, q.rimMat); m.rotation.y = (n * Math.PI * 2) / 5; g.add(m); }
+      g.scale.setScalar(2.2); // bien visible de loin
       return g;
     }
     function addRocket(id, r) {
       if (rockets.has(id) || !circuit) return;
-      const mesh = rocketMesh();
+      const mesh = rocketMesh(r.k);
       mesh.visible = false;
       circuit.scene.add(mesh);
-      rockets.set(id, { i: r.i, lat: r.lat, dir: r.dir, by: r.by, at: r.at, mesh });
+      rockets.set(id, { ...r, mesh });
     }
     function removeRocket(id) {
       const r = rockets.get(id);
@@ -1002,23 +1013,28 @@ export default {
       for (const [id, r] of rockets) {
         const t = (now - r.at) / 1000;
         const p = rocketAt(track, r, t);
-        if (t > (r.dir > 0 ? ROCKET.life : ROCKET.backLife)) { burst(p.x * S, p.h, p.y * S); removeRocket(id); continue; }
+        if (t > 0 && !p.alive) { burst(p.x * S, p.h, p.y * S, r.k); removeRocket(id); continue; }
+        // chercheuse et royale : les derniers mètres, elles fondent sur leur cible
+        const tg = homing(r) ? (r.to === api.me ? view : others.get(r.to)) : null;
+        const d = tg ? Math.hypot(tg.x - p.x, tg.y - p.y) : Infinity;
+        if (d < 220) { const w = 1 - d / 220; p.x += (tg.x - p.x) * w; p.y += (tg.y - p.y) * w; p.h += ((tg.z || 0) + 0.55 - p.h) * w; }
         r.mesh.visible = t >= 0;
-        r.mesh.position.set(p.x * S, p.h + 0.45 + Math.sin(t * 18) * 0.06, p.y * S);
-        r.mesh.rotation.set(0, yawOf(p.a), t * 9, 'YXZ');
-        r.mesh.userData.flame.scale.setScalar(0.8 + Math.random() * 0.6);
+        r.mesh.position.set(p.x * S, p.h - 0.3 + Math.abs(Math.sin(t * 9)) * 0.12, p.y * S);
+        r.mesh.rotation.set(0, t * 14, 0);
       }
     }
     // Explosion de confettis (petits carrés colorés qui retombent)
     const CONF_COLORS = [0xff6bd6, 0xffd23f, 0x4ade80, 0x6fd4ff, 0xff8a1f, 0xb26bff].map((c) => new THREE.Color(c));
-    function burst(x, y, z) {
+    const SHELL_BITS = { carapace: [0xff8a1f, 0xfff4d6], chercheuse: [0xb26bff, 0xfff4d6], royale: [0xffc928, 0xfff4d6] };
+    function burst(x, y, z, k) {
       if (!circuit) return;
+      const cols = SHELL_BITS[k] ? SHELL_BITS[k].map((c) => new THREE.Color(c)) : CONF_COLORS; // carapace : ses éclats
       const n = 110, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = new Float32Array(n * 3);
       for (let k = 0; k < n; k++) {
         pos[k * 3] = x; pos[k * 3 + 1] = y + 0.4; pos[k * 3 + 2] = z;
         const a = Math.random() * Math.PI * 2, up = 3 + Math.random() * 6, out = 2 + Math.random() * 5;
         vel[k * 3] = Math.cos(a) * out; vel[k * 3 + 1] = up; vel[k * 3 + 2] = Math.sin(a) * out;
-        const c = CONF_COLORS[k % CONF_COLORS.length];
+        const c = cols[k % cols.length];
         col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
       }
       const geo = new THREE.BufferGeometry();
@@ -1052,7 +1068,11 @@ export default {
       const now = srvNow();
       for (const [id, o] of others) {
         const a0 = o.a;
-        o.mode = sampleOther(o, displayTime(o, now, dt)); // délai propre à chaque kart (net.js)
+        if (o.bot) { // partie finie : plus d'état du serveur, chaque kart roule tout seul ici (course/bot.js)
+          for (o.botT = (o.botT || 0) + dt; o.botT >= STEP_DT; o.botT -= STEP_DT) botStep(o.bot, track, STEP_DT, { racing: true, time: now / 1000, others: [me] });
+          const b = o.bot;
+          Object.assign(o, { x: b.x, y: b.y, z: b.z, a: b.a, vx: b.vx, vy: b.vy, f: (b.drift ? 1 : 0) | (b.boostT > 0 ? 8 : 0) });
+        } else o.mode = sampleOther(o, displayTime(o, now, dt)); // délai propre à chaque kart (net.js)
         otherCar(id);
         if (!o.car) continue;
         const f = o.f || 0;
@@ -1073,17 +1093,12 @@ export default {
     }
 
     // ---------- spectateur (après l'arrivée) ----------
+    // ← → : mon pilote (null), puis chacun des autres karts
     function cycleSpec(dir) {
-      const ids = [...others.keys()];
-      if (!ids.length) { spec = null; return; }
-      const i = ids.indexOf(spec);
+      const ids = [null, ...others.keys()];
+      const i = Math.max(0, ids.indexOf(spec));
       spec = ids[(i + dir + ids.length) % ids.length];
       camAng = null; // autre kart suivi : la caméra se place directement derrière lui
-    }
-    function pickSpec() {
-      const ids = [...others.keys()];
-      spec = ids.find((id) => !finishedIds.has(id)) ?? ids[0] ?? null;
-      camAng = null;
     }
 
     // Caméra anti-décor : le décor fixe (bâtiments, rochers, arbres, murs) qui peut se mettre entre le kart
@@ -1229,7 +1244,11 @@ export default {
       const head = src.a + camYaw;
       if (instant || camAng === null || camMode === 2) camAng = head;
       else camAng += Math.atan2(Math.sin(head - camAng), Math.cos(head - camAng)) * (1 - Math.exp(-dt * 6));
-      const ca = camAng + look.yaw;
+      // arrivé, sans kart suivi : la caméra tourne doucement devant mon pilote qui fête (en 1,5 s)
+      const cheer = me.finished && !target && camMode !== 2;
+      camCheer = instant ? +cheer : Math.max(0, Math.min(1, camCheer + (cheer ? dt / 1.5 : -dt / 0.5)));
+      const cw = camCheer * camCheer * (3 - 2 * camCheer);
+      const ca = camAng + look.yaw + cw * (Math.PI * 0.8 + Math.sin(performance.now() / 1000 * 0.35) * 0.45);
       const fx = Math.cos(ca), fz = Math.sin(ca);
       const x = src.x * S, z = src.y * S;
       // distance voulue selon la vitesse (en ville : près ; lancé : plus loin), puis lissée
@@ -1237,7 +1256,8 @@ export default {
       if (camMode === 2) { backT = -0.2; up = 1.05; ahead = 10; lookUp = 0.9; }
       else if (camMode === 1) { backT = Math.min(8.5 + speed * 0.2, 11.5 + speed * 0.07); up = 3.6; ahead = 4; lookUp = 0.9; }
       else if (target) { backT = Math.min(7.5 + speed * 0.14, 9 + speed * 0.04); up = 3; ahead = 4; lookUp = 0.9; } // spectateur : un peu plus haut et plus loin
-      else { backT = Math.min(4.6 + speed * 0.143, 6.2 + speed * 0.047); up = 1.9; ahead = 3; lookUp = 0.8; }
+      else { backT = Math.min(4.8 + speed * 0.143, 6.4 + speed * 0.047); up = 3; ahead = 5; lookUp = 0.9; } // un peu en hauteur : on voit la route plonger devant le kart
+      if (cw) { backT += (5 - backT) * cw; up += (1.5 - up) * cw; ahead *= 1 - cw; } // de face, à 5 m, on regarde le pilote
       if (instant || camDist === null || camMode === 2) camDist = backT;
       else camDist += (backT - camDist) * (1 - Math.exp(-dt * 2.5));
       let back = camDist;
@@ -1531,11 +1551,11 @@ export default {
         itemBox.className = 't-item rolling';
       } else if (me.item || me.badT > 0) {
         const k = me.item || me.badK;
-        if (shownItem !== k) { strip.style.transition = 'none'; strip.innerHTML = `<i>${iconSvg(k)}</i>`; strip.style.transform = 'translateY(0)'; shownItem = k; }
+        if (shownItem !== k) { reelAnim?.cancel(); strip.innerHTML = `<i>${iconSvg(k)}</i>`; shownItem = k; }
         itemName.textContent = k === 'bombe' && me.item === 'bombe' ? `Bombe ${Math.ceil(me.bombT)}` : ITEMS[k].name + (me.uses > 1 ? ` ×${me.uses}` : '');
         itemBox.className = 't-item has' + (ITEMS[k].bad ? ' bad' : '') + (k === 'bombe' && me.item === 'bombe' && me.bombT < 2.5 ? ' hot' : '');
         itemBox.style.setProperty('--c', ITEMS[k].color);
-      } else { itemBox.className = 't-item'; itemName.textContent = ''; if (shownItem) { strip.innerHTML = ''; shownItem = null; } }
+      } else { itemBox.className = 't-item'; itemName.textContent = ''; if (shownItem) { reelAnim?.cancel(); strip.innerHTML = ''; shownItem = null; } }
       ink.classList.toggle('on', me.inkT > 0);
       ink.style.opacity = me.inkT > 0 ? String(Math.min(1, me.inkT / 1.2)) : '';
       if (helpAuto && startAt && now > startAt + 8000) { helpOn = false; helpAuto = false; }
@@ -1563,8 +1583,8 @@ export default {
       } else if (now - startAt < 900 && !me.finished) {
         text = bigText || 'Partez !';
         cls = 'go';
-      } else if (me.finished && spec === null) {
-        text = 'Arrivé !';
+      } else if (me.finished && bigText) {
+        text = bigText;
         sub = (me.place ? `${place(me.place)} en ${fmtTime(me.finishTime)}` : fmtTime(me.finishTime)) + (me.raceRecord ? ' · Nouveau record !' : '');
         cls = 'title';
       } else if (me.wrongWay > 0.8) {
@@ -1572,15 +1592,22 @@ export default {
         cls = 'warn';
       }
       // spectateur : qui l'on regarde
-      if (me.finished && spec !== null) {
-        specBox.replaceChildren(el('b', null, `Arrivé ${me.place ? place(me.place) : ''} en ${fmtTime(me.finishTime)}${me.raceRecord ? ' · record !' : ''}`), el('span', null, `Tu regardes ${names[spec] || '?'}`), el('small', null, '← → pour changer de kart'));
+      if (me.finished && !bigText) {
+        specBox.replaceChildren(el('b', null, `Arrivé ${me.place ? place(me.place) : ''} en ${fmtTime(me.finishTime)}${me.raceRecord ? ' · record !' : ''}`), el('span', null, spec === null ? 'Ton pilote fête ça' : `Tu regardes ${names[spec] || '?'}`), el('small', null, '← → pour regarder les autres'));
         specBox.className = 't-spec on';
       } else specBox.className = 't-spec';
-      big.className = 't-big ' + cls;
-      big.replaceChildren();
-      if (text) {
-        big.append(el('b', null, text));
-        if (sub) big.append(el('small', null, sub));
+      // reconstruit seulement quand le message change (sinon l'animation d'entrée repartirait à chaque image)
+      const fx = cls ? cls : text === bigText ? bigFx : '';
+      const key = `${fx}|${text}|${sub}`;
+      if (key !== bigKey) {
+        bigKey = key;
+        big.className = `t-big ${fx}${text.length > 16 ? ' long' : ''}`;
+        big.style.setProperty('--c', text === bigText && bigC ? bigC : '');
+        big.replaceChildren();
+        if (text) {
+          big.append(el('b', null, text));
+          if (sub) big.append(el('small', null, sub));
+        }
       }
       drawMini();
     }
@@ -1590,13 +1617,6 @@ export default {
       if (!track || !circuit) return;
       const dt = Math.min(0.1, (ts - (last || ts)) / 1000);
       last = ts;
-      if (podium) {
-        podium.update(dt);
-        podium.render(renderer);
-        const sec = Math.max(0, Math.ceil((podiumEnd - performance.now()) / 1000));
-        if (sec !== podiumSec) { podiumSec = sec; podCount.textContent = sec > 0 ? `Résultats dans ${sec} s` : 'Résultats…'; }
-        return;
-      }
       // Physique à pas fixe (1/60 s) ; au plus 6 pas par image (si l'onglet a gelé, on ne rattrape pas tout).
       // Chaque pas lit les touches telles qu'elles étaient à son heure.
       let n = 0;
@@ -1606,7 +1626,7 @@ export default {
           Object.assign(keys, ks);
           prevX = me.x; prevY = me.y; prevA = me.a; prevZ = me.z;
           diag?.drive(STEP_DT);
-          step(STEP_DT);
+          if (me.auto) autoStep(STEP_DT); else step(STEP_DT);
         });
       }
       // qualité adaptative (pas en test : les captures gardent la même résolution)
@@ -1619,11 +1639,7 @@ export default {
           else if (fps > 57 && quality < 1 && ++perfGood >= 3) { quality = Math.min(1, quality + 0.1); perfGood = 0; resize(); }
         }
       }
-      // spectateur, 3 s après l'arrivée
-      if (me.finished) {
-        if (specT > 0) { specT -= dt; if (specT <= 0) pickSpec(); }
-        else if (spec !== null && !others.has(spec)) pickSpec();
-      }
+      if (spec !== null && !others.has(spec)) spec = null; // kart suivi parti
       // Affichage interpolé entre les deux derniers pas : mouvement fluide à 75, 120, 144 Hz…
       const al = paused ? 1 : input.alpha(ts);
       let dA = me.a - prevA;
@@ -1666,12 +1682,12 @@ export default {
       const lean = me.lean || (me.lean = { s: 0, sv: 0, a: 0, av: 0 });
       lean.sv += (120 * (me.slip - lean.s) - 2 * 0.85 * 11 * lean.sv) * Math.min(dt, 1 / 30); lean.s += lean.sv * Math.min(dt, 1 / 30);
       lean.av += (120 * (me.accel - lean.a) - 2 * 0.85 * 11 * lean.av) * Math.min(dt, 1 / 30); lean.a += lean.av * Math.min(dt, 1 / 30);
-      myCar.animate(P.u, me.steer, lean.s, lean.a, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0 });
+      myCar.animate(P.u, me.steer, lean.s, lean.a, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0, cheer: me.finished });
       // fumée, traces, crissement : selon l'angle de dérive des roues arrière
       const slide = Math.min(1, Math.max(Math.abs(P.slipR) - 0.08, me.driftDir ? Math.abs(P.beta) : 0) * 1.6);
       driftFx.update({ x: view.x * S, y: view.z, z: view.y * S, air: me.air, a: view.a, vx: me.vx * S, vz: me.vy * S, speed: Math.hypot(P.u, P.v), slide: me.spinT > 0 ? 0.6 : slide }, dt);
 
-      // les autres karts (interpolés), fusées, confettis
+      // les autres karts (interpolés), carapaces, confettis
       drawOthers(dt);
       drawRockets();
       drawConfetti(dt);
@@ -1919,9 +1935,25 @@ export default {
       voteTimer = setInterval(tick, 250);
     }
 
-    if (TEST) window.__turbo = { scrFx, startPodium, get view() { return view; }, get podium() { return podium; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, applyCrate, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; }, get occluders() { return occluders; }, get camPull() { return camPull; }, occlusionLimit };
+    if (TEST) window.__turbo = { scrFx, get view() { return view; }, me, keys, others, oils, rockets, look, camera, burst, get spec() { return spec; }, get paused() { return paused; }, get quality() { return quality; }, get startAt() { return startAt; }, get pauseSrv() { return pauseSrv; }, srvNow, togglePause, showLapMsg, finishNow() { me.lap = laps; onMyLap(); }, get hz() { return hz; }, get critT() { return critT; }, get crateT() { return crateT; }, applyCrate, get scene() { return circuit?.scene; }, get track() { return track; }, get camMode() { return camMode; }, setCam(m) { camMode = m; camDist = null; }, get occluders() { return occluders; }, get camPull() { return camPull; }, occlusionLimit };
 
     return {
+      keepOnEnd: true, // app.js laisse la course tourner derrière l'écran de fin
+      ended() {
+        if (over || !track) return;
+        over = true;
+        clearInterval(sendTimer); // la partie n'existe plus côté serveur
+        paused = false; menuOpen = false; pauseBox.hidden = true;
+        hud.classList.add('over');
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        startAuto();
+        for (const o of others.values()) {
+          const nr = nearest(track, o.x, o.y), b = createBot(track, 0, { skill: 0.85 });
+          placeAt(b, track, nr.i, Math.max(-track.W * 0.8, Math.min(track.W * 0.8, nr.lat)));
+          Object.assign(b, { a: o.a, vx: o.vx || 0, vy: o.vy || 0, phys: createCar(o.a) });
+          o.bot = b;
+        }
+      },
       onMessage(d) {
         if (d.type === 'vote') {
           voteState = { ...d, recvAt: Date.now() };
@@ -1978,7 +2010,7 @@ export default {
           } else {
             placeOnGrid();
           }
-          if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); specT = 1; }
+          if (finishedIds.has(api.me)) { me.finished = true; me.place = finishedIds.get(api.me); startAuto(); }
           if (first) setupWorld();
           if (DIAG && !diag) {
             diag = createDiag({
@@ -1989,8 +2021,9 @@ export default {
             });
           }
           else if (music && !paused) music.start(trackIndex);
-          for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
+          for (const [id, x, y, z, k] of d.oils || []) addOil(id, x, y, null, z || 0, k);
           for (const [k, until] of d.crates || []) applyCrate(k, until, null);
+          for (const [k, until] of d.cubes || []) applyCube(k, until);
           for (const r of d.rockets || []) addRocket(r.id, r);
         } else if (d.type === 'cars') {
           // horloge du serveur : on garde l'écart le plus favorable (le paquet le moins retardé),
@@ -2028,16 +2061,21 @@ export default {
           startAt = ns;
         } else if (d.type === 'rocket') {
           if (d.by === api.me) diag?.on('rocketBack');
+          if (d.to === api.me && !me.finished) showBig(`${ITEMS[d.k].name} sur toi !`, 1400, ITEMS[d.k].color, 'hit');
           addRocket(d.id, d);
         } else if (d.type === 'rocketGone') {
           const r = rockets.get(d.id);
           if (r) {
             const p = rocketAt(track, r, (srvNow() - r.at) / 1000);
-            burst(p.x * S, p.h, p.y * S);
+            burst(p.x * S, p.h, p.y * S, r.k);
             removeRocket(d.id);
           }
+          if (d.dodged === api.me) { showBig('Esquivé !', 1100, '#4ade80'); driftFx?.sound.chime(3); }
+          if (d.hit === api.me && homing(d) && !me.finished) shellHit(d.k); // chercheuse, royale : le serveur l'a décidé
         } else if (d.type === 'oil') {
-          addOil(d.id, d.x, d.y, d.by, d.z || 0);
+          addOil(d.id, d.x, d.y, d.by, d.z || 0, d.k);
+        } else if (d.type === 'cube') {
+          applyCube(d.k, d.until);
         } else if (d.type === 'crate') {
           applyCrate(d.k, d.until, d.by);
         } else if (d.type === 'oilGone') {
@@ -2048,7 +2086,7 @@ export default {
             else {
               // la bombe remplace l'objet qu'on avait ; pas de renvoi immédiat
               me.item = 'bombe'; me.uses = 1; me.rollT = 0; me.bombT = Math.max(2.5, d.t || 4); me.bombGrace = 1;
-              showBig(`${d.name} t'a refilé la bombe !`, 1500);
+              showBig(`${d.name} t'a refilé la bombe !`, 1500, '#ff3b3b', 'hit');
               vib([60, 40, 60]);
             }
           } else if (d.from !== api.me) api.toast(`${d.name} a refilé la bombe à ${d.toName} !`);
@@ -2058,11 +2096,9 @@ export default {
             const o = others.get(d.from);
             if (!me.finished && o && progress() > (o.p || 0)) {
               diag?.on('hit', 'éclair');
-              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200); scrFx.zap(); driftFx?.sound.zap(); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
+              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200, '#ffd23f', 'hit'); scrFx.zap(); driftFx?.sound.zap(); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
             }
           }
-        } else if (d.type === 'podium') {
-          startPodium(d);
         } else if (d.type === 'finish') {
           finishedIds.set(d.id, d.place);
           if (d.id === api.me) {
@@ -2088,7 +2124,7 @@ export default {
         music?.dispose();
         for (const id of [...rockets.keys()]) removeRocket(id);
         for (const c of confetti) { c.pts.geometry.dispose(); c.pts.material.dispose(); }
-        if (rocketParts) { for (const g of rocketParts.geos) g.dispose(); rocketParts.pink.dispose(); rocketParts.yellow.dispose(); rocketParts.fire.dispose(); rocketParts.glow.dispose(); }
+        if (rocketParts) { for (const g of rocketParts.geos) g.dispose(); for (const m of [rocketParts.rimMat, ...Object.values(rocketParts.mats).flat()]) m.dispose(); }
         ro.disconnect();
         window.removeEventListener('keydown', kd);
         window.removeEventListener('keydown', bindKey, true);
@@ -2101,7 +2137,6 @@ export default {
         document.removeEventListener('visibilitychange', onVis);
         for (const o of others.values()) o.car?.dispose();
         myCar?.dispose();
-        podium?.dispose();
         driftFx?.dispose();
         hzMesh?.dispose();
         circuit?.dispose();
