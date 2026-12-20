@@ -960,6 +960,13 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   const oilGeo = keep(new THREE.PlaneGeometry(3.6, 3.6));
   oilGeo.rotateX(-Math.PI / 2);
   const oilMat = keep(new THREE.MeshStandardMaterial({ map: T.oil, transparent: true, roughness: 0.1, metalness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+  // Peau de banane : 4 lanières jaunes posées en étoile + la queue
+  const peelGeo = keep(new THREE.SphereGeometry(0.5, 10, 6));
+  peelGeo.scale(0.9, 0.22, 0.38); peelGeo.translate(0.45, 0.1, 0);
+  const peelMat = keep(new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.6 }));
+  const stemGeo = keep(new THREE.CylinderGeometry(0.06, 0.09, 0.28, 6));
+  stemGeo.translate(0, 0.22, 0);
+  const stemMat = keep(new THREE.MeshStandardMaterial({ color: 0x5a3b12, roughness: 0.9 }));
 
   // ----- arches au-dessus de la piste et panneaux dans les virages -----
   const signAt = (p, k, side) => !p.tunnel[k] && !p.void[k] && !info.get(p).deck(k) && heightAt(p, k, 0, side * (p.W + p.band)) < 0.3;
@@ -1522,7 +1529,16 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   return {
     scene,
     showCube(i, v) { if (cubeMeshes[i]) cubeMeshes[i].visible = v; },
-    addOil(x, z, y = 0) { const m = new THREE.Mesh(oilGeo, oilMat); m.position.set(x, y + 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m; },
+    addOil(x, z, y = 0, k) {
+      let m;
+      if (k === 'banane') {
+        m = new THREE.Group();
+        for (let i = 0; i < 4; i++) { const p = new THREE.Mesh(peelGeo, peelMat); p.rotation.set(0, i * Math.PI / 2 + 0.3, -0.25); m.add(p); }
+        m.add(new THREE.Mesh(stemGeo, stemMat));
+        m.scale.setScalar(2.6);
+      } else m = new THREE.Mesh(oilGeo, oilMat);
+      m.position.set(x, y + 0.06, z); m.rotation.y = Math.random() * 6; scene.add(m); return m;
+    },
     removeOil(m) { scene.remove(m); },
     // portique du dernier point de contrôle franchi : vert
     setCheckpoint(k) {

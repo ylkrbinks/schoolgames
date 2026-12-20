@@ -298,6 +298,7 @@ class Tester extends Client {
       if (k === 'turbo' || k === 'triple') b.boostT = Math.max(b.boostT, 1.4);
       else if (k === 'mega') { b.boostT = Math.max(b.boostT, 3); b.megaT = 3; }
       else if (k === 'bouclier') b.shieldT = 10;
+      else if (k === 'banane') this.g({ a: 'banana' });
       else if (k === 'huile') this.g({ a: 'oil', x: b.x - Math.cos(b.a) * 45, y: b.y - Math.sin(b.a) * 45, z: b.z });
       else if (k === 'eclair') this.g({ a: 'zap' });
       else if (SHELLS.includes(k)) {

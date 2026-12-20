@@ -10,6 +10,7 @@ import { pickItem } from '../../public/js/games/course/items.js';
 import { rubber } from '../../public/js/games/course/catchup.js';
 import { ROCKET, SHELLS, homing, homeAlong, rocketAt, rocketHits } from '../../public/js/games/course/rocket.js';
 const SHELL_RATE = { carapace: 1000, chercheuse: 3000, royale: 12000 }; // ms entre deux lancers (anti-triche)
+export const DODGE_S = 2; // banane lancée derrière : elle arrête les carapaces qui touchent dans les 2 s
 import { createBot, botStep, gridSlot, lapStep, crateLanes, BOT_NAMES, BOT_LEVELS, levelSkill } from '../../public/js/games/course/bot.js';
 import { sanitizeLook, JACKET_COLORS, PARTS } from '../../public/js/games/fps/skins.js';
 
@@ -203,7 +204,7 @@ export class CourseGame {
       srvT: this.srvT(),
       me: h && h.lap > -1 ? [h.x, h.y, h.a, this.progress(id), h.z] : null,
       finished: this.finished.map((f) => ({ id: f.id, time: f.time })),
-      oils: [...this.oils].map(([oid, o]) => [oid, o.x, o.y, o.z]),
+      oils: [...this.oils].map(([oid, o]) => [oid, o.x, o.y, o.z, o.k]),
       rockets: [...this.rockets].map(([rid, r]) => ({ id: rid, ...r })),
       crates: this.crateUntil.map((u, k) => [k, u]).filter(([, u]) => u > this.srvT()),
     });
@@ -356,6 +357,13 @@ export class CourseGame {
       this.addOil(id, x, y, num(d.z, -50, 60) ?? h.z);
       return;
     }
+    // Banane, lancée derrière : elle arrête d'abord les carapaces qui me touchent dans les DODGE_S secondes ;
+    // sinon la peau reste sur la route (comme une flaque).
+    if (d.a === 'banana') {
+      if (!this.rate(id, 'banana', 500) || Date.now() < this.startAt || this.isFinished(id)) return;
+      if (!this.dodge(id)) this.addOil(id, h.x - Math.cos(h.a) * 45, h.y - Math.sin(h.a) * 45, h.z, 'banane');
+      return;
+    }
     if (d.a === 'crate') {
       // caisse cassée par un joueur : seulement s'il est près d'elle (le retard réseau compris) et en course
       const k = Number.isInteger(d.k) ? d.k : -1, c = this.hz.crates[k];
@@ -498,12 +506,40 @@ export class CourseGame {
   }
 
   // ---------- objets ----------
-  addOil(by, x, y, z) {
+  addOil(by, x, y, z, k = 'huile') {
     const oid = ++this.oilSeq;
-    const o = { x: Math.round(x), y: Math.round(y), z: r1(z), by, at: Date.now() };
+    const o = { x: Math.round(x), y: Math.round(y), z: r1(z), by, at: Date.now(), k };
     this.oils.set(oid, o);
     if (this.oils.size > 24) this.oils.delete(this.oils.keys().next().value);
-    this.room.gbroadcast({ type: 'oil', id: oid, x: o.x, y: o.y, z: o.z, by });
+    this.room.gbroadcast({ type: 'oil', id: oid, x: o.x, y: o.y, z: o.z, by, k });
+  }
+
+  // Esquive : les carapaces qui toucheraient ce kart dans les DODGE_S secondes cassent sur la banane
+  // (temps avant l'impact = distance / vitesse de rapprochement, la cible roule aussi).
+  // Chercheuse / royale : celles qui le visent ; carapace droite : celle qui arrive sur lui (pas la sienne).
+  dodge(id) {
+    const s = this.posOf(id), trk = this.trk, now = this.srvT();
+    if (!s) return false;
+    let n = 0;
+    for (const [rid, r] of this.rockets) {
+      const t = (now - r.at) / 1000;
+      let eta;
+      if (homing(r)) {
+        if (r.to !== id) continue;
+        eta = ((this.progress(id) * trk.N - r.i - homeAlong(trk, t)) * (trk.length / trk.N)) / Math.max(200, ROCKET.homeSpeed - Math.hypot(s.vx || 0, s.vy || 0));
+      } else {
+        const p = rocketAt(trk, r, t);
+        if (r.by === id || !p.alive) continue;
+        const dx = s.x - p.x, dy = s.y - p.y, c = Math.cos(r.a), sn = Math.sin(r.a);
+        if (dx * c + dy * sn <= 0 || Math.abs(dy * c - dx * sn) > ROCKET.r + 40) continue; // pas sur sa ligne
+        eta = Math.hypot(dx, dy) / Math.max(200, ROCKET.speed - ((s.vx || 0) * c + (s.vy || 0) * sn));
+      }
+      if (eta > DODGE_S) continue;
+      this.rockets.delete(rid);
+      this.room.gbroadcast({ type: 'rocketGone', id: rid, hit: null, dodged: id });
+      n++;
+    }
+    return n > 0;
   }
 
   // Éclair : tous les karts devant celui qui l'a lancé partent en tête-à-queue (les joueurs le gèrent chez eux).
@@ -641,6 +677,9 @@ export class CourseGame {
       if (near(-600, 0) || b.itemT < -6) { this.addOil(b.id, b.x - Math.cos(b.a) * 45, b.y - Math.sin(b.a) * 45, b.z); used = true; }
     } else if (k === 'eclair') {
       if (rivals.some((o) => this.progress(o) > p)) { this.zap(b.id); used = true; } else if (b.itemT < -10) used = true;
+    } else if (k === 'banane') {
+      if (this.dodge(b.id)) used = true; // une carapace arrive : il esquive
+      else if (near(-600, 0) || b.itemT < -8) { this.addOil(b.id, b.x - Math.cos(b.a) * 45, b.y - Math.sin(b.a) * 45, b.z, 'banane'); used = true; }
     } else if (SHELLS.includes(k)) {
       const ahead = near(0, 1500), behind = near(-400, 0);
       const go = k === 'carapace' ? ahead || behind : rivals.some((o) => this.progress(o) > p);

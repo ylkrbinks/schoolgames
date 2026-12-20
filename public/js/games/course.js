@@ -64,6 +64,7 @@ const ITEMS = {
   triple: { name: 'Triple turbo', uses: 3, color: '#6fd4ff' },
   mega: { name: 'Méga turbo', uses: 1, color: '#c8ff3d' },
   huile: { name: "Flaque d'huile", uses: 1, color: '#9b7bff' },
+  banane: { name: 'Banane', uses: 1, color: '#ffd23f' }, // posée derrière ; juste avant l'impact, elle arrête une carapace
   eclair: { name: 'Éclair', uses: 1, color: '#ffd23f' },
   carapace: { name: 'Carapace', uses: 1, color: '#ff8a1f' }, // part tout droit là où l'on regarde
   chercheuse: { name: 'Carapace chercheuse', uses: 1, color: '#b26bff' }, // file sur le kart juste devant
@@ -85,6 +86,7 @@ const ICON = {
   triple: ['translate(-1 14) scale(.55)', 'translate(21 14) scale(.55)', 'translate(10 -1) scale(.55)'].map((t) => `<g transform="${t}"><path d="M24 4c3 8 12 12 12 24a12 12 0 0 1-24 0c0-6 3-9 5-12 1 4 3 6 5 6-2-6 0-13 2-18z" fill="#ff8a1f"/><path d="M24 22c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-5 0-7z" fill="#ffe27a"/></g>`).join(''),
   mega: '<path d="M24 2l5 12 13 1-10 8 4 13-12-7-12 7 4-13-10-8 13-1z" fill="#c8ff3d"/><path d="M24 30c2 4 6 6 6 10a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-2-1-4 0-6z" fill="#ff8a1f"/>',
   huile: '<path d="M24 5C20 14 11 21 11 30a13 13 0 0 0 26 0c0-9-9-16-13-25z" fill="#5b3bb8"/><ellipse cx="19" cy="29" rx="4" ry="6" fill="#a98bff" opacity=".7"/>',
+  banane: '<path d="M10 9c-3 14 3 30 21 33 6 1 10-1 11-3-14 0-24-12-25-29z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 5l4 5" stroke="#5a3b12" stroke-width="4" stroke-linecap="round"/>',
   eclair: '<path d="M28 3L10 27h11l-4 18 20-26H26z" fill="#ffd23f" stroke="#a87b00" stroke-width="1.5" stroke-linejoin="round"/>',
   carapace: shellIcon('#ff8a1f', '#b4530a'),
   chercheuse: shellIcon('#b26bff', '#5f2bb0', '<circle cx="39" cy="10" r="6" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M39 1v5M39 14v5M30 10h5M43 10h5" stroke="#fff" stroke-width="2.5"/>'),
@@ -728,6 +730,7 @@ export default {
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
       else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45, z: me.z });
+      else if (k === 'banane') api.send({ a: 'banana' });
       else if (k === 'eclair') api.send({ a: 'zap' });
       else if (SHELLS.includes(k)) { api.send({ a: 'rocket', k, yaw: me.a + look.yaw + (keys.down ? Math.PI : 0) }); driftFx?.sound.whoosh(2); } // là où l'on regarde (S/↓ : derrière)
       me.uses -= 1;
@@ -779,8 +782,8 @@ export default {
         o.t += dt;
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
         if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
-          if (spinOut(1.1)) { scrFx.spin('#9b7bff'); driftFx?.sound.puff(); }
-          diag?.on('hit', 'flaque');
+          if (spinOut(1.1)) { scrFx.spin(o.k === 'banane' ? '#ffd23f' : '#9b7bff'); driftFx?.sound.puff(); }
+          diag?.on('hit', o.k === 'banane' ? 'banane' : 'flaque');
           api.send({ a: 'oilHit', id });
           removeOil(id);
         }
@@ -813,9 +816,9 @@ export default {
       if (o.mesh) circuit.removeOil(o.mesh);
       oils.delete(id);
     }
-    function addOil(id, x, y, by, z = 0) {
+    function addOil(id, x, y, by, z = 0, k) {
       if (oils.has(id)) return;
-      oils.set(id, { x, y, z, by, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S, z) : null });
+      oils.set(id, { x, y, z, by, k, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S, z, k) : null });
     }
 
     // palier de la jauge de dérapage : 0 (rien encore), 1 bleu, 2 orange, 3 violet
@@ -1998,7 +2001,7 @@ export default {
             });
           }
           else if (music && !paused) music.start(trackIndex);
-          for (const [id, x, y, z] of d.oils || []) addOil(id, x, y, null, z || 0);
+          for (const [id, x, y, z, k] of d.oils || []) addOil(id, x, y, null, z || 0, k);
           for (const [k, until] of d.crates || []) applyCrate(k, until, null);
           for (const r of d.rockets || []) addRocket(r.id, r);
         } else if (d.type === 'cars') {
@@ -2046,9 +2049,10 @@ export default {
             burst(p.x * S, p.h, p.y * S, r.k);
             removeRocket(d.id);
           }
+          if (d.dodged === api.me) { showBig('Esquivé !', 1100); driftFx?.sound.chime(3); }
           if (d.hit === api.me && homing(d) && !me.finished) shellHit(d.k); // chercheuse, royale : le serveur l'a décidé
         } else if (d.type === 'oil') {
-          addOil(d.id, d.x, d.y, d.by, d.z || 0);
+          addOil(d.id, d.x, d.y, d.by, d.z || 0, d.k);
         } else if (d.type === 'crate') {
           applyCrate(d.k, d.until, d.by);
         } else if (d.type === 'oilGone') {

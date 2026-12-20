@@ -237,7 +237,7 @@ console.log('3b. Caisses partagées (audit #12)');
   g.destroy();
 }
 
-console.log("4. Objets : huile touchée de loin, les 3 carapaces, cadence");
+console.log("4. Objets : huile touchée de loin, les 3 carapaces, la banane, cadence");
 {
   const { room, sent } = fakeRoom(['a']);
   const g = new CourseGame(room, ['a']);
@@ -290,6 +290,26 @@ console.log("4. Objets : huile touchée de loin, les 3 carapaces, cadence");
   clock += 3500;
   g.onMessage('a', { a: 'rocket', k: 'chercheuse' });
   ok(of(sent, 'rocket').at(-1).k === 'carapace', 'personne devant : elle part tout droit');
+  // banane : lancée derrière dans les 2 s avant l'impact, elle arrête la carapace ; sinon la peau reste
+  const seg = trk.length / trk.N;
+  put(bot, -Math.ceil(3000 / seg)); put(bot2, -Math.ceil(5000 / seg));
+  clock += 3500;
+  g.launchRocket(bot.id, 'chercheuse', bot.a);
+  const ch2 = of(sent, 'rocket').at(-1);
+  ok(ch2.k === 'chercheuse' && ch2.to === 'a', 'chercheuse de l\'ordinateur sur le joueur');
+  const dodged = () => of(sent, 'rocketGone').some((m) => m.id === ch2.id && m.dodged === 'a');
+  g.onMessage('a', { a: 'banana' });
+  const pe = of(sent, 'oil').at(-1);
+  ok(!dodged() && pe.k === 'banane' && (pe.x - ha.x) * Math.cos(ha.a) + (pe.y - ha.y) * Math.sin(ha.a) < 0, 'banane trop tôt (plus de 2 s) : pas d\'esquive, la peau reste derrière');
+  clock += 1500;
+  g.onMessage('a', { a: 'banana' });
+  ok(dodged() && !g.rockets.has(ch2.id), 'banane derrière dans les 2 s : esquivé');
+  ok(of(sent, 'oil').filter((o) => o.k === 'banane').length === 1, 'esquive : la banane est cassée (pas de peau)');
+  g.launchRocket(bot.id, 'carapace', Math.atan2(ha.y - bot.y, ha.x - bot.x));
+  const cd = of(sent, 'rocket').at(-1);
+  clock += 600;
+  g.onMessage('a', { a: 'banana' });
+  ok(of(sent, 'rocketGone').some((m) => m.id === cd.id && m.dodged === 'a'), 'carapace droite qui arrive : esquivée aussi');
   g.destroy();
 }
 
