@@ -71,6 +71,71 @@ function makeSmoke() {
   };
 }
 
+// ---------- étincelles de dérapage : gerbe de points brillants qui retombent (un seul appel de dessin) ----------
+const SPARK_N = 900;
+export const SPARK_RGB = [null, [1, 0.95, 0.75], [0.29, 0.87, 0.5], [1, 0.82, 0.2], [1, 0.23, 0.18]]; // dérapage, puis vert, jaune, rouge
+function makeSparks() {
+  const pos = new Float32Array(SPARK_N * 3), vel = new Float32Array(SPARK_N * 3), col = new Float32Array(SPARK_N * 3);
+  const life = new Float32Array(SPARK_N), age = new Float32Array(SPARK_N), dur = new Float32Array(SPARK_N);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('life', new THREE.BufferAttribute(life, 1).setUsage(THREE.DynamicDrawUsage));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, // couleur pleine (en additif, elles se délavaient sur le ciel et l'herbe)
+    uniforms: { scale: { value: 260 } },
+    vertexShader: `
+      attribute float life; attribute vec3 color; varying float vLife; varying vec3 vCol; uniform float scale;
+      void main() {
+        vLife = life; vCol = color;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = life > 0.0 ? min(56.0, 0.6 * (1.0 - life * 0.5) * scale / max(1.0, -mv.z)) : 0.0;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      varying float vLife; varying vec3 vCol;
+      void main() {
+        if (vLife <= 0.0) discard;
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float a = smoothstep(1.0, 0.55, d) * (1.0 - vLife * vLife);
+        gl_FragColor = vec4(mix(vCol, vec3(1.0), smoothstep(0.35, 0.0, d) * 0.6), a);
+      }`,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 3;
+  let next = 0;
+  return {
+    object: points,
+    // une étincelle en (x, y, z), lancée à (vx, vy, vz) m/s, couleur du palier lvl
+    emit(x, y, z, vx, vy, vz, lvl) {
+      const i = next; next = (next + 1) % SPARK_N;
+      const c = SPARK_RGB[lvl] || SPARK_RGB[1];
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+      vel[i * 3] = vx; vel[i * 3 + 1] = vy; vel[i * 3 + 2] = vz;
+      col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+      age[i] = 0; dur[i] = 0.22 + Math.random() * 0.3; life[i] = 0.001;
+    },
+    update(dt) {
+      for (let i = 0; i < SPARK_N; i++) {
+        if (life[i] <= 0) continue;
+        age[i] += dt;
+        const k = age[i] / dur[i];
+        if (k >= 1) { life[i] = 0; continue; }
+        life[i] = Math.max(0.001, k);
+        vel[i * 3 + 1] -= 16 * dt; // elles retombent
+        pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.color.needsUpdate = true;
+      geo.attributes.life.needsUpdate = true;
+    },
+    setScale(h) { mat.uniforms.scale.value = h * 0.36; },
+    dispose() { geo.dispose(); mat.dispose(); },
+  };
+}
+
 // ---------- traces de pneus : anneau de segments (le plus ancien est réutilisé) ----------
 function makeMarks() {
   const pos = new Float32Array(MARK_N * 4 * 3);
@@ -281,11 +346,26 @@ function makeSound() {
 export function createDriftFx(scene) {
   const smoke = makeSmoke();
   const marks = makeMarks();
-  scene.add(smoke.object, marks.object);
+  const sparks = makeSparks();
+  scene.add(smoke.object, marks.object, sparks.object);
   const sound = makeSound();
   let puff = 0;
+  const mine = {}; // reste d’émission des étincelles de mon kart
   return {
-    smoke, marks, sound,
+    smoke, marks, sound, sparks,
+    // gerbe d'étincelles sous les roues arrière d'un kart (m, cap a) qui dérape au palier lvl (1 : dérapage,
+    // 2 vert, 3 jaune, 4 rouge) ; st garde le reste d'émission d'une image à l'autre pour ce kart
+    spray(x, y, z, a, vx, vz, lvl, dt, st) {
+      if (!lvl) { st.acc = 0; return; }
+      const fx = Math.cos(a), fz = Math.sin(a), lx = -fz, lz = fx;
+      st.acc = (st.acc || 0) + dt * [0, 30, 160, 230, 320][lvl];
+      while (st.acc >= 1) {
+        st.acc -= 1;
+        const side = Math.random() < 0.5 ? -1 : 1, out = 1.5 + Math.random() * 4.5, back = 2 + Math.random() * 5;
+        sparks.emit(x - fx * 0.95 + lx * side * 0.75, y + 0.12, z - fz * 0.95 + lz * side * 0.75,
+          vx * 0.7 - fx * back + lx * side * out, 2 + Math.random() * 4.5, vz * 0.7 - fz * back + lz * side * out, lvl);
+      }
+    },
     // Appelé à chaque image avec l'état du kart (repère du monde, mètres)
     // car : { x, z, a (cap), vx, vz, slide 0..1, drifting, ground y }
     update(car, dt) {
@@ -304,12 +384,14 @@ export function createDriftFx(scene) {
           smoke.emit(car.x - fx * 0.9 + lx * side * 0.7, car.y + 0.25, car.z - fz * 0.9 + lz * side * 0.7, car.vx * 0.25, car.vz * 0.25, 0.6 + car.slide * 0.6);
         }
       } else puff = 0;
+      if (!car.air) this.spray(car.x, car.y, car.z, car.a, car.vx, car.vz, car.lvl || 0, dt, mine);
       smoke.update(dt);
+      sparks.update(dt);
       sound.skid(car.slide, car.speed);
     },
     dispose() {
-      scene.remove(smoke.object, marks.object);
-      smoke.dispose(); marks.dispose(); sound.dispose();
+      scene.remove(smoke.object, marks.object, sparks.object);
+      smoke.dispose(); marks.dispose(); sparks.dispose(); sound.dispose();
     },
   };
 }

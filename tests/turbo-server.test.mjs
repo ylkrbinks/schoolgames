@@ -2,7 +2,8 @@
 // Vote du circuit, pilotes de l'ordinateur qui bouclent la course, anti-triche (positions impossibles,
 // tours vraiment faits, flaque d'huile touchée de loin), carapaces, pause en solo, tableau des scores à la fin.
 import { CourseGame, LAPS, POS_BUDGET, HONEST_MAX } from '../server/games/course.js';
-import { TRACKS, buildTrack, S } from '../public/js/games/course/tracks.js';
+import { TRACKS, buildTrack, S, nearest } from '../public/js/games/course/tracks.js';
+import { rocketAt, ROCKET } from '../public/js/games/course/rocket.js';
 import { createBot, botStep } from '../public/js/games/course/bot.js';
 
 let fails = 0;
@@ -322,12 +323,31 @@ console.log("4. Objets : huile touchée de loin, les 3 carapaces, la banane, cad
   g.onMessage('a', { a: 'banana' });
   ok(dodged() && !g.rockets.has(ch2.id), 'banane derrière dans les 2 s : esquivé');
   ok(of(sent, 'oil').filter((o) => o.k === 'banane').length === 1, 'esquive : la banane est cassée (pas de peau)');
+  put(bot, -25); // juste derrière (les murs renvoient une carapace tirée de loin à travers les virages)
   g.launchRocket(bot.id, 'carapace', Math.atan2(ha.y - bot.y, ha.x - bot.x));
   const cd = of(sent, 'rocket').at(-1);
   clock += 600;
   g.onMessage('a', { a: 'banana' });
   ok(of(sent, 'rocketGone').some((m) => m.id === cd.id && m.dodged === 'a'), 'carapace droite qui arrive : esquivée aussi');
   g.destroy();
+}
+
+console.log('4b. La carapace droite rebondit sur les murs');
+{
+  const trk = buildTrack(TRACKS[0]), i = 40, [x, y] = trk.pts[i], [tx, ty] = trk.tangents[i];
+  // tirée presque de travers (vers la gauche, un peu en avant) depuis le milieu de la route
+  const r = { k: 'carapace', x, y, z: trk.h[i], a: Math.atan2(tx, -ty) - 0.5, ix: i };
+  const lim = trk.W + trk.band - ROCKET.r;
+  let worst = 0, flips = 0, prev = rocketAt(trk, r, 0).a;
+  for (let t = 0; t <= ROCKET.life; t += 0.05) {
+    const p = rocketAt(trk, r, t);
+    worst = Math.max(worst, Math.abs(nearest(trk, p.x, p.y).lat));
+    if (Math.abs(Math.atan2(Math.sin(p.a - prev), Math.cos(p.a - prev))) > 0.3) flips++;
+    prev = p.a;
+  }
+  ok(worst <= lim + 15, `elle reste entre les murs (écart max ${Math.round(worst)} / ${lim})`);
+  ok(flips >= 1, `elle change de direction en touchant un mur (${flips} rebond(s))`);
+  ok(rocketAt(trk, r, 1).x === rocketAt(trk, { ...r }, 1).x, 'même trajet recalculé ailleurs (serveur et navigateurs)');
 }
 
 console.log('5. Pause en solo : le chronomètre et l\'ordinateur s\'arrêtent');

@@ -550,9 +550,9 @@ export class CourseGame {
       } else {
         const p = rocketAt(trk, r, t);
         if (r.by === id || !p.alive) continue;
-        const dx = s.x - p.x, dy = s.y - p.y, c = Math.cos(r.a), sn = Math.sin(r.a);
+        const dx = s.x - p.x, dy = s.y - p.y, c = Math.cos(p.a), sn = Math.sin(p.a); // p.a : cap après les rebonds
         if (dx * c + dy * sn <= 0 || Math.abs(dy * c - dx * sn) > ROCKET.r + 40) continue; // pas sur sa ligne
-        eta = Math.hypot(dx, dy) / Math.max(200, ROCKET.speed - ((s.vx || 0) * c + (s.vy || 0) * sn));
+        eta = Math.hypot(dx, dy) / Math.max(200, (r.sp || ROCKET.speed) - ((s.vx || 0) * c + (s.vy || 0) * sn));
       }
       if (eta > DODGE_S) continue;
       this.rockets.delete(rid);
@@ -592,7 +592,11 @@ export class CourseGame {
     if (to !== undefined) {
       const lat = locate(this.trk, s.x, s.y, s.z, { idx: s.idx, sc: false, scIdx: 0 }).nr.lat;
       r = { k, i: p * N + 2, lat: Math.round(Math.max(-W, Math.min(W, lat))), to };
-    } else r = { k: 'carapace', x: s.x, y: s.y, z: s.z, a: yaw };
+    } else {
+      // elle part plus vite que le kart qui la lance (sinon, en pleine vitesse, on la voit à peine s'éloigner)
+      const fwd = Math.max(0, (s.vx || 0) * Math.cos(yaw) + (s.vy || 0) * Math.sin(yaw));
+      r = { k: 'carapace', x: s.x, y: s.y, z: s.z, a: yaw, ix: s.idx, sp: Math.round(ROCKET.speed + Math.min(600, fwd)) };
+    }
     r.by = by; r.at = this.srvT();
     const rid = ++this.rocketSeq;
     this.rockets.set(rid, r);

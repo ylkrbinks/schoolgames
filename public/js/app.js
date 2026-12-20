@@ -586,13 +586,24 @@ function renderLobby() {
   const res = $('results');
   if (end) {
     res.replaceChildren(el('h2', null, `Résultats : ${GAMES[r.results.gameId].name}`));
+    // podium des 3 premiers au milieu (2e, 1er, 3e), les suivants en liste dessous
+    const pod = el('div', 'end-podium');
+    [1, 0, 2].forEach((i) => {
+      const l = r.results.lines[i];
+      if (!l) return;
+      const step = el('div', `pod pod-${i + 1}`);
+      step.append(el('span', 'pod-name', l.name), el('span', 'pod-info', l.info), el('span', 'pod-step', String(i + 1)));
+      pod.append(step);
+    });
+    res.append(pod);
     const ol = el('ol', 'results');
-    r.results.lines.forEach((l) => {
+    ol.style.counterReset = 'r 3';
+    r.results.lines.slice(3).forEach((l) => {
       const li = el('li');
       li.append(el('span', 'pname', l.name), el('span', 'muted', l.info));
       ol.append(li);
     });
-    res.append(ol);
+    if (ol.children.length) res.append(ol);
     // Rejouer en un clic : l'hôte relance tout de suite le même jeu ; les autres se mettent prêts
     if (mine) {
       const canStart = isHost && n >= g.min && n <= g.max;

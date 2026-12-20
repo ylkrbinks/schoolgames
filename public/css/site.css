@@ -135,7 +135,24 @@ body.game-over #bg, body.game-over #game .game-bar { display: none; }
 body.game-over #game { position: fixed; inset: 0; z-index: 0; }
 body.game-over #game .game-course { height: 100vh; height: 100dvh; }
 body.game-over #lobby { z-index: 2; }
-@media (min-width: 900px) { body.game-over #lobby.is-end:not(.is-arena) { margin: 0 0 0 4vw; width: min(520px, 40vw); } } /* le kart reste visible au milieu */
+/* écran de fin : titre, podium au milieu, boutons en bas (la course reste visible autour) */
+#lobby.is-end #results { text-align: center; }
+body.game-over #lobby.is-end #results { background: color-mix(in srgb, var(--ink-900) 72%, transparent); backdrop-filter: blur(3px); }
+.end-podium { display: flex; justify-content: center; align-items: flex-end; gap: 10px; margin: var(--sp-4) 0 var(--sp-3); min-height: 230px; }
+.end-podium .pod { flex: 0 1 190px; display: flex; flex-direction: column; align-items: center; gap: 2px; animation: pod-up 0.55s cubic-bezier(0.2, 1.4, 0.5, 1) both; }
+.end-podium .pod-1 { animation-delay: 0.35s; } .end-podium .pod-2 { animation-delay: 0.15s; } .end-podium .pod-3 { animation-delay: 0s; }
+.end-podium .pod-name { font-weight: 800; font-size: 1.15em; color: var(--white); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.end-podium .pod-1 .pod-name { font-size: 1.4em; }
+.end-podium .pod-info { font-size: var(--fs-xs, 0.8em); color: var(--text-dim); margin-bottom: 6px; }
+.end-podium .pod-step { --m: #c98a4b; width: 100%; display: grid; place-items: start center; padding-top: 10px; border-radius: 10px 10px 0 0;
+  font-family: var(--font-display); font-weight: 900; font-style: italic; font-size: 46px; line-height: 1; color: #17122e;
+  background: linear-gradient(180deg, var(--m), color-mix(in srgb, var(--m) 70%, #17122e)); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.45); }
+.end-podium .pod-1 .pod-step { --m: #ffd23f; height: 130px; font-size: 60px; }
+.end-podium .pod-2 .pod-step { --m: #d9dbe6; height: 92px; }
+.end-podium .pod-3 .pod-step { height: 66px; }
+@keyframes pod-up { from { opacity: 0; transform: translateY(40px); } }
+@media (prefers-reduced-motion: reduce) { .end-podium .pod { animation: none; } }
+#lobby.is-end #results ol.results { text-align: left; }
 body.game-over #lobby.is-end .lobby-top .site-logo { text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7); }
 .end-act { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
 .end-act .btn { flex: 1 1 12em; justify-content: center; }
@@ -328,3 +345,4 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
 .ring-arrows .btn-icon, .drawer-x.btn-icon { width: 44px; height: 44px; color: var(--white); background: rgba(5, 5, 6, 0.35); border: 1px solid var(--line-2); border-radius: 50%; box-shadow: none; }
 .ring-arrows .btn-icon:hover, .drawer-x.btn-icon:hover { background: rgba(5, 5, 6, 0.6); border-color: var(--white); }
 #home .studio-join { font-family: var(--font-body); font-style: normal; font-weight: 600; text-transform: none; }
+.end-podium ~ ol.results li:first-child::before { background: var(--ink-700); color: inherit; } /* sous le podium, la liste commence à la 4e place */

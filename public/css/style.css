@@ -436,8 +436,8 @@ input:focus { border-color: var(--accent); }
 .t-drift span { margin-right: 6px; }
 .t-drift i { width: 30px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
 .t-drift i b { display: block; height: 100%; transform-origin: left; transform: scaleX(0); }
-.t-drift .c1 b { background: #47b6ff; } .t-drift .c2 b { background: #ff8a1f; } .t-drift .c3 b { background: #b26bff; }
-.t-drift.lv1 { color: #47b6ff; } .t-drift.lv2 { color: #ff8a1f; } .t-drift.lv3 { color: #c79bff; }
+.t-drift .c1 b { background: #4ade80; } .t-drift .c2 b { background: #ffd23f; } .t-drift .c3 b { background: #ff3b2f; }
+.t-drift.lv1 { color: #4ade80; } .t-drift.lv2 { color: #ffd23f; } .t-drift.lv3 { color: #ff5a4a; }
 .t-drift.lv3 i b { box-shadow: 0 0 8px #b26bff; }
 .t-debug { position: absolute; left: 14px; top: 96px; margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(10, 11, 24, 0.78); color: #d8ffe0; font: 500 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
 .t-tune { position: absolute; right: 12px; top: 62px; bottom: 118px; width: min(330px, calc(100% - 24px)); overflow: auto; display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: 14px; background: rgba(10, 11, 24, 0.94); color: #eef; pointer-events: auto; z-index: 4; font-size: 0.78rem; }
