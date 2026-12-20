@@ -166,7 +166,7 @@ export default {
     const gauge = el('div', 't-boost');
     const cells = [0, 1, 2].map(() => { const c = el('i'); c.append(el('b')); return c; });
     gauge.append(el('span', null, 'Boost'), ...cells);
-    // jauge de dérapage : 3 paliers (bleu, orange, violet) = 3 tailles de mini-turbo
+    // jauge de dérapage : 3 paliers (vert, jaune, rouge) = 3 tailles de mini-turbo
     const driftTag = el('div', 't-drift');
     const driftCells = [0, 1, 2].map((i) => { const c = el('i', 'c' + (i + 1)); c.append(el('b')); return c; });
     const driftLabel = el('span', null, '');
@@ -372,7 +372,7 @@ export default {
       // rien de nouveau, ou saut aberrant (à la capture de la souris, certains navigateurs envoient un gros écart)
       if ((!mx && !my) || Math.abs(mx) > 250 || Math.abs(my) > 250) return;
       const sens = LOOK_SENS * settings.sens;
-      look.yaw = Math.max(-Math.PI, Math.min(Math.PI, look.yaw + mx * sens)); // souris à gauche = on regarde à gauche
+      look.yaw = Math.atan2(Math.sin(look.yaw + mx * sens), Math.cos(look.yaw + mx * sens)); // tour complet sans butée ; souris à gauche = on regarde à gauche
       look.pitch = Math.max(-0.35, Math.min(0.9, look.pitch + my * sens));
       look.idle = 0;
     };
@@ -411,7 +411,7 @@ export default {
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
-      driftFx?.smoke.setScale(h * pr);
+      driftFx?.smoke.setScale(h * pr); driftFx?.sparks.setScale(h * pr);
       scrFx.resize();
       camera.updateProjectionMatrix();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -828,7 +828,7 @@ export default {
       oils.set(id, { x, y, z, by, k, t: 0, mesh: circuit ? circuit.addOil(x * S, y * S, z, k) : null });
     }
 
-    // palier de la jauge de dérapage : 0 (rien encore), 1 bleu, 2 orange, 3 violet
+    // palier de la jauge de dérapage : 0 (rien encore), 1 vert, 2 jaune, 3 rouge
     function driftLevel() {
       return me.driftDir ? me.phys.tier : 0;
     }
@@ -995,13 +995,15 @@ export default {
       g.scale.setScalar(2.2); // bien visible de loin
       return g;
     }
-    function addRocket(id, r) {
+    // live : lancée à l'instant (pas une carapace déjà en route quand on arrive) → on la voit sortir du kart
+    function addRocket(id, r, live = false) {
       if (rockets.has(id) || !circuit) return;
       const mesh = rocketMesh(r.k);
       mesh.visible = false;
       circuit.scene.add(mesh);
-      rockets.set(id, { ...r, mesh });
+      rockets.set(id, { ...r, mesh, t0: live ? performance.now() : -1e9 });
     }
+    const LAUNCH_S = 0.45; // durée de la sortie du kart (s)
     function removeRocket(id) {
       const r = rockets.get(id);
       if (!r) return;
@@ -1018,7 +1020,14 @@ export default {
         const tg = homing(r) ? (r.to === api.me ? view : others.get(r.to)) : null;
         const d = tg ? Math.hypot(tg.x - p.x, tg.y - p.y) : Infinity;
         if (d < 220) { const w = 1 - d / 220; p.x += (tg.x - p.x) * w; p.y += (tg.y - p.y) * w; p.h += ((tg.z || 0) + 0.55 - p.h) * w; }
-        r.mesh.visible = t >= 0;
+        // sortie : elle part du kart qui la lance (là où on le voit), fait un petit bond, puis rejoint sa trajectoire
+        const lk = (performance.now() - r.t0) / 1000 / LAUNCH_S, from = r.by === api.me ? view : others.get(r.by);
+        if (lk < 1 && from) {
+          const e = lk * lk * (3 - 2 * lk);
+          p.x = from.x + (p.x - from.x) * e; p.y = from.y + (p.y - from.y) * e;
+          p.h = (from.z || 0) + 0.9 + (p.h - (from.z || 0) - 0.9) * e + Math.sin(Math.PI * lk) * 1.4;
+        }
+        r.mesh.visible = t >= 0 || lk < 1;
         r.mesh.position.set(p.x * S, p.h - 0.3 + Math.abs(Math.sin(t * 9)) * 0.12, p.y * S);
         r.mesh.rotation.set(0, t * 14, 0);
       }
@@ -1088,7 +1097,9 @@ export default {
         const sp = Math.hypot(o.vx || 0, o.vy || 0) * S;
         const turn = dt > 0 ? wrapA(o.a - a0) / dt : 0;
         o.steerS = (o.steerS || 0) + (Math.max(-1, Math.min(1, -turn * 0.6)) - (o.steerS || 0)) * Math.min(1, dt * 10);
-        o.car.animate(sp, o.steerS, 0, 0, dt, { drift: f & 1 ? ((f >> 1) & 3) + 1 : 0, boost: !!(f & 8), shield: !!(f & 16) });
+        const dl = f & 1 ? ((f >> 1) & 3) + 1 : 0;
+        o.car.animate(sp, o.steerS, 0, 0, dt, { drift: dl, boost: !!(f & 8), shield: !!(f & 16) });
+        driftFx?.spray(o.x * S, o.z || 0, o.y * S, o.a, (o.vx || 0) * S, (o.vy || 0) * S, sp > 3 ? dl : 0, dt, o.sparkSt ||= {});
       }
     }
 
@@ -1685,7 +1696,7 @@ export default {
       myCar.animate(P.u, me.steer, lean.s, lean.a, dt, { drift: me.driftDir ? driftLevel() + 1 : 0, boost: me.boostT > 0, shield: me.shieldT > 0, cheer: me.finished });
       // fumée, traces, crissement : selon l'angle de dérive des roues arrière
       const slide = Math.min(1, Math.max(Math.abs(P.slipR) - 0.08, me.driftDir ? Math.abs(P.beta) : 0) * 1.6);
-      driftFx.update({ x: view.x * S, y: view.z, z: view.y * S, air: me.air, a: view.a, vx: me.vx * S, vz: me.vy * S, speed: Math.hypot(P.u, P.v), slide: me.spinT > 0 ? 0.6 : slide }, dt);
+      driftFx.update({ x: view.x * S, y: view.z, z: view.y * S, air: me.air, a: view.a, vx: me.vx * S, vz: me.vy * S, speed: Math.hypot(P.u, P.v), slide: me.spinT > 0 ? 0.6 : slide, lvl: me.driftDir && Math.hypot(P.u, P.v) > 3 ? driftLevel() + 1 : 0 }, dt);
 
       // les autres karts (interpolés), carapaces, confettis
       drawOthers(dt);
@@ -2062,7 +2073,7 @@ export default {
         } else if (d.type === 'rocket') {
           if (d.by === api.me) diag?.on('rocketBack');
           if (d.to === api.me && !me.finished) showBig(`${ITEMS[d.k].name} sur toi !`, 1400, ITEMS[d.k].color, 'hit');
-          addRocket(d.id, d);
+          addRocket(d.id, d, true);
         } else if (d.type === 'rocketGone') {
           const r = rockets.get(d.id);
           if (r) {

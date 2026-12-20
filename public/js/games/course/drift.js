@@ -15,7 +15,7 @@
 //   Relâcher le bouton termine le dérapage : le kart se redresse et lâche son mini-turbo. Hors de la route, la
 //   jauge ne monte pas. Pour enchaîner un nouveau dérapage, on relâche puis on réappuie.
 // - Un couple stabilisateur tient l'angle de dérive sous ~60° : pas de tête-à-queue en conduite normale.
-// - Jauge de dérapage : 3 paliers (bleu, orange, violet) qui donnent un mini-turbo à la sortie.
+// - Jauge de dérapage : 3 paliers (vert, jaune, rouge) qui donnent un mini-turbo à la sortie.
 //
 // Sensations (tout est continu : aucun réglage ne s'allume ou ne s'éteint d'un coup) :
 // - Chaîne de direction : touche -> volant qui monte et revient à vitesse limitée (plus vite au retour)

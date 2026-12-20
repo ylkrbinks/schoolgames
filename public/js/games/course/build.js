@@ -1642,7 +1642,7 @@ function carMats() {
   });
   return CAR_MATS;
 }
-const SPARK_COLORS = [0, 0xfff1b0, 0x47b6ff, 0xff8a1f, 0xb26bff]; // dérapage, puis paliers bleu, orange, violet
+const SPARK_COLORS = [0, 0xfff1b0, 0x4ade80, 0xffd23f, 0xff3b2f]; // dérapage, puis paliers vert, jaune, rouge
 const OLIVE = 0x4f5a3a, TAN = 0xb39468;
 
 // Kart à la façon de l'Arène (environ 2,6 m × 1,8 m), avec son pilote cubique. L'avant pointe vers -z.
@@ -1846,7 +1846,7 @@ export function buildCar(color, number = '', opts = {}) {
   }
 
   // ---------- étincelles de dérapage sous les roues arrière ----------
-  const sparkMat = new THREE.SpriteMaterial({ map: sparkTexture(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const sparkMat = new THREE.SpriteMaterial({ map: sparkTexture(), color: 0xffffff, transparent: true, depthWrite: false });
   owned.push(sparkMat);
   const sparks = [];
   for (const sx of [-0.8, 0.8]) for (let k = 0; k < 3; k++) {
@@ -1915,7 +1915,7 @@ export function buildCar(color, number = '', opts = {}) {
       sparks.forEach((sp, i) => {
         sp.visible = lvl > 0 && Math.random() < 0.8;
         if (!sp.visible) return;
-        const s = 0.12 + Math.random() * (0.12 + 0.08 * lvl);
+        const s = 0.2 + Math.random() * (0.2 + 0.12 * lvl); // halo brillant sous la roue (la gerbe est dans course/fx.js)
         sp.scale.set(s, s, 1);
         sp.position.y = 0.08 + Math.random() * 0.15;
         sp.position.z = 1.0 + (i % 3) * 0.12 + Math.random() * 0.1;

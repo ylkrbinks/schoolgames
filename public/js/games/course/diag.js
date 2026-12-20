@@ -248,7 +248,7 @@ export function createDiag(ctx) {
       ['Départ turbo', ev.start ? (ev.start.kind === 'turbo' ? 'ok' : 'warn') : 'wait', ev.start ? `${ev.start.kind} (Z ${Math.round(ev.start.lead * 1000)} ms avant)` : ''],
       ['Dérapage niveau 1 (bleu)', ev.tiers[1] ? 'ok' : 'wait', ev.tiers[1] ? `×${ev.tiers[1]}` : ''],
       ['Dérapage niveau 2 (orange)', ev.tiers[2] ? 'ok' : 'wait', ev.tiers[2] ? `×${ev.tiers[2]}` : ''],
-      ['Dérapage niveau 3 (violet)', ev.tiers[3] ? 'ok' : 'opt', ev.tiers[3] ? `×${ev.tiers[3]}` : 'pas atteint'],
+      ['Dérapage niveau 3 (rouge)', ev.tiers[3] ? 'ok' : 'opt', ev.tiers[3] ? `×${ev.tiers[3]}` : 'pas atteint'],
       ['Mini-turbo en sortie de dérapage', ev.mini ? 'ok' : 'wait', ev.mini ? `×${ev.mini}, jusqu'à ${f1(ev.miniBest)} s` : ''],
       ['Boost (Maj)', ev.boost ? 'ok' : 'wait', ev.boost ? `×${ev.boost}` : ''],
       ['Plaque d\'accélération', ev.pad ? 'ok' : hasPads ? 'wait' : 'opt', ev.pad ? `×${ev.pad}` : hasPads ? '' : 'pas sur ce circuit'],
