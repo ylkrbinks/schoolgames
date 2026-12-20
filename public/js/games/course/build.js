@@ -1528,7 +1528,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   let lastCp = -1;
   return {
     scene,
-    showCube(i, v) { if (cubeMeshes[i]) cubeMeshes[i].visible = v; },
+    showCube(i, v) { const m = cubeMeshes[i]; if (!m || m.visible === v) return; m.visible = v; if (v) m.userData.back = time; }, // retour : il regrossit (recharge)
     addOil(x, z, y = 0, k) {
       let m;
       if (k === 'banane') {
@@ -1561,7 +1561,11 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       if (scrollTex) scrollTex.offset.y = -time * 1.5;
       for (const sp of spinners) sp.o.rotation[sp.axis] += sp.v * dt;
       if (waterTex) { waterTex.offset.x = time * 0.004; waterTex.offset.y = Math.sin(time * 0.3) * 0.01; }
-      cubeMeshes.forEach((m, i) => { m.rotation.set(time * 0.7 + i, time * 1.1 + i, 0); m.position.y = m.userData.y0 + Math.sin(time * 2 + i) * 0.25; });
+      cubeMeshes.forEach((m, i) => {
+        m.rotation.set(time * 0.7 + i, time * 1.1 + i, 0); m.position.y = m.userData.y0 + Math.sin(time * 2 + i) * 0.25;
+        const k = m.userData.back === undefined ? 1 : Math.min(1, (time - m.userData.back) / 0.45); // 0 → 1 en 0,45 s, petit dépassement
+        m.scale.setScalar(k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2);
+      });
       if (balloons) {
         const m = new THREE.Matrix4();
         balloons.list.forEach(([bx, by, bz], i) => balloons.mesh.setMatrixAt(i, m.makeTranslation(bx, by + Math.sin(time * 1.3 + i) * 0.4, bz)));

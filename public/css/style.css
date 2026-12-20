@@ -486,12 +486,33 @@ input:focus { border-color: var(--accent); }
 .t-ink svg { width: 100%; height: 100%; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5)); }
 .t-touch button.item { background: rgba(255, 210, 63, 0.45); border-color: #ffd23f; }
 .t-touch button.boost { background: rgba(111, 212, 255, 0.45); border-color: #6fd4ff; }
-.t-big { position: absolute; left: 0; right: 0; top: 16vh; text-align: center; }
-.t-big b { display: block; font-size: clamp(2.6rem, 8vw, 5.5rem); font-weight: 700; line-height: 1.05; text-shadow: 0 5px 0 rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.3); }
-.t-big.count b { font-size: clamp(4rem, 14vw, 8rem); color: #ffd23f; animation: g-pop-in 0.25s ease-out; }
-.t-big.go b { color: #4ade80; font-size: clamp(4rem, 14vw, 8rem); }
-.t-big.warn b { color: #ff6170; }
-.t-big small { display: inline-block; margin-top: 10px; font-size: 1.2rem; font-weight: 600; background: rgba(10, 11, 24, 0.65); padding: 6px 16px; border-radius: 99px; }
+.t-big { position: absolute; left: 0; right: 0; top: 19vh; z-index: 3; padding: 0 4vw; text-align: center; pointer-events: none; }
+/* Gros texte : bandeau en flèche, compact et transparent (la course reste visible), chevrons qui avancent.
+   La couleur du message (--c) teinte le bandeau ; il glisse depuis la gauche. */
+.t-big b {
+  position: relative; isolation: isolate; display: inline-block; padding: 0.14em 1em 0.1em 1.55em; color: #fff;
+  font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 72%;
+  font-size: clamp(1.5rem, 3.3vw, 2.5rem); line-height: 1; text-transform: uppercase; letter-spacing: 0.01em;
+  -webkit-text-stroke: 0.07em #17122e; paint-order: stroke fill; text-shadow: 0.03em 0.05em 0 #17122e;
+  transform: skewX(-6deg); animation: t-big-in 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.t-big b::before { content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(transparent 86%, rgba(23, 18, 46, 0.45) 86%), color-mix(in srgb, var(--c, #3d3570) 62%, transparent);
+  clip-path: polygon(0 0, calc(100% - 0.55em) 0, 100% 50%, calc(100% - 0.55em) 100%, 0 100%, 0.4em 50%); }
+.t-big b::after { content: ''; position: absolute; left: 0.45em; top: 24%; bottom: 24%; width: 0.75em; z-index: -1; background: rgba(255, 255, 255, 0.85);
+  clip-path: polygon(0 0, 22% 0, 52% 50%, 22% 100%, 0 100%, 30% 50%, 0 0, 48% 0, 78% 50%, 48% 100%, 70% 100%, 100% 50%, 70% 0, 48% 0);
+  animation: t-big-chev 0.6s ease-in-out infinite alternate; }
+.t-big.long b { font-size: clamp(1.25rem, 2.6vw, 2rem); }
+.t-big.hit b { animation: t-big-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both, t-big-shake 0.35s 0.2s; }
+.t-big.count b, .t-big.go b { font-size: clamp(2.6rem, 7vw, 5rem); padding-left: 1.3em; }
+.t-big.count b { --c: #ffd23f; animation-duration: 0.3s; }
+.t-big.go b { --c: #4ade80; }
+.t-big.warn b { --c: #ff6170; }
+@keyframes t-big-in { from { translate: -1.2em 0; opacity: 0; } }
+@keyframes t-big-chev { to { translate: 0.12em 0; } }
+@keyframes t-big-shake { 20% { translate: -0.08em 0; } 40% { translate: 0.07em 0; } 60% { translate: -0.04em 0; } 80% { translate: 0.02em 0; } }
+@media (prefers-reduced-motion: reduce) { .t-big b, .t-big b::after { animation: none !important; } }
+.t-big small { display: table; margin: 8px auto 0; font-size: 0.95rem; font-weight: 700; font-style: italic; color: #fff; background: rgba(23, 18, 46, 0.7); padding: 4px 14px; border-radius: 6px; transform: skewX(-6deg); }
 .t-help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); background: rgba(10, 11, 24, 0.6); padding: 6px 14px; border-radius: 99px; font-size: 0.88rem; font-weight: 500; white-space: nowrap; }
 .t-touch { position: absolute; bottom: 16px; left: 0; right: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 16px; }
 .t-touch .grp { display: flex; gap: 12px; align-items: flex-end; }

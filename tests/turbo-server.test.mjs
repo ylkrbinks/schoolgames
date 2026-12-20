@@ -197,7 +197,7 @@ console.log('3. Anti-triche : positions impossibles, tours vraiment faits');
   g.destroy();
 }
 
-console.log('3b. Caisses partagées (audit #12)');
+console.log('3b. Caisses et cubes partagés (audit #12)');
 {
   const { room, sent, priv } = fakeRoom(['a', 'b']);
   const g = new CourseGame(room, ['a', 'b']);
@@ -234,6 +234,23 @@ console.log('3b. Caisses partagées (audit #12)');
   g.lastSim = clock - 20; clock += 20;
   g.update();
   ok(of(sent, 'crate').some((q) => q.k === k2 && q.by === bot.id), 'caisse cassée par l\'ordinateur : annoncée à tous');
+  // cubes surprise : pris par quelqu'un, ils disparaissent pour tous et se rechargent en 3,5 s
+  const q0 = g.trk.cubes[0];
+  Object.assign(ha, { x: q0.x + 3000, y: q0.y, z: q0.h || 0 });
+  g.onMessage('a', { a: 'cube', k: 0 });
+  ok(of(sent, 'cube').length === 0, 'cube annoncé pris de loin : refusé');
+  Object.assign(ha, { x: q0.x + 10, y: q0.y, z: q0.h || 0 });
+  g.onMessage('a', { a: 'cube', k: 0 });
+  const cm = of(sent, 'cube');
+  ok(cm.length === 1 && cm[0].k === 0 && cm[0].by === 'a' && cm[0].until === g.srvT() + 3500, 'cube pris : annoncé à tous, retour dans 3,5 s');
+  Object.assign(bot, { x: q0.x, y: q0.y, z: q0.h || 0, item: null, rollT: 0, finished: false });
+  g.botItems(bot, 0.05);
+  ok(of(sent, 'cube').length === 1 && bot.rollT <= 0, 'cube déjà pris : l\'ordinateur qui passe derrière n\'a rien');
+  g.sendInit('b');
+  ok(of(priv, 'init').at(-1).cubes?.[0]?.[0] === 0, 'un joueur qui (re)vient sait quel cube se recharge');
+  clock += 3600;
+  g.botItems(bot, 0.05);
+  ok(of(sent, 'cube').at(-1).by === bot.id && bot.rollT > 0, 'rechargé : l\'ordinateur le prend et tire un objet');
   g.destroy();
 }
 

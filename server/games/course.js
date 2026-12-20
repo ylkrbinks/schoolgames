@@ -39,6 +39,7 @@ const POS_WIN_MS = 1000;
 const CP_AHEAD = 25; // un retour au point de contrôle peut avancer de 25 points au plus (départ)
 const CUBE_R = 30, BOMB_R = 40;
 const CRATE_BACK_MS = 10000; // une caisse cassée revient au bout de 10 s
+export const CUBE_BACK_MS = 3500; // un cube pris se recharge : il revient pour tout le monde au bout de 3,5 s
 const CRATE_NEAR = 260; // un joueur peut annoncer une caisse cassée jusqu'à cette distance (retard réseau compris)
 
 const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null);
@@ -151,6 +152,7 @@ export class CourseGame {
     this.hz = placeHazards(this.trk);
     // caisses partagées (audit #12) : heure serveur (ms) où la caisse k revient ; 0 = en place
     this.crateUntil = this.hz.crates.map(() => 0);
+    this.cubeUntil = this.trk.cubes.map(() => 0);
     this.lanes = crateLanes(this.trk, this.hz);
     this.startAt = Date.now() + COUNTDOWN_MS;
     // grille : l'ordinateur devant, les joueurs derrière (dans un ordre tiré au sort)
@@ -170,7 +172,7 @@ export class CourseGame {
         const L = BOT_LEVELS[this.botLevel];
         const b = createBot(this.trk, slot, { skill: levelSkill(this.botLevel, k, this.botCount), drift: L.drift, brakeAng: L.brakeAng });
         b.slowK = L.slowK; b.itemDelay = L.item;
-        Object.assign(b, { id, name: names[k % names.length], item: null, uses: 0, itemT: 0, rollT: 0, pending: null, recent: [], bombT: 0, bombGrace: 0, cubeCd: [], lapStart: this.startAt, best: 0 });
+        Object.assign(b, { id, name: names[k % names.length], item: null, uses: 0, itemT: 0, rollT: 0, pending: null, recent: [], bombT: 0, bombGrace: 0, lapStart: this.startAt, best: 0 });
         this.bots.set(id, b);
       } else {
         const g = gridSlot(this.trk, slot);
@@ -207,6 +209,7 @@ export class CourseGame {
       oils: [...this.oils].map(([oid, o]) => [oid, o.x, o.y, o.z, o.k]),
       rockets: [...this.rockets].map(([rid, r]) => ({ id: rid, ...r })),
       crates: this.crateUntil.map((u, k) => [k, u]).filter(([, u]) => u > this.srvT()),
+      cubes: this.cubeUntil.map((u, k) => [k, u]).filter(([, u]) => u > this.srvT()),
     });
   }
 
@@ -364,6 +367,13 @@ export class CourseGame {
       if (!this.dodge(id)) this.addOil(id, h.x - Math.cos(h.a) * 45, h.y - Math.sin(h.a) * 45, h.z, 'banane');
       return;
     }
+    if (d.a === 'cube') {
+      // cube pris par un joueur : seulement s'il est tout près (retard réseau compris)
+      const k = Number.isInteger(d.k) ? d.k : -1, q = this.trk.cubes[k];
+      if (!q || Math.hypot(q.x - h.x, q.y - h.y) > CUBE_R + 90 || Math.abs((q.h || 0) - h.z) > 6) return;
+      this.takeCube(k, id);
+      return;
+    }
     if (d.a === 'crate') {
       // caisse cassée par un joueur : seulement s'il est près d'elle (le retard réseau compris) et en course
       const k = Number.isInteger(d.k) ? d.k : -1, c = this.hz.crates[k];
@@ -490,6 +500,7 @@ export class CourseGame {
       for (const s of [...this.humans.values(), ...this.bots.values()]) s.lapStart += delta;
       for (const r of this.rockets.values()) r.at += delta;
       this.crateUntil = this.crateUntil.map((u) => (u > 0 ? u + delta : 0));
+      this.cubeUntil = this.cubeUntil.map((u) => (u > 0 ? u + delta : 0));
       this.lastSim = now;
       for (const id of this.playerIds) this.room.gsend(id, { type: 'resume', startIn: this.startAt - now });
     }
@@ -502,6 +513,15 @@ export class CourseGame {
     if (!(k >= 0 && k < this.crateUntil.length) || this.crateUntil[k] > t) return false;
     this.crateUntil[k] = t + CRATE_BACK_MS;
     this.room.gbroadcast({ type: 'crate', k, until: this.crateUntil[k], by });
+    return true;
+  }
+
+  // Cube pris : il disparaît pour tout le monde et se recharge (CUBE_BACK_MS). Faux s'il était déjà pris.
+  takeCube(k, by) {
+    const t = this.srvT();
+    if (this.cubeUntil[k] > t) return false;
+    this.cubeUntil[k] = t + CUBE_BACK_MS;
+    this.room.gbroadcast({ type: 'cube', k, until: this.cubeUntil[k], by });
     return true;
   }
 
@@ -622,9 +642,7 @@ export class CourseGame {
     const ids = [...this.humans.keys(), ...this.bots.keys()].filter((o) => !this.humans.has(o) || this.room.players.has(o));
     // cubes surprise
     trk.cubes.forEach((q, c) => {
-      if ((b.cubeCd[c] || 0) > 0) { b.cubeCd[c] -= dt; return; }
-      if (Math.hypot(q.x - b.x, q.y - b.y) > CUBE_R || Math.abs((q.h || 0) - b.z) > 2.2) return;
-      b.cubeCd[c] = 3;
+      if (Math.hypot(q.x - b.x, q.y - b.y) > CUBE_R || Math.abs((q.h || 0) - b.z) > 2.2 || !this.takeCube(c, b.id)) return;
       if (!b.item && b.rollT <= 0) {
         const rank = ids.filter((o) => this.progress(o) > this.progress(b.id)).length;
         const r = ids.length > 1 ? rank / (ids.length - 1) : 0.5;

@@ -262,7 +262,8 @@ class Tester extends Client {
     trk.cubes.forEach((q, c) => {
       if ((this.cubeCd[c] || 0) > t) return;
       if (Math.hypot(q.x - b.x, q.y - b.y) > CUBE_R || Math.abs((q.h || 0) - b.z) > 2.2) return;
-      this.cubeCd[c] = t + 3000;
+      this.cubeCd[c] = t + 3500;
+      this.g({ a: 'cube', k: c }); // comme le vrai client : le cube disparaît chez les autres
       if (!this.item && this.rollT <= 0) {
         const n = 1 + this.others.size;
         const rank = [...this.others.values()].filter((o) => (o.p || 0) > this.progress()).length;
