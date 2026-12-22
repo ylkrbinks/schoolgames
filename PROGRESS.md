@@ -1,5 +1,12 @@
 # Journal de progression — nuit Arène + voiture
 
+## Nuit du 22 au 23/12/2026 — branche `arene-son-lisibilite` (à lire en premier, reprendre ici)
+
+- [x] Étape 1 : six anciennes cartes rangées dans `public/js/games/fps/maps/archives.js` (hors du choix, remises en 2 lignes)
+- [ ] Étape 2 : 3 nouvelles cartes qui respirent (repère fort, abris d'architecture) + moins de caisses sur les 6 gardées
+- [ ] Étape 3-4 : audit des 9 cartes (`tools/audit-cartes.mjs`), notes, corrections
+- [ ] Étape 5 : écran d'accueil (commit séparé)
+
 ## Refonte « Nuit des lanternes » — 22/12/2026, branche `arene-son-lisibilite` (à lire en premier)
 
 - [x] Station Fantôme retirée (carte, train, coupures de courant, textes, tests)

@@ -1,7 +1,8 @@
 // Cartes en grille de l'Arène (maps/grids.js) : on ne tire jamais de très loin et tout est accessible à pied.
 import assert from 'node:assert/strict';
-import { rayMap, MAPS } from '../public/js/games/fps/shared.js';
+import { rayMap, MAPS, MODE_IDS, mapsForMode } from '../public/js/games/fps/shared.js';
 import { GRID_MAPS } from '../public/js/games/fps/maps/grids.js';
+import { ARCHIVED_MAPS } from '../public/js/games/fps/maps/archives.js';
 import { navFor } from '../server/games/fps-nav.js';
 
 for (const { id } of GRID_MAPS) {
@@ -22,3 +23,8 @@ for (const { id } of GRID_MAPS) {
   assert.ok(p95 <= 20 && max <= 40, `${id} : lignes de tir trop longues`);
   assert.ok(floors.size >= 2, `${id} : la carte doit avoir du relief`);
 }
+
+// Cartes archivées : hors du choix, mais toujours constructibles (prêtes à être remises).
+assert.equal(ARCHIVED_MAPS.length, 6);
+for (const m of ARCHIVED_MAPS) { assert.ok(m.boxes.length > 50 && m.spawns.ffa.length, m.id); assert.ok(!MAPS.some((x) => x.id === m.id), `${m.id} : archivée, donc pas proposée`); }
+for (const mode of MODE_IDS) assert.ok(mapsForMode(mode).length >= 5, `${mode} : assez de cartes`);
