@@ -696,7 +696,7 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 }
 
 /* --- Arène v5 : viseur réglable, couteaux, modes --- */
-.game-fps .f-cross { width: 160px; height: 160px; transform: translate(-50%, -50%); pointer-events: none; }
+.game-fps .f-cross { width: 400px; height: 400px; transform: translate(-50%, -50%); pointer-events: none; }
 .game-fps .f-cross::after { display: none; }
 .f-menu .mapname { font-family: var(--hud); font-weight: 700; font-size: 1.1rem; letter-spacing: 1px; text-transform: uppercase; color: var(--amber); margin: -6px 0 6px; }
 .f-menu h3.sub { font-family: var(--hud); font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; font-size: 1.1rem; margin: 16px 0 8px; }

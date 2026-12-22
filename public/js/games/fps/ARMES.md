@@ -21,12 +21,14 @@ Un seul moteur lit cette config : aucune arme n'a de code à elle.
 1. **Entrée** : clic gauche → `WeaponSystem.trigger(now)`.
 2. **Autorisation** : état « prête », délai entre deux tirs écoulé (`fireDelay`), culasse/pompe manœuvrée.
    Chargeur vide → clic sec + rechargement automatique. Pendant un rechargement cartouche par cartouche, tirer l'interrompt.
-3. **Dispersion** : `spreadCone()` = hanche ↔ visée (selon l'avancement de la visée) + course / saut / glissade + bloom.
+3. **Dispersion** : `spreadCone()` = hanche ↔ visée (selon l'avancement de la visée) + course / saut / glissade + bloom
+   (dispersion de rafale : `bloom` par tir, se referme `bloomDelay` après le dernier tir, réduite à 40 % en visant). Le viseur
+   à l'écran est ce cône, à l'échelle.
    Graine aléatoire → `pelletOffsets()` donne la direction de chaque balle ou plomb.
 4. **Effets locaux immédiats** : flash, douille, son, recul (`recoilAt(n° du tir)` sur la caméra + recul du viewmodel),
    traceur jusqu'au mur touché (rayon contre la carte). Le joueur n'attend jamais le serveur pour « sentir » son tir.
 5. **Envoi** : `{ a:'shot', w, o (œil), d (direction visée), seed, n° du tir }`.
-6. **Serveur** : vérifie la cadence, les munitions, l'origine (près des yeux), l'arme (dans la classe).
+6. **Serveur** : vérifie la cadence, les munitions, l'arme en main, impose l'origine (les yeux du joueur) et le cône minimal.
    Recalcule les mêmes plombs avec la graine, recule les adversaires dans le temps (latence), lance les rayons contre
    les boîtes de tir (tête, torse, jambes) puis contre la carte. Dégâts = `damageAt(arme, zone, distance)` × bonus,
    armure, coup dans le dos.

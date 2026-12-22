@@ -6,7 +6,7 @@
 // même code (fps/move.js) et fait foi sur les positions. Il fait aussi foi pour les combats : il vérifie chaque tir (avec compensation de latence),
 // gère la vie, les classes, les manches et le score.
 import { MAPS, MODES, assignTeams, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
-import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
+import { damageAt, bloomAfter, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
 import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
 import { createMover } from '../../public/js/games/fps/move.js';
 import { createServerPlayer, coneFor, TICK_MS, REMOTE_DELAY_MS } from '../../public/js/games/fps/netcode.js';
@@ -87,6 +87,7 @@ export class FpsGame {
         lastShotBy: {},
         freeAt: {}, // heure à partir de laquelle chaque arme peut retirer
         mag: {}, // cartouches restantes par arme (absent : chargeur plein)
+        bloom: 0, // dispersion de rafale juste après le dernier tir
         crouchK: 0, // hauteur des yeux : 0 debout, 1 accroupi
         protectUntil: 0,
         rtt: bot ? 0 : 100,
@@ -317,6 +318,7 @@ export class FpsGame {
     p.lastShotBy = {};
     p.freeAt = {};
     p.mag = {};
+    p.bloom = 0;
     p.crouchK = 0;
     p.history = [{ t: Date.now(), pos: [...p.pos], crouch: false, yaw: p.yaw }];
     const protect = first ? 0 : RULES.protectMs;
@@ -389,7 +391,7 @@ export class FpsGame {
       if (!Number.isInteger(d.c) || !CLASSES[d.c]) return;
       p.nextCls = d.c;
       // Pendant le compte à rebours (ou à l'entraînement), le changement est immédiat.
-      if (this.phase === 'countdown' || this.phase === 'warmup' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; p.mag = {}; }
+      if (this.phase === 'countdown' || this.phase === 'warmup' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; p.mag = {}; p.bloom = 0; }
       this.room.gsend(id, { type: 'cls', cls: p.cls, next: p.nextCls });
       return;
     }
@@ -412,6 +414,7 @@ export class FpsGame {
         p.mag[p.weapon] = this.ammoLeft(p, p.weapon, now); // rechargée avant d'être rangée
         p.weapon = c[5];
         p.weaponAt = now;
+        p.bloom = 0;
       }
       p.lastMove = now;
       p.history.push({ t: now, pos: [...p.pos], crouch: p.crouch, yaw: p.yaw });
@@ -437,7 +440,8 @@ export class FpsGame {
       const heavy = !!(d.h && w.melee); // couteau : estoc (clic droit), sinon taille
       // Cadence : chaque tir réserve son délai, si bien que la moyenne ne dépasse jamais celle de l'arme.
       const start = now - (w.melee ? (heavy ? w.attacks.stab : w.attacks.slash).hitAt * 1000 : 0); // couteau : début du geste
-      if (start < (p.freeAt[d.w] ?? 0) - SHOT_SLACK_MS) return;
+      const free = p.freeAt[d.w] ?? 0;
+      if (start < free - SHOT_SLACK_MS) return;
       if (!finite(d.o?.[1]) || !Array.isArray(d.d) || d.d.length !== 3 || !d.d.every(finite)) return;
       const dl = len(d.d);
       if (dl < 0.5) return;
@@ -447,18 +451,19 @@ export class FpsGame {
       // Le tir part des yeux du joueur selon le serveur ; du navigateur on ne garde que la hauteur, à 15 cm près (il s'accroupit).
       const eyeY = p.pos[1] + PLAYER.eye + (PLAYER.crouchEye - PLAYER.eye) * p.crouchK;
       const o = [p.pos[0], Math.max(eyeY - 0.15, Math.min(eyeY + 0.15, d.o[1])), p.pos[2]];
-      p.freeAt[d.w] = Math.max(start, p.freeAt[d.w] ?? 0) + (heavy ? w.heavyDelay : w.fireDelay);
+      p.freeAt[d.w] = Math.max(start, free) + (heavy ? w.heavyDelay : w.fireDelay);
       p.lastShotBy[d.w] = now;
       if (w.mag) p.mag[d.w] = left - 1;
       p.protectUntil = 0; // tirer met fin à la protection d'apparition
       // Dispersion : le client envoie la graine et le rayon du cône ; le serveur retrouve les mêmes balles / plombs.
-      // Le cône ne peut pas être plus serré que ce que permet l'état du joueur : course, saut, glissade, visée.
-      // shortcut: la dispersion par tir (bloom) n'est pas vérifiée, à ajouter quand elle comptera vraiment (lot 3).
+      // Le cône ne peut pas être plus serré que ce que permet l'état du joueur : course, saut, glissade, visée, rafale.
       let dirs = [dir];
       if (!w.melee) {
         const sp = w.spreadRad;
         const maxCone = sp.hip + sp.move + sp.air + sp.slide + sp.bloomMax;
-        const min = p.bot ? sp.ads : coneFor(w, p.sim.st, (p.sim.lastCmd?.[4] ?? 0) / 255);
+        const bloom = bloomAfter(w, p.bloom, w.fireDelay + Math.max(0, start - free)); // temps depuis le tir précédent, sans la gigue
+        p.bloom = Math.min(sp.bloomMax, bloom + sp.bloom);
+        const min = p.bot ? sp.ads : coneFor(w, p.sim.st, (p.sim.lastCmd?.[4] ?? 0) / 255, bloom);
         const cone = netCone(Math.min(maxCone, Math.max(min, finite(d.c) ? d.c : sp.hip)));
         const seed = Number.isInteger(d.s) ? d.s >>> 0 : 0;
         dirs = pelletOffsets(w, cone, seed).map((off) => offsetDir(dir, off));

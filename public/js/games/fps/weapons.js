@@ -13,7 +13,9 @@ export const COMMON = {
   adsTime: 0.15, // transition de visée (FOV + position du viewmodel)
   legMul: 0.8, // multiplicateur jambes (armes à balles)
   autoReload: true, // rechargement automatique quand le chargeur est vide
-  recoverDelay: 0.08, // délai avant que le recul revienne (s)
+  recoverDelay: 0.08, // délai avant que le recul revienne (s) ; chaque arme peut avoir le sien (recoil.delay)
+  bloomDelay: 0.12, // délai avant que la dispersion de rafale se referme (s) : plus long que l'écart entre deux tirs en rafale
+  bloomAds: 0.4, // part de la dispersion de rafale qui reste en visant
   hitscanRange: 400, // portée maximale des balles (m)
   maxHp: 100,
 };
@@ -28,7 +30,7 @@ export const COMMON = {
 // spread   : rayon du cône de dispersion en degrés : hip (hanche), ads (visée), + move (en courant), + air, + slide,
 //            bloom (+ par tir), bloomMax, bloomRecover (degrés/s), pattern 'disc' (défaut) | 'ring' (plombs en couronne)
 // recoil   : pattern = points clés [n° du tir, montée (°), dérive horizontale (°)], interpolés entre deux points ;
-//            recover (°/s, retour du viseur), kick (recul du viewmodel en m), shake (secousse de caméra, 0..1)
+//            recover (°/s, retour du viseur), delay (s avant ce retour), kick (recul du viewmodel en m), shake (secousse de caméra, 0..1)
 // ads      : zoom (FOV divisé), move (multiplicateur de vitesse en visée), scope (lunette plein écran), sway (balancement)
 // move     : multiplicateur de vitesse arme en main
 // look     : traceur, flash, douille ; sound : signature synthétisée (WebAudio)
@@ -41,11 +43,11 @@ export const WEAPON_DEFS = {
     fire: { rate: 9, mode: 'auto', pellets: 1 },
     mag: 30,
     reload: { time: 1.6, mode: 'mag', out: 0.3, in: 0.68 },
-    spread: { hip: 1.6, ads: 0.12, move: 1.4, air: 3.0, slide: 1.5, bloom: 0.22, bloomMax: 2.4, bloomRecover: 7 },
+    spread: { hip: 1.6, ads: 0.12, move: 1.0, air: 3.0, slide: 1.5, bloom: 0.09, bloomMax: 1.1, bloomRecover: 3 },
     recoil: {
       // monte franchement sur 8 balles, dérive à droite, puis à gauche : un dessin fixe qu'on apprend
-      pattern: [[1, 0.55, 0], [8, 0.5, 0.04], [12, 0.3, 0.26], [17, 0.2, 0.3], [21, 0.18, -0.3], [26, 0.15, -0.24], [30, 0.15, 0.18]],
-      recover: 7, kick: 0.035, shake: 0.12,
+      pattern: [[1, 0.39, 0], [8, 0.35, 0.03], [12, 0.21, 0.18], [17, 0.14, 0.21], [21, 0.13, -0.21], [26, 0.1, -0.17], [30, 0.1, 0.13]],
+      recover: 7, delay: 0.14, kick: 0.035, shake: 0.12,
     },
     ads: { zoom: 1.3, move: 0.6, scope: false, sway: 0 },
     move: 1.0,
@@ -61,11 +63,11 @@ export const WEAPON_DEFS = {
     name: 'Mitraillette', short: 'Mitraillette', slot: 1, kind: 'hitscan',
     role: 'Rapide et mobile, précise même en courant.',
     weakness: 'Dégâts divisés par deux au-delà de 40 m.',
-    damage: { body: 15, head: 1.5, falloff: { start: 15, end: 40, min: 0.5 } },
+    damage: { body: 16, head: 1.5, falloff: { start: 15, end: 40, min: 0.5 } },
     fire: { rate: 15, mode: 'auto', pellets: 1 },
     mag: 40,
     reload: { time: 1.5, mode: 'mag', out: 0.3, in: 0.65 },
-    spread: { hip: 2.6, ads: 1.0, move: 0.6, air: 2.5, slide: 0.8, bloom: 0.15, bloomMax: 2.0, bloomRecover: 10 },
+    spread: { hip: 2.6, ads: 1.0, move: 0.6, air: 2.5, slide: 0.8, bloom: 0.08, bloomMax: 1.2, bloomRecover: 4 },
     recoil: {
       // petit zigzag régulier
       pattern: [[1, 0.32, 0], [5, 0.28, -0.1], [10, 0.2, 0.18], [15, 0.18, -0.18], [20, 0.15, 0.18], [25, 0.15, -0.18], [30, 0.12, 0.15], [40, 0.12, -0.15]],
@@ -103,14 +105,14 @@ export const WEAPON_DEFS = {
 
   shotgun: {
     name: 'Fusil à pompe', short: 'Pompe', slot: 1, kind: 'hitscan',
-    role: 'Dévastateur de près : gagne tous les combats dans un couloir.',
+    role: 'Dévastateur de près : un seul tir suffit jusqu’à 5 m en visant.',
     weakness: 'Presque inoffensif au-delà de 15 m, cadence lente.',
-    damage: { body: 13, head: 1.3, falloff: { start: 6, end: 20, min: 0.2 } }, // par plomb : 8 x 13 = 104 à bout portant
+    damage: { body: 15, head: 1.3, falloff: { start: 6, end: 20, min: 0.2 } }, // par plomb : 7 plombs sur 8 au corps suffisent (105)
     fire: { rate: 1.2, mode: 'pump', pellets: 8, pumpAt: 0.3 },
     mag: 6,
     // cartouche par cartouche : début 0,25 s, 0,5 s par cartouche, fin 0,3 s ; tirer interrompt le rechargement
     reload: { time: 0.5, mode: 'shell', start: 0.25, end: 0.3, interruptible: true, out: 0, in: 0.6 },
-    spread: { hip: 6.5, ads: 5.0, move: 0.5, air: 1.0, slide: 0.5, bloom: 0, bloomMax: 0, bloomRecover: 0, pattern: 'ring' },
+    spread: { hip: 4.5, ads: 3.5, move: 0.5, air: 1.0, slide: 0.5, bloom: 0, bloomMax: 0, bloomRecover: 0, pattern: 'ring' },
     recoil: { pattern: [[1, 3.2, 0]], recover: 10, kick: 0.08, shake: 0.4 },
     ads: { zoom: 1.1, move: 0.7, scope: false, sway: 0 },
     move: 1.0,
@@ -240,8 +242,11 @@ export function spreadCone(w, st) {
   if (st.moving) r += s.move * (st.moving === true ? 1 : st.moving);
   if (st.air) r += s.air;
   if (st.slide) r += s.slide;
-  return r + (st.bloom || 0);
+  return r + (st.bloom || 0) * (1 - (1 - COMMON.bloomAds) * (st.ads || 0));
 }
+
+// Dispersion de rafale (radians) restante ms après le dernier tir, où elle valait bloom.
+export const bloomAfter = (w, bloom, ms) => Math.max(0, bloom - Math.max(0, ms / 1000 - COMMON.bloomDelay) * w.spreadRad.bloomRecover);
 
 // Recul du tir n° k (1, 2, …) : [montée, dérive] en degrés, interpolé entre les points clés.
 export function recoilAt(w, k) {

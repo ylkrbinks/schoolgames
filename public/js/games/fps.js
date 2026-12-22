@@ -5,7 +5,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
 import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
-import { COMMON, KNIFE_SKINS, recoilAt, adsFov, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
+import { COMMON, KNIFE_SKINS, recoilAt, bloomAfter, adsFov, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
@@ -83,7 +83,7 @@ const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 // reload (0 à 1) : à la place du viseur, un cercle blanc qui se remplit pendant le rechargement.
 function drawCross(cv, o, gap, reload = -1) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const S = 160;
+  const S = cv.classList.contains('f-cross') ? 400 : 160; // en jeu : assez grand pour les plus larges dispersions ; sinon l'aperçu
   if (cv.width !== S * dpr) cv.width = cv.height = S * dpr;
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -464,6 +464,7 @@ export default {
       const now = performance.now();
       me.slot = slot;
       me.weapon = wi;
+      me.bloom = 0;
       me.reloadEnd = 0;
       me.boltUntil = 0;
       me.pumpUntil = 0;
@@ -578,7 +579,8 @@ export default {
       const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
       // Dispersion : graine + rayon du cône envoyés au serveur, qui recalcule exactement les mêmes balles / plombs.
       const seed = (Math.random() * 4294967296) >>> 0;
-      const cone = w.melee ? 0 : netCone(coneFor(w, me, me.sentAds, me.bloom));
+      const bloom = bloomAfter(w, me.bloom, now - me.lastShot);
+      const cone = w.melee ? 0 : netCone(coneFor(w, me, me.sentAds, bloom));
       if (!WEAPONS[me.weapon]?.melee) stats.shots += 1; // précision (écran de fin)
       api.send({
         ...(sendInputs(), {}), // les commandes d'abord : le serveur tire depuis la position à jour
@@ -627,7 +629,7 @@ export default {
       me.recoil += up * DEG * rm;
       me.recoilYaw -= drift * DEG * rm; // dérive positive = vers la droite
       me.shake = Math.max(me.shake, w.recoil.shake || 0);
-      me.bloom = Math.min(w.spreadRad.bloomMax, me.bloom + w.spreadRad.bloom);
+      me.bloom = Math.min(w.spreadRad.bloomMax, bloom + w.spreadRad.bloom);
       const mode = w.fire.mode;
       if (mode === 'bolt') {
         me.boltUntil = now + BOLT_MS;
@@ -1612,7 +1614,7 @@ export default {
         slider('Épaisseur', ...C('crossThick'), 1, 6, 1, (v) => `${v} px`),
         slider('Contour noir', ...C('crossOutline'), 0, 3, 1, (v) => `${v} px`),
         slider('Opacité', ...C('crossAlpha'), 0.2, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
-        toggle('S’écarte quand tu bouges', ...C('crossDyn')),
+        toggle('Montre la vraie dispersion', ...C('crossDyn')),
       );
       wrap.append(ctl, prev);
       page.append(wrap);
@@ -2190,12 +2192,11 @@ export default {
       const w = W();
       const scoped = w.scope && me.adsK > 0.92 && me.alive;
       scope.classList.toggle('hidden', !scoped);
-      // Viseur : 4 px à l'arrêt, s'écarte jusqu'à 14 px en mouvement (ou en l'air), se referme en visant.
-      const run = MOVE.speed * w.speed;
-      const moveK = me.grounded ? clamp01(Math.hypot(me.vel[0], me.vel[2]) / run) : 1;
-      me.crossMove = (me.crossMove || 0) + (moveK - (me.crossMove || 0)) * Math.min(1, dt * 14);
-      const dyn = settings.crossDyn ? 10 * me.crossMove + me.bloom * 300 : 0;
-      const gap = Math.max(0, (settings.crossGap + dyn) * (1 - me.adsK));
+      // Viseur : son écart est le vrai cône de dispersion projeté à l'écran (jamais moins que l'écart choisi).
+      const cone = settings.crossDyn ? coneFor(w, me, me.adsK, bloomAfter(w, me.bloom, now - me.lastShot)) : 0;
+      const px = (Math.tan(cone) / Math.tan((camera.fov * DEG) / 2)) * (root.clientHeight / 2);
+      me.crossPx = (me.crossPx || 0) + (px - (me.crossPx || 0)) * Math.min(1, dt * 25);
+      const gap = Math.max(settings.crossGap, me.crossPx);
       const reload = me.reloadEnd && !w.melee && me.reloadDur ? clamp01(1 - (me.reloadEnd - now) / me.reloadDur) : -1;
       const key = reload >= 0 ? `r${Math.round(reload * 80)}` : `${Math.round(gap * 2)}`;
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
@@ -2329,8 +2330,8 @@ export default {
         me.pendingMelee = null;
         if (me.alive && (phase === 'play' || phase === 'warmup') && me.weapon === pm.wi) shootNow(w, pm.heavy);
       }
-      // Recul : après recoverDelay, le viseur revient en ligne droite à recover °/s.
-      if (now - me.lastShot > COMMON.recoverDelay * 1000) {
+      // Recul : après un délai, le viseur revient en ligne droite à recover °/s.
+      if (now - me.lastShot > (w.recoil.delay ?? COMMON.recoverDelay) * 1000) {
         const rl = Math.hypot(me.recoil, me.recoilYaw);
         if (rl > 0) {
           const k = Math.max(0, rl - (w.recoil.recover || 8) * DEG * dt) / rl;
@@ -2338,7 +2339,6 @@ export default {
           me.recoilYaw *= k;
         }
       }
-      me.bloom = Math.max(0, me.bloom - dt * (w.spreadRad.bloomRecover || 0.06));
       me.shake = Math.max(0, me.shake - dt * 6);
       me.eyeOffset *= Math.exp(-14 * dt);
       me.crouchK = me.crouch ? Math.min(1, me.crouchK + dt / 0.08) : Math.max(0, me.crouchK - dt / 0.08); // 80 ms

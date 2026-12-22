@@ -30,8 +30,8 @@ function play(PING) {
   let nextSnap = clock, nextShot = 0, last = null, shots = 0;
   for (let f = 0; f < 60 * 90; f++) {
     clock += 1000 / 60;
-    // Personne ne meurt : le bot reste en combat et se décale sans arrêt.
-    h.hp = b.hp = 100; h.armor = b.armor = 0; h.rtt = PING; h.weaponAt = -1e9; h.mag = {}; b.protectUntil = 0;
+    // Personne ne meurt, même d'un tir de pompe ou de sniper : le bot reste en combat et se décale sans arrêt.
+    h.hp = b.hp = 1e4; h.armor = b.armor = 0; h.rtt = PING; h.weaponAt = -1e9; h.mag = {}; b.protectUntil = 0;
     while (clock >= nextSnap) { g.snapshot(); nextSnap += 50; }
     while (toClient.length && toClient[0][0] <= clock) {
       for (const [id, x, y, z, yaw, , alive, , , , n] of toClient.shift()[1].p) if (id === b.id && alive) buf.push({ n, pos: [x, y, z], yaw }, clock);

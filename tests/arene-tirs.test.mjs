@@ -5,6 +5,7 @@ import { FpsGame } from '../server/games/fps.js';
 import { createMover, MOVE, FIXED_DT } from '../public/js/games/fps/move.js';
 import { encode, decode, resetSim } from '../public/js/games/fps/netcode.js';
 import { MAPS, WEAPONS } from '../public/js/games/fps/shared.js';
+import { damageAt, ttk } from '../public/js/games/fps/weapons.js';
 
 const realNow = Date.now;
 let clock = 1e6;
@@ -100,6 +101,24 @@ for (const [cls, id] of [[0, 'ar'], [1, 'smg']]) {
   // Messages mal formés : ignorés
   for (const bad of [{ o: [] }, { o: null }, { d: [1] }, { d: [0, 0, 0] }, { d: [0, 0, null] }]) { h.freeAt = {}; last = null; shot(bad); assert.equal(last, null); }
   g.destroy();
+}
+
+// ---------- dispersion de rafale : elle s'ouvre, le serveur la suit, un tricheur ne peut pas la cacher ----------
+{
+  const { g, run, shot } = duel(0);
+  const cones = [];
+  g.shoot = (p, o, dirs) => cones.push(Math.acos(Math.min(1, -dirs[0][2])));
+  run(1000, { adsK: 1 });
+  const burst = (s) => { cones.length = 0; for (let i = 0; i < 25; i++) { clock += W.ar.fireDelay; shot({ s: s + i, c: 0 }); } return cones; };
+  let first = 0, late = 0;
+  for (let k = 0; k < 12; k++) { run(3000, { adsK: 1 }); burst(k * 100); first = Math.max(first, ...cones.slice(0, 1)); late = Math.max(late, ...cones.slice(12)); }
+  assert.ok(first <= W.ar.spreadRad.ads * 1.01, 'premier tir en visée : précis');
+  assert.ok(late > W.ar.spreadRad.ads * 3, 'fin de rafale : dispersion imposée même si le tireur annonce 0');
+  g.destroy();
+}
+{ // rôles : le pompe élimine à 5 m en visant même si un plomb rate, la mitraillette gagne de près, le fusil au-delà
+  assert.ok(Math.round(damageAt(W.shotgun, 'body', 5) * 7) >= 100);
+  assert.ok(ttk(W.smg, 'body', 10) < ttk(W.ar, 'body', 10) && ttk(W.smg, 'body', 35) > ttk(W.ar, 'body', 35));
 }
 
 // ---------- munitions ----------
