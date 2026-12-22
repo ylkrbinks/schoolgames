@@ -267,7 +267,7 @@ export function handleConnection(ws) {
         const valid = (defs, key, v) => v != null && defs.find((d) => d.key === key)?.choices.some((c) => c[0] === String(v));
         const want = {};
         const base = GAMES[msg.gameId].options ?? [];
-        if (base.some((d) => d.key === 'mode')) want.mode = valid(base, 'mode', msg.options?.mode) ? String(msg.options.mode) : 'ffa'; // Arène : chacun pour soi par défaut
+        if (base.some((d) => d.key === 'mode')) want.mode = valid(base, 'mode', msg.options?.mode) ? String(msg.options.mode) : valid(base, 'mode', 'ffa') ? 'ffa' : defaultOptions(msg.gameId).mode; // Arène : chacun pour soi par défaut
         // la carte doit convenir au mode (taille)
         if (valid(optionDefs(msg.gameId, want), 'map', msg.options?.map)) want.map = String(msg.options.map);
         const fits = (r) => Object.entries(want).every(([k, v]) => r.options?.[k] === v);
