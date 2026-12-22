@@ -5,13 +5,13 @@
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
 import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
-import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
+import { COMMON, KNIFE_SKINS, recoilAt, adsFov, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { createPerfDebug } from './fps/perfdebug.js';
 import { MOVE, FIXED_DT, createMover } from './fps/move.js';
-import { createPredictor, createRemoteBuffer, createMouse, resetSim } from './fps/netcode.js';
+import { createPredictor, createRemoteBuffer, createMouse, resetSim, coneFor } from './fps/netcode.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
@@ -314,7 +314,7 @@ export default {
       grounded: false, alive: true, hp: PLAYER.maxHp, seq: 0,
       reloadEnd: 0, nextShot: 0, bloom: 0, protectUntil: 0,
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
-      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, prev: null, rpos: [0, 0, 0],
+      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, sentAds: 0, prev: null, rpos: [0, 0, 0],
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
       inspectT: 0, inspectDur: 0, team: 0, color: 0, pumpUntil: 0, reloadDur: 0, reloadNext: 0, slashSide: 1,
       armor: 0, powerEnd: 0,
@@ -505,8 +505,9 @@ export default {
       const w = W();
       const canMove = me.alive && (phase === 'play' || phase === 'roundEnd' || phase === 'warmup');
       void dt; // pas fixe (FIXED_DT), le même que celui du serveur
-      pred.step({ f: keys.f, b: keys.b, l: keys.l, r: keys.r, jump: keys.jump, crouch: keys.crouch, jumpPress, canMove, alive: me.alive, over: phase === 'over',
+      const c = pred.step({ f: keys.f, b: keys.b, l: keys.l, r: keys.r, jump: keys.jump, crouch: keys.crouch, jumpPress, canMove, alive: me.alive, over: phase === 'over',
         yaw: me.yaw, wspeed: w.speed, adsMove: w.ads?.move ?? 1, adsK: me.adsK, ads: me.ads }, me.pitch + me.recoil, me.weapon);
+      me.sentAds = c[4] / 255; // la visée que le serveur connaît : c'est elle qui compte pour la dispersion
       jumpPress = false;
       if (me.teleported) { me.teleported = false; me.prev = null; }
     }
@@ -515,15 +516,6 @@ export default {
     function aimDir() {
       const e = new THREE.Euler(me.pitch + me.recoil, me.yaw + me.recoilYaw, 0, 'YXZ');
       return new THREE.Vector3(0, 0, -1).applyEuler(e);
-    }
-    // Rayon du cône de dispersion (radians) — mêmes règles que le serveur (weapons.js).
-    function currentCone() {
-      const w = W(), sr = w.spreadRad;
-      const speed = Math.hypot(me.vel[0], me.vel[2]);
-      // Lunette du sniper : précis seulement une fois la lunette en place.
-      const ads = w.scope ? (me.adsK > 0.92 ? 1 : 0) : me.adsK;
-      const cone = spreadCone(w, { ads, moving: Math.min(1, speed / MOVE.speed), air: !me.grounded, slide: me.slideT > 0, bloom: me.bloom });
-      return me.crouch && me.slideT <= 0 ? Math.max(sr.ads, cone * 0.8) : cone;
     }
     const eyeHeight = () => PLAYER.eye + (PLAYER.crouchEye - PLAYER.eye) * me.crouchK;
     function muzzleWorld() {
@@ -586,7 +578,7 @@ export default {
       const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
       // Dispersion : graine + rayon du cône envoyés au serveur, qui recalcule exactement les mêmes balles / plombs.
       const seed = (Math.random() * 4294967296) >>> 0;
-      const cone = w.melee ? 0 : netCone(currentCone());
+      const cone = w.melee ? 0 : netCone(coneFor(w, me, me.sentAds, me.bloom));
       if (!WEAPONS[me.weapon]?.melee) stats.shots += 1; // précision (écran de fin)
       api.send({
         ...(sendInputs(), {}), // les commandes d'abord : le serveur tire depuis la position à jour

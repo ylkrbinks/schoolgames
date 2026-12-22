@@ -75,6 +75,82 @@ for (const [cls, id] of [[0, 'ar'], [1, 'smg']]) {
   g.destroy();
 }
 
+// ---------- origine, dispersion ----------
+{
+  const { g, h, run, shot } = duel(2); // sniper
+  let last = null;
+  g.shoot = (p, o, dirs) => { last = { o, dir: dirs[0] }; };
+  const angle = () => Math.acos(Math.min(1, -last.dir[2]));
+  const deg = (r) => (r * 180) / Math.PI;
+  run(1000);
+  // Origine décalée (derrière un mur, au-dessus d'une caisse) : ignorée, le tir part toujours des yeux.
+  shot({ o: [h.pos[0] + 1.8, h.pos[1] + 3, h.pos[2] - 1.8] });
+  assert.deepEqual([last.o[0], last.o[2]], [h.pos[0], h.pos[2]]);
+  assert.ok(last.o[1] <= h.pos[1] + 1.76);
+  run(1000, { crouch: true });
+  run(1500, { crouch: true });
+  shot({ o: [h.pos[0], h.pos[1] + 1.6, h.pos[2]] });
+  assert.ok(last.o[1] <= h.pos[1] + 1.11, 'accroupi, on ne tire pas depuis la hauteur debout');
+  // Cône parfait annoncé sans viser : la balle part quand même dans le cône de la hanche.
+  const spread = (o, k) => { let max = 0; for (let s = 1; s <= 40; s++) { h.freeAt = {}; h.mag = {}; run(17, o); shot({ s, c: 0, ...k }); max = Math.max(max, angle()); } return deg(max); };
+  run(500);
+  assert.ok(spread({}) > 5, 'sniper à la hanche : dispersion imposée');
+  assert.ok(spread({ adsK: 1 }) < 0.05, 'sniper en visée : précision gardée');
+  assert.ok(spread({ adsK: 1, jump: true }) > 2, 'sniper en sautant : dispersion imposée');
+  // Messages mal formés : ignorés
+  for (const bad of [{ o: [] }, { o: null }, { d: [1] }, { d: [0, 0, 0] }, { d: [0, 0, null] }]) { h.freeAt = {}; last = null; shot(bad); assert.equal(last, null); }
+  g.destroy();
+}
+
+// ---------- munitions ----------
+for (const cls of [0, 1, 2, 3]) {
+  const { g, h, run, shot } = duel(cls), w = WEAPONS[h.weapon], r = w.reload;
+  g.shoot = () => {};
+  run(1000);
+  const empty = () => { let n = 0; for (let i = 0; i < w.mag; i++) { clock += w.fireDelay; n += shot(); } return n; };
+  assert.equal(empty(), w.mag, `${w.id} : tout le chargeur part`);
+  const auto = r.mode === 'mag'; // (pompe : une cartouche se remet entre deux tirs, comme pour un joueur honnête)
+  if (auto) { clock += w.fireDelay; if (w.fireDelay < w.reloadMs - 250) assert.equal(shot(), false, `${w.id} : chargeur vide, tir refusé`); }
+  // Rechargement honnête : le chargeur est plein de nouveau, même si l'arme a été rangée entre-temps.
+  const full = auto ? w.reloadMs : (r.start + w.mag * r.time + r.end) * 1000;
+  clock += full;
+  assert.equal(empty(), w.mag, `${w.id} : chargeur plein après rechargement`);
+  clock += full;
+  run(600, { w: W.pistol.index });
+  assert.ok(shot(), 'pistolet en main : il tire');
+  run(w.drawMs + 120, { w: w.index });
+  assert.equal(empty(), w.mag, `${w.id} : rechargée puis rangée, elle reste pleine`);
+  g.destroy();
+}
+{
+  const { g, run, shot, h } = duel(0);
+  g.shoot = () => {};
+  run(1000);
+  // Tricheur sans rechargement : après chaque chargeur, il attend quand même le temps de recharger.
+  let n = 0;
+  for (const end = clock + 20000; clock < end; clock += W.ar.fireDelay) n += shot();
+  assert.ok(n <= 30 * 5, `${n} tirs en 20 s`);
+  // Arme pas en main, puis pas encore sortie.
+  clock += 5000;
+  assert.equal(shot({ w: W.pistol.index }), false, 'pistolet au dos : refusé');
+  assert.equal(h.weapon, W.ar.index);
+  run(60, { w: W.pistol.index });
+  assert.equal(shot(), false, 'pistolet à peine sorti : refusé');
+  run(400, { w: W.pistol.index });
+  assert.ok(shot());
+  g.destroy();
+}
+{ // se figer 3 s puis tout envoyer d'un coup : une demi-seconde de course au plus
+  const { g, h, cmd, run } = duel(0);
+  run(1000);
+  const from = [...h.pos];
+  clock += 3000;
+  for (let i = 0; i < 180; i++) cmd({ f: true, yaw: Math.atan2(h.pos[0], h.pos[2]) });
+  const d = Math.hypot(h.pos[0] - from[0], h.pos[2] - from[2]);
+  assert.ok(d > 1 && d < 4.5, `bond de ${d.toFixed(1)} m`);
+  g.destroy();
+}
+
 // ---------- vitesse en visée : celle annoncée par l'arme, une seule fois ----------
 for (const w of WEAPONS.filter((x) => x.ads)) {
   const M = createMover(MAPS[1]), st = { eyeOffset: 0 };

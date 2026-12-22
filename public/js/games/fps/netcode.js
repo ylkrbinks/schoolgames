@@ -10,7 +10,8 @@
 // Références : « Fast-Paced Multiplayer » (G. Gambetta), « Source Multiplayer Networking » (Valve),
 // « Fix Your Timestep! » (G. Fiedler).
 import { WEAPONS } from './shared.js';
-import { FIXED_DT } from './move.js';
+import { FIXED_DT, MOVE } from './move.js';
+import { spreadCone } from './weapons.js';
 
 export const TICK_MS = FIXED_DT * 1000;
 // Champs de l'état qui comptent pour le déplacement (les autres sont des effets de caméra).
@@ -42,6 +43,16 @@ export function decode(c, gate = { canMove: true, alive: true, over: false }) {
 export function validCommand(c) {
   return Array.isArray(c) && c.length === 6 && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[1] >= 0 && c[1] < 1 << BITS.length &&
     Number.isFinite(c[2]) && Math.abs(c[2]) < 1e6 && Number.isFinite(c[3]) && Number.isInteger(c[4]) && c[4] >= 0 && c[4] <= 255 && Number.isInteger(c[5]) && !!WEAPONS[c[5]];
+}
+
+// Rayon du cône de dispersion (radians) d'après l'état du joueur : même calcul au navigateur et au serveur.
+// adsK : visée de la dernière commande (0..1) ; lunette du sniper : précis seulement une fois en place.
+export function coneFor(w, st, adsK, bloom = 0) {
+  const cone = spreadCone(w, {
+    ads: w.scope ? (adsK > 0.92 ? 1 : 0) : adsK, moving: Math.min(1, Math.hypot(st.vel[0], st.vel[2]) / MOVE.speed),
+    air: !st.grounded, slide: st.slideT > 0, bloom,
+  });
+  return st.crouch && st.slideT <= 0 ? Math.max(w.spreadRad.ads, cone * 0.8) : cone;
 }
 
 // remise à zéro du déplacement (apparition, téléportation de test) : identique des deux côtés
@@ -92,9 +103,9 @@ export function createPredictor(mover, st) {
 }
 
 // ---------- serveur : un joueur simulé ----------
-// Budget de commandes : le temps réel en accorde 60 par seconde (réserve d'une seconde pour rattraper un retard
-// réseau). Au-delà (horloge accélérée), les commandes sont ignorées et le joueur est corrigé.
-export const BUDGET_MAX = 60;
+// Budget de commandes : le temps réel en accorde 60 par seconde (réserve d'une demi-seconde pour rattraper un
+// retard réseau, pas plus : sinon on se fige puis on se téléporte). Au-delà (horloge accélérée), les commandes sont ignorées et le joueur est corrigé.
+export const BUDGET_MAX = 30;
 export function createServerPlayer(M) {
   const st = { pos: [0, 0, 0], vel: [0, 0, 0], grounded: false, crouch: false, slideT: 0, slideCd: 0, slideReady: true, moonT: 0, groundT: 0, jumpBuf: 0, eyeOffset: 0 };
   let last = 0, budget = 10, budgetT = null;

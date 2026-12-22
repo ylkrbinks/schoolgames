@@ -3,7 +3,7 @@
 // Vraie partie serveur, horloge simulée, messages retardés de ping/2 dans chaque sens.
 import assert from 'node:assert/strict';
 import { FpsGame } from '../server/games/fps.js';
-import { createRemoteBuffer } from '../public/js/games/fps/netcode.js';
+import { createRemoteBuffer, encode } from '../public/js/games/fps/netcode.js';
 import { PLAYER, WEAPONS, loadout, rayMap } from '../public/js/games/fps/shared.js';
 
 const realNow = Date.now;
@@ -31,7 +31,7 @@ function play(PING) {
   for (let f = 0; f < 60 * 90; f++) {
     clock += 1000 / 60;
     // Personne ne meurt : le bot reste en combat et se décale sans arrêt.
-    h.hp = b.hp = 100; h.armor = b.armor = 0; h.rtt = PING; h.weaponAt = -1e9; b.protectUntil = 0;
+    h.hp = b.hp = 100; h.armor = b.armor = 0; h.rtt = PING; h.weaponAt = -1e9; h.mag = {}; b.protectUntil = 0;
     while (clock >= nextSnap) { g.snapshot(); nextSnap += 50; }
     while (toClient.length && toClient[0][0] <= clock) {
       for (const [id, x, y, z, yaw, , alive, , , , n] of toClient.shift()[1].p) if (id === b.id && alive) buf.push({ n, pos: [x, y, z], yaw }, clock);
@@ -39,6 +39,7 @@ function play(PING) {
     while (toServer.length && toServer[0][0] <= clock) g.onMessage('h', toServer.shift()[1]);
     const v = buf.sample(clock);
     if (!v) continue;
+    g.onMessage('h', { a: 'in', s: h.seq, c: [encode(f + 1, { yaw: 0, adsK: 1, canMove: true }, 0, wi)] }); // immobile, en visée
     const moving = last && Math.hypot(v.pos[0] - last[0], v.pos[2] - last[2]) * 60 > 2;
     last = v.pos;
     if (!moving || clock < nextShot) continue;
