@@ -12,7 +12,6 @@ export const MOVE = {
   friction: 16, // freinage au sol quand on lâche ZQSD : arrêt en ~100 ms
   stopSpeed: 4,
   crouchSpeed: 3.4,
-  adsMul: 0.65, // en visant
   gravity: 32, // gravité lourde : saut court et sec
   jump: 10.7, // ~1,8 m : on monte sur les caisses de 1,5 m
   jumpBuffer: 0.12, // appuyer sur Espace 120 ms avant de toucher le sol suffit
@@ -204,7 +203,7 @@ export function createMover(map) {
       } else if ((st.groundT || 0) < MOVE.hopWindow && sp > run) {
         // Juste après l'atterrissage avec de l'élan : on laisse le temps de ressauter sans freiner.
       } else if (wl > 0) {
-        const max = (st.crouch ? MOVE.crouchSpeed : run) * (inp.ads ? MOVE.adsMul : 1);
+        const max = st.crouch ? Math.min(MOVE.crouchSpeed, run) : run; // le ralenti en visée est déjà dans run
         if (sp > max) scaleH(Math.max(max, sp - Math.max(sp, MOVE.stopSpeed) * MOVE.friction * dt) / sp);
         // On va vers la vitesse voulue (demi-tour net, sans glisser).
         let dx = wx * max - st.vel[0], dz = wz * max - st.vel[2];

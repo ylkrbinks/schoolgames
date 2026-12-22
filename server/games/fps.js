@@ -6,14 +6,17 @@
 // même code (fps/move.js) et fait foi sur les positions. Il fait aussi foi pour les combats : il vérifie chaque tir (avec compensation de latence),
 // gère la vie, les classes, les manches et le score.
 import { MAPS, MODES, assignTeams, PLAYER, WEAPONS, CLASSES, RULES, loadout, rayMap, rayPlayer } from '../../public/js/games/fps/shared.js';
-import { damageAt, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
+import { damageAt, bloomAfter, pelletOffsets, offsetDir, netCone } from '../../public/js/games/fps/weapons.js';
 import { sanitizeLook, JACKET_COLORS } from '../../public/js/games/fps/skins.js';
 import { createMover } from '../../public/js/games/fps/move.js';
-import { createServerPlayer, REMOTE_DELAY_MS } from '../../public/js/games/fps/netcode.js';
+import { createServerPlayer, coneFor, TICK_MS, REMOTE_DELAY_MS } from '../../public/js/games/fps/netcode.js';
 import { BOT_LEVELS, botProfile, thinkBot } from './fps-bots.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
+const SHOT_SLACK_MS = 100; // avance tolérée sur la cadence (gigue réseau, images lentes)
+const RELOAD_SLACK_MS = 250; // avance tolérée sur le rechargement (gigue réseau)
+const CROUCH_MS = 80; // durée du passage accroupi / debout de la caméra (comme le navigateur)
 const MAX_REWIND_MS = 400;
 // Le tireur voit les autres REMOTE_DELAY_MS derrière le dernier instantané reçu, lui-même âgé de ~SNAP_MS/2 en moyenne.
 const INTERP_MS = REMOTE_DELAY_MS + 35;
@@ -81,8 +84,11 @@ export class FpsGame {
         lastHurt: 0,
         seq: 0, // numéro de vie (ignore les positions d'une vie précédente)
         history: [],
-        lastShot: 0,
         lastShotBy: {},
+        freeAt: {}, // heure à partir de laquelle chaque arme peut retirer
+        mag: {}, // cartouches restantes par arme (absent : chargeur plein)
+        bloom: 0, // dispersion de rafale juste après le dernier tir
+        crouchK: 0, // hauteur des yeux : 0 debout, 1 accroupi
         protectUntil: 0,
         rtt: bot ? 0 : 100,
         lastMove: 0,
@@ -310,6 +316,10 @@ export class FpsGame {
     p.seq += 1;
     p.crouch = false;
     p.lastShotBy = {};
+    p.freeAt = {};
+    p.mag = {};
+    p.bloom = 0;
+    p.crouchK = 0;
     p.history = [{ t: Date.now(), pos: [...p.pos], crouch: false, yaw: p.yaw }];
     const protect = first ? 0 : RULES.protectMs;
     p.protectUntil = Date.now() + protect;
@@ -381,7 +391,7 @@ export class FpsGame {
       if (!Number.isInteger(d.c) || !CLASSES[d.c]) return;
       p.nextCls = d.c;
       // Pendant le compte à rebours (ou à l'entraînement), le changement est immédiat.
-      if (this.phase === 'countdown' || this.phase === 'warmup' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; }
+      if (this.phase === 'countdown' || this.phase === 'warmup' || this.solo) { p.cls = d.c; p.weapon = this.lo(p)[0]; p.mag = {}; p.bloom = 0; }
       this.room.gsend(id, { type: 'cls', cls: p.cls, next: p.nextCls });
       return;
     }
@@ -393,14 +403,19 @@ export class FpsGame {
       const lo = this.lo(p);
       // arme hors de l'équipement (triche ou changement de classe) : on joue avec l'arme tenue
       const list = d.c.map((c) => (Array.isArray(c) && !lo.includes(c[5]) ? [...c.slice(0, 5), p.weapon] : c));
-      p.sim.run(list, now, gate);
+      p.sim.run(list, now, gate, () => { p.crouchK = Math.max(0, Math.min(1, p.crouchK + (p.sim.st.crouch ? TICK_MS : -TICK_MS) / CROUCH_MS)); });
       p.pos = p.sim.st.pos;
       const c = p.sim.lastCmd;
       if (!c) return;
       p.yaw = c[2];
       p.pitch = Math.max(-1.6, Math.min(1.6, c[3]));
       p.crouch = p.sim.st.crouch;
-      if (c[5] !== p.weapon && lo.includes(c[5])) { p.weapon = c[5]; p.weaponAt = now; }
+      if (c[5] !== p.weapon && lo.includes(c[5])) {
+        p.mag[p.weapon] = this.ammoLeft(p, p.weapon, now); // rechargée avant d'être rangée
+        p.weapon = c[5];
+        p.weaponAt = now;
+        p.bloom = 0;
+      }
       p.lastMove = now;
       p.history.push({ t: now, pos: [...p.pos], crouch: p.crouch, yaw: p.yaw });
       while (p.history.length > 2 && p.history[0].t < now - HISTORY_MS) p.history.shift();
@@ -418,34 +433,54 @@ export class FpsGame {
 
     if (d.a === 'shot') {
       if (!p.alive || (this.phase !== 'play' && this.phase !== 'warmup')) return;
-      if (!this.lo(p).includes(d.w)) return;
+      if (d.w !== p.weapon) return; // seule l'arme en main tire (le changement arrive par les commandes, avant le tir)
       const w = WEAPONS[d.w];
       // L'arme doit être sortie (marge de moitié pour le réseau).
-      if (d.w === p.weapon && now - (p.weaponAt ?? 0) < w.drawMs * 0.5) return;
+      if (now - (p.weaponAt ?? 0) < w.drawMs * 0.5) return;
       const heavy = !!(d.h && w.melee); // couteau : estoc (clic droit), sinon taille
-      if (now - (p.lastShotBy[d.w] ?? 0) < (heavy ? w.heavyDelay : w.fireDelay) * 0.8 || now - p.lastShot < 50) return;
-      if (!Array.isArray(d.o) || !Array.isArray(d.d) || !d.o.every(finite) || !d.d.every(finite)) return;
+      // Cadence : chaque tir réserve son délai, si bien que la moyenne ne dépasse jamais celle de l'arme.
+      const start = now - (w.melee ? (heavy ? w.attacks.stab : w.attacks.slash).hitAt * 1000 : 0); // couteau : début du geste
+      const free = p.freeAt[d.w] ?? 0;
+      if (start < free - SHOT_SLACK_MS) return;
+      if (!finite(d.o?.[1]) || !Array.isArray(d.d) || d.d.length !== 3 || !d.d.every(finite)) return;
       const dl = len(d.d);
       if (dl < 0.5) return;
       const dir = d.d.map((v) => v / dl);
-      const eye = [p.pos[0], p.pos[1] + (p.crouch ? PLAYER.crouchEye : PLAYER.eye), p.pos[2]];
-      if (len(sub(d.o, eye)) > 2.5) return; // le tir doit partir des yeux du joueur
-      p.lastShot = now;
+      const left = w.mag ? this.ammoLeft(p, d.w, now) : Infinity;
+      if (left < 1) return;
+      // Le tir part des yeux du joueur selon le serveur ; du navigateur on ne garde que la hauteur, à 15 cm près (il s'accroupit).
+      const eyeY = p.pos[1] + PLAYER.eye + (PLAYER.crouchEye - PLAYER.eye) * p.crouchK;
+      const o = [p.pos[0], Math.max(eyeY - 0.15, Math.min(eyeY + 0.15, d.o[1])), p.pos[2]];
+      p.freeAt[d.w] = Math.max(start, free) + (heavy ? w.heavyDelay : w.fireDelay);
       p.lastShotBy[d.w] = now;
-      p.weapon = d.w;
+      if (w.mag) p.mag[d.w] = left - 1;
+      p.protectUntil = 0; // tirer met fin à la protection d'apparition
       // Dispersion : le client envoie la graine et le rayon du cône ; le serveur retrouve les mêmes balles / plombs.
-      // Le cône ne peut pas être plus serré que celui de l'arme en visée (pas de tir parfait truqué).
+      // Le cône ne peut pas être plus serré que ce que permet l'état du joueur : course, saut, glissade, visée, rafale.
       let dirs = [dir];
       if (!w.melee) {
         const sp = w.spreadRad;
         const maxCone = sp.hip + sp.move + sp.air + sp.slide + sp.bloomMax;
-        const cone = netCone(Math.min(maxCone, Math.max(sp.ads, finite(d.c) ? d.c : sp.hip)));
+        const bloom = bloomAfter(w, p.bloom, w.fireDelay + Math.max(0, start - free)); // temps depuis le tir précédent, sans la gigue
+        p.bloom = Math.min(sp.bloomMax, bloom + sp.bloom);
+        const min = p.bot ? sp.ads : coneFor(w, p.sim.st, (p.sim.lastCmd?.[4] ?? 0) / 255, bloom);
+        const cone = netCone(Math.min(maxCone, Math.max(min, finite(d.c) ? d.c : sp.hip)));
         const seed = Number.isInteger(d.s) ? d.s >>> 0 : 0;
         dirs = pelletOffsets(w, cone, seed).map((off) => offsetDir(dir, off));
       }
       // Bonus déclarés par le tireur (glissade, en l'air) : purement cosmétiques, ils ne changent que le score.
-      this.shoot(p, d.o, dirs, now, d.w, heavy, { drift: d.sl === 1, air: d.air === 1 });
+      this.shoot(p, o, dirs, now, d.w, heavy, { drift: d.sl === 1, air: d.air === 1 });
     }
+  }
+
+  // Cartouches dans le chargeur. Le navigateur n'annonce pas ses rechargements : on les déduit du temps passé
+  // arme en main sans tirer (assez long : elle a pu être rechargée).
+  ammoLeft(p, wi, now) {
+    const { mag, reload: r, reloadMs } = WEAPONS[wi], left = p.mag[wi] ?? mag;
+    if (!r) return left;
+    const idle = now - Math.max(p.lastShotBy[wi] ?? 0, p.weaponAt ?? 0) + RELOAD_SLACK_MS;
+    if (r.mode === 'shell') return Math.min(mag, left + Math.max(0, Math.floor((idle / 1000 - r.start) / r.time)));
+    return idle >= reloadMs ? mag : left;
   }
 
   // Position (et posture) d'un joueur à un instant passé (compensation de latence).

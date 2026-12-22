@@ -25,7 +25,7 @@
 .game-fps .f-health .heart svg path { fill: currentColor; fill-opacity: 1; stroke: none; }
 .game-fps .f-health > b { min-width: 2.1ch; font-family: var(--font-display); font-weight: 400; font-size: 2.1rem; line-height: 1; color: #fff; text-shadow: var(--ts); font-variant-numeric: tabular-nums; }
 .game-fps .f-health .bar { position: relative; width: 140px; height: 7px; transform: skewX(-24deg); background: rgba(255, 255, 255, 0.16); clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%); }
-.game-fps .f-health .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--hc), var(--hc-l)); transition: width 0.2s ease-out; }
+.game-fps .f-health .bar i { display: block; height: 100%; transform: none; /* sinon le scaleX(0,5) de « .bar > i » (ui-tokens.css) divise la vie par deux */ background: linear-gradient(90deg, var(--hc), var(--hc-l)); transition: width 0.2s ease-out; }
 /* moins de 25 % : ça clignote */
 .game-fps .f-health.crit > b, .game-fps .f-health.crit .bar, .game-fps .f-health.crit .heart { animation: hud-blink 0.45s steps(2, jump-none) infinite alternate; }
 @keyframes hud-blink { to { opacity: 0.3; } }

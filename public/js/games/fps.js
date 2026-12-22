@@ -5,13 +5,13 @@
 import * as THREE from '../../vendor/three.min.js';
 import { RoomEnvironment } from '../../vendor/three-addons.js';
 import { MAPS, MODES, PLAYER, WEAPONS, CLASSES, SWITCH_MS, SWITCH_DOWN, loadout, rayMap, rayPlayer } from './fps/shared.js';
-import { COMMON, KNIFE_SKINS, recoilAt, adsFov, spreadCone, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
+import { COMMON, KNIFE_SKINS, recoilAt, bloomAfter, adsFov, pelletOffsets, offsetDir, netCone } from './fps/weapons.js';
 import { buildWorld, glowTexture } from './fps/world.js';
 import { createAvatar, playerColor } from './fps/avatar.js';
 import { createPickups, PICKUP_INFO } from './fps/pickups.js';
 import { createPerfDebug } from './fps/perfdebug.js';
 import { MOVE, FIXED_DT, createMover } from './fps/move.js';
-import { createPredictor, createRemoteBuffer, createMouse, resetSim } from './fps/netcode.js';
+import { createPredictor, createRemoteBuffer, createMouse, resetSim, coneFor } from './fps/netcode.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
@@ -83,7 +83,7 @@ const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 // reload (0 à 1) : à la place du viseur, un cercle blanc qui se remplit pendant le rechargement.
 function drawCross(cv, o, gap, reload = -1) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const S = 160;
+  const S = cv.classList.contains('f-cross') ? 400 : 160; // en jeu : assez grand pour les plus larges dispersions ; sinon l'aperçu
   if (cv.width !== S * dpr) cv.width = cv.height = S * dpr;
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -314,7 +314,7 @@ export default {
       grounded: false, alive: true, hp: PLAYER.maxHp, seq: 0,
       reloadEnd: 0, nextShot: 0, bloom: 0, protectUntil: 0,
       eyeOffset: 0, deathAt: 0, killer: '', respawnAt: 0,
-      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, prev: null, rpos: [0, 0, 0],
+      crouch: false, crouchK: 0, slideT: 0, slideReady: true, jumpBuf: 0, roll: 0, strafeT: 0, ads: false, adsK: 0, adsT: 0, sentAds: 0, prev: null, rpos: [0, 0, 0],
       cls: 0, nextCls: 0, slot: 0, weapon: 0, ammo: {}, switchEnd: 0, boltUntil: 0, swingT: 0, slot0: 0,
       inspectT: 0, inspectDur: 0, team: 0, color: 0, pumpUntil: 0, reloadDur: 0, reloadNext: 0, slashSide: 1,
       armor: 0, powerEnd: 0,
@@ -325,7 +325,7 @@ export default {
     let spect = null; // coéquipier regardé quand on est éliminé (en manches)
     const keys = {};
     let firing = false; // clic gauche maintenu
-    let fireQueued = false; // un clic (armes semi-automatiques)
+    let fireQueued = 0; // heure du dernier clic pas encore tiré (armes semi-automatiques), 0 : aucun
     let firing2 = false; // clic droit : viser
     let locked = false;
     let phase = 'countdown';
@@ -464,6 +464,7 @@ export default {
       const now = performance.now();
       me.slot = slot;
       me.weapon = wi;
+      me.bloom = 0;
       me.reloadEnd = 0;
       me.boltUntil = 0;
       me.pumpUntil = 0;
@@ -505,8 +506,9 @@ export default {
       const w = W();
       const canMove = me.alive && (phase === 'play' || phase === 'roundEnd' || phase === 'warmup');
       void dt; // pas fixe (FIXED_DT), le même que celui du serveur
-      pred.step({ f: keys.f, b: keys.b, l: keys.l, r: keys.r, jump: keys.jump, crouch: keys.crouch, jumpPress, canMove, alive: me.alive, over: phase === 'over',
+      const c = pred.step({ f: keys.f, b: keys.b, l: keys.l, r: keys.r, jump: keys.jump, crouch: keys.crouch, jumpPress, canMove, alive: me.alive, over: phase === 'over',
         yaw: me.yaw, wspeed: w.speed, adsMove: w.ads?.move ?? 1, adsK: me.adsK, ads: me.ads }, me.pitch + me.recoil, me.weapon);
+      me.sentAds = c[4] / 255; // la visée que le serveur connaît : c'est elle qui compte pour la dispersion
       jumpPress = false;
       if (me.teleported) { me.teleported = false; me.prev = null; }
     }
@@ -515,15 +517,6 @@ export default {
     function aimDir() {
       const e = new THREE.Euler(me.pitch + me.recoil, me.yaw + me.recoilYaw, 0, 'YXZ');
       return new THREE.Vector3(0, 0, -1).applyEuler(e);
-    }
-    // Rayon du cône de dispersion (radians) — mêmes règles que le serveur (weapons.js).
-    function currentCone() {
-      const w = W(), sr = w.spreadRad;
-      const speed = Math.hypot(me.vel[0], me.vel[2]);
-      // Lunette du sniper : précis seulement une fois la lunette en place.
-      const ads = w.scope ? (me.adsK > 0.92 ? 1 : 0) : me.adsK;
-      const cone = spreadCone(w, { ads, moving: Math.min(1, speed / MOVE.speed), air: !me.grounded, slide: me.slideT > 0, bloom: me.bloom });
-      return me.crouch && me.slideT <= 0 ? Math.max(sr.ads, cone * 0.8) : cone;
     }
     const eyeHeight = () => PLAYER.eye + (PLAYER.crouchEye - PLAYER.eye) * me.crouchK;
     function muzzleWorld() {
@@ -536,12 +529,16 @@ export default {
 
     const BOLT_MS = 650; // réarmement du sniper : la lunette se baisse un instant
     const PUMP_MS = 380; // coup de pompe
+    const CLICK_MS = 150; // un clic fait trop tôt est oublié après ce délai (sinon il part tout seul bien plus tard)
     function tryFire(now) {
       const w = W();
       const heavy = !!(w.melee && firing2 && !firing);
       const want = heavy || (w.auto ? firing || fireQueued : fireQueued);
-      if (!want || !locked || !me.alive || (phase !== 'play' && phase !== 'warmup') || now < me.nextShot || now < me.switchEnd) return;
-      fireQueued = false;
+      if (!want || !locked || !me.alive || (phase !== 'play' && phase !== 'warmup') || now < me.nextShot || now < me.switchEnd) {
+        if (now - fireQueued > CLICK_MS) fireQueued = 0;
+        return;
+      }
+      fireQueued = 0;
       if (me.reloadEnd) {
         // Pompe : tirer interrompt le rechargement cartouche par cartouche (s'il reste au moins une cartouche).
         if (!(w.reload?.interruptible && me.ammo[me.weapon] > 0)) return;
@@ -550,7 +547,8 @@ export default {
       if (!w.melee && me.ammo[me.weapon] <= 0) { playKit('dry'); if (COMMON.autoReload) startReload(now); return; }
       stopInspect();
       if (!w.melee) me.ammo[me.weapon] -= 1;
-      me.nextShot = now + (heavy ? w.heavyDelay : w.fireDelay);
+      // On repart de l'heure prévue du tir (pas de l'image où il part) : la cadence ne dépend plus des images/s.
+      me.nextShot = (now - me.nextShot < 50 ? me.nextShot : now) + (heavy ? w.heavyDelay : w.fireDelay);
       if (w.melee) {
         // Le coup part au moment où la lame passe (taille : hitAt 0,08 s, estoc : 0,3 s). Les tailles alternent de côté.
         const atk = heavy ? w.attacks.stab : w.attacks.slash;
@@ -581,7 +579,8 @@ export default {
       const o = [me.pos[0], me.pos[1] + eyeHeight(), me.pos[2]];
       // Dispersion : graine + rayon du cône envoyés au serveur, qui recalcule exactement les mêmes balles / plombs.
       const seed = (Math.random() * 4294967296) >>> 0;
-      const cone = w.melee ? 0 : netCone(currentCone());
+      const bloom = bloomAfter(w, me.bloom, now - me.lastShot);
+      const cone = w.melee ? 0 : netCone(coneFor(w, me, me.sentAds, bloom));
       if (!WEAPONS[me.weapon]?.melee) stats.shots += 1; // précision (écran de fin)
       api.send({
         ...(sendInputs(), {}), // les commandes d'abord : le serveur tire depuis la position à jour
@@ -589,6 +588,7 @@ export default {
         ...(w.melee ? {} : { s: seed, c: cone }),
         ...(heavy ? { h: 1 } : {}), ...(me.slideT > 0 ? { sl: 1 } : {}), ...(!me.grounded ? { air: 1 } : {}),
       });
+      me.protectUntil = 0; // tirer met fin à la protection (le serveur fait pareil)
 
       // Effet local immédiat (le serveur confirme les touches).
       if (w.melee) {
@@ -629,7 +629,7 @@ export default {
       me.recoil += up * DEG * rm;
       me.recoilYaw -= drift * DEG * rm; // dérive positive = vers la droite
       me.shake = Math.max(me.shake, w.recoil.shake || 0);
-      me.bloom = Math.min(w.spreadRad.bloomMax, me.bloom + w.spreadRad.bloom);
+      me.bloom = Math.min(w.spreadRad.bloomMax, bloom + w.spreadRad.bloom);
       const mode = w.fire.mode;
       if (mode === 'bolt') {
         me.boltUntil = now + BOLT_MS;
@@ -1310,7 +1310,7 @@ export default {
         for (const b of [go, opts, quit]) b.dataset.sfx = 'tick';
         wrap.append(go, opts, quit);
         const code = document.getElementById('game-code')?.textContent;
-        wrap.append(el('p', 'f-hint', `${code ? `Code ${code} · ` : ''}Échap pour reprendre`));
+        if (code) wrap.append(el('p', 'f-hint', `Code ${code}`));
         if (isTouch) wrap.append(el('p', 'warn', 'Ce jeu se joue sur ordinateur, avec un clavier et une souris.'));
         menuBox.append(wrap);
         return;
@@ -1614,7 +1614,7 @@ export default {
         slider('Épaisseur', ...C('crossThick'), 1, 6, 1, (v) => `${v} px`),
         slider('Contour noir', ...C('crossOutline'), 0, 3, 1, (v) => `${v} px`),
         slider('Opacité', ...C('crossAlpha'), 0.2, 1, 0.05, (v) => `${Math.round(v * 100)} %`),
-        toggle('S’écarte quand tu bouges', ...C('crossDyn')),
+        toggle('Montre la vraie dispersion', ...C('crossDyn')),
       );
       wrap.append(ctl, prev);
       page.append(wrap);
@@ -1916,7 +1916,7 @@ export default {
           const text = d.team === null ? 'Égalité' : mine ? 'Manche gagnée !' : 'Manche perdue';
           const who = d.team === null ? '' : mode === 'duel' ? `${teamLabel(d.team)} remporte` : `Les ${TEAM_NAMES[d.team]} remportent`;
           roundMsg = { text, cls: d.team === null ? '' : mine ? 'win' : 'lose', sub: d.last ? 'Fin de la partie…' : d.team !== null ? `${who} la manche ${d.round}` : 'Personne ne marque' };
-          firing = fireQueued = false;
+          firing = false; fireQueued = 0;
           break;
         }
         case 'ack': if (d.s === me.seq && pred && me.alive) onAck(d); break;
@@ -1953,7 +1953,7 @@ export default {
           if (!world) break;
           const r = remotes.get(d.id);
           const w = WEAPONS[d.w] ?? WEAPONS[0];
-          if (r) { r.setWeapon(d.w); r.fire(w.melee); }
+          if (r) { r.setWeapon(d.w); r.fire(w.melee); r.protectUntil = 0; }
           const ends = (d.es ?? (d.e ? [d.e] : [])).map((e) => new THREE.Vector3(...e));
           if (!ends.length) break;
           const from = !w.melee ? (r ? r.muzzleWorld() : new THREE.Vector3(...d.o)) : null;
@@ -1988,7 +1988,7 @@ export default {
             stopInspect();
             me.killer = d.killer && d.killer !== api.me ? info.get(d.killer)?.name ?? '' : '';
             showDeath(d);
-            firing = fireQueued = false;
+            firing = false; fireQueued = 0;
           } else {
             const r = remotes.get(d.victim);
             if (r) { r.alive = false; r.powerEnd = 0; r.setDead(true); }
@@ -2010,7 +2010,7 @@ export default {
           stopSpectate();
           deathBox.classList.add('hidden');
           showEnd(d);
-          firing = fireQueued = false;
+          firing = false; fireQueued = 0;
           if (document.pointerLockElement === canvas) document.exitPointerLock();
           renderMenu();
           break;
@@ -2192,12 +2192,11 @@ export default {
       const w = W();
       const scoped = w.scope && me.adsK > 0.92 && me.alive;
       scope.classList.toggle('hidden', !scoped);
-      // Viseur : 4 px à l'arrêt, s'écarte jusqu'à 14 px en mouvement (ou en l'air), se referme en visant.
-      const run = MOVE.speed * w.speed;
-      const moveK = me.grounded ? clamp01(Math.hypot(me.vel[0], me.vel[2]) / run) : 1;
-      me.crossMove = (me.crossMove || 0) + (moveK - (me.crossMove || 0)) * Math.min(1, dt * 14);
-      const dyn = settings.crossDyn ? 10 * me.crossMove + me.bloom * 300 : 0;
-      const gap = Math.max(0, (settings.crossGap + dyn) * (1 - me.adsK));
+      // Viseur : son écart est le vrai cône de dispersion projeté à l'écran (jamais moins que l'écart choisi).
+      const cone = settings.crossDyn ? coneFor(w, me, me.adsK, bloomAfter(w, me.bloom, now - me.lastShot)) : 0;
+      const px = (Math.tan(cone) / Math.tan((camera.fov * DEG) / 2)) * (root.clientHeight / 2);
+      me.crossPx = (me.crossPx || 0) + (px - (me.crossPx || 0)) * Math.min(1, dt * 25);
+      const gap = Math.max(settings.crossGap, me.crossPx);
       const reload = me.reloadEnd && !w.melee && me.reloadDur ? clamp01(1 - (me.reloadEnd - now) / me.reloadDur) : -1;
       const key = reload >= 0 ? `r${Math.round(reload * 80)}` : `${Math.round(gap * 2)}`;
       if (key !== crossKey) { crossKey = key; drawCross(cross, settings, gap, reload); }
@@ -2331,8 +2330,8 @@ export default {
         me.pendingMelee = null;
         if (me.alive && (phase === 'play' || phase === 'warmup') && me.weapon === pm.wi) shootNow(w, pm.heavy);
       }
-      // Recul : après recoverDelay, le viseur revient en ligne droite à recover °/s.
-      if (now - me.lastShot > COMMON.recoverDelay * 1000) {
+      // Recul : après un délai, le viseur revient en ligne droite à recover °/s.
+      if (now - me.lastShot > (w.recoil.delay ?? COMMON.recoverDelay) * 1000) {
         const rl = Math.hypot(me.recoil, me.recoilYaw);
         if (rl > 0) {
           const k = Math.max(0, rl - (w.recoil.recover || 8) * DEG * dt) / rl;
@@ -2340,7 +2339,6 @@ export default {
           me.recoilYaw *= k;
         }
       }
-      me.bloom = Math.max(0, me.bloom - dt * (w.spreadRad.bloomRecover || 0.06));
       me.shake = Math.max(0, me.shake - dt * 6);
       me.eyeOffset *= Math.exp(-14 * dt);
       me.crouchK = me.crouch ? Math.min(1, me.crouchK + dt / 0.08) : Math.max(0, me.crouchK - dt / 0.08); // 80 ms
@@ -2471,7 +2469,7 @@ export default {
     };
     const onMouseDown = (e) => {
       if (!locked) return;
-      if (e.button === 0) { firing = true; fireQueued = true; }
+      if (e.button === 0) { firing = true; fireQueued = performance.now(); }
       if (e.button === 2) firing2 = true;
     };
     const onMouseUp = (e) => {
@@ -2496,7 +2494,7 @@ export default {
       resetMouse();
       if (locked) mouse.skipNext(); // le navigateur envoie parfois un grand déplacement juste après la capture
       menu.classList.toggle('hidden', locked);
-      if (!locked) { firing = firing2 = fireQueued = false; for (const k in keys) keys[k] = false; }
+      if (!locked) { firing = firing2 = false; fireQueued = 0; for (const k in keys) keys[k] = false; }
       renderMenu();
     };
     canvas.addEventListener('click', () => { if (!locked && phase !== 'over') lock(); });
@@ -2509,7 +2507,7 @@ export default {
     document.addEventListener('contextmenu', onContext);
     document.addEventListener('pointerlockchange', onLockChange);
     window.addEventListener('wheel', onWheel, { passive: false });
-    const onBlur = () => { firing = firing2 = fireQueued = false; for (const k in keys) keys[k] = false; };
+    const onBlur = () => { firing = firing2 = false; fireQueued = 0; for (const k in keys) keys[k] = false; };
     window.addEventListener('blur', onBlur);
 
     function resize() {
@@ -2531,7 +2529,7 @@ export default {
         me, remotes, keys, lock, camera, perf, openMenu, chooseClass, selectSlot, startInspect, settings, views,
         scene: () => world.scene, rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { sendInputs(); api.send({ a: 'tp', p }); resetSim(me, p); pred.reset(); me.prev = null; }, // serveur lancé avec FPS_TEST=1 seulement
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
-        setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
+        setFiring: (v) => { firing = v; if (v) fireQueued = performance.now(); }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
         feedMouse, applyLook: () => applyLook(performance.now()),
         step: (n = 1) => { for (let i = 0; i < n; i++) physics(FIXED_DT); },
@@ -2575,6 +2573,7 @@ export default {
         roomEnv.dispose();
         pmrem.dispose();
         renderer.dispose();
+        audio?.close();
       },
     };
   },
