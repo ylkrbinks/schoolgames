@@ -3,7 +3,7 @@
 ## Nuit du 22 au 23/12/2026 — branche `arene-son-lisibilite` (à lire en premier, reprendre ici)
 
 - [x] Étape 1 : six anciennes cartes rangées dans `public/js/games/fps/maps/archives.js` (hors du choix, remises en 2 lignes)
-- [ ] Étape 2 : 3 nouvelles cartes qui respirent (repère fort, abris d'architecture) + moins de caisses sur les 6 gardées
+- [x] Étape 2 : Pagode (jardin japonais), Canaux (ville sur l’eau), Fête foraine ; caisses des 6 anciennes divisées par deux (195 → 95 objets par moitié de carte). Principes repris de guides de conception trouvés par recherche web (trois chemins, places ouvertes, repères uniques, plusieurs sorties) ; les articles complets étaient bloqués par le réseau, lus en résumé seulement
 - [ ] Étape 3-4 : audit des 9 cartes (`tools/audit-cartes.mjs`), notes, corrections
 - [ ] Étape 5 : écran d'accueil (commit séparé)
 

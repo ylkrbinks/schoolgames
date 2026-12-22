@@ -35,6 +35,9 @@ function cells(x, y, n, seed) {
 }
 const gray = (h, t, r) => [h, t, t, t, r];
 
+// Toile de fête : bandes crème et bandes de couleur, plis doux
+const stripes = (r, g, b) => [2.4, (x, y) => { const c = Math.floor(x * 4) % 2, w = Math.sin(x * 6.2832 * 4), t = 0.9 + 0.08 * w + 0.05 * (noise(x, y, 160, 3) - 0.5); return [w * 0.02, c ? t : t * r, c ? t : t * g, c ? t : t * b, 0.85]; }];
+
 // nom : [taille de la dalle en mètres, recette]
 const RECIPES = {
   // enduit usé, briques apparentes par endroits
@@ -89,6 +92,13 @@ const RECIPES = {
   metal: [2, (x, y) => { const w = Math.sin(x * 6.2832 * 8), f = fbm(x, y, 5, 4, 62), ru = ss(0.6, 0.72, f), t = 0.9 + 0.08 * w; return [ss(-0.5, 0.5, w) * 0.03, t - ru * 0.3, t - ru * 0.5, t - ru * 0.62, 0.45 + ru * 0.45]; }],
   grass: [2.5, (x, y) => { const a = noise(x, y, 90, 3, 200), b = noise(x, y, 150, 4), f = fbm(x, y, 4, 3, 1), t = 0.5 + 0.35 * a + 0.2 * b + 0.25 * f; return [(a + b) * 0.012 + f * 0.03, t, t, t * 0.8, 0.95]; }],
   snow: [4, (x, y) => { const f = fbm(x, y, 4, 4, 1); return gray(f * 0.05 + noise(x, y, 180, 6) * 0.0015, 0.9 + 0.1 * f, 0.7); }],
+  stripesR: stripes(0.95, 0.2, 0.22),
+  stripesB: stripes(0.2, 0.45, 0.85),
+  // gravier ratissé en vagues
+  rake: [3.6, (x, y) => { const w = 0.5 + 0.5 * Math.sin((y * 14 + 0.35 * Math.sin(x * 6.2832)) * 6.2832), g = noise(x, y, 200, 8), f = fbm(x, y, 4, 3, 2), t = 0.8 + 0.1 * w + 0.16 * (g - 0.5) + 0.08 * f; return gray(w * 0.012 + g * 0.004, t, 0.9); }],
+  waves: [5, (x, y) => gray(fbm(x, y, 9, 3, 77) * 0.16 + noise(x, y, 34, 8) * 0.014, 1, 0.1)],
+  // treillis de bois sur papier
+  lattice: [1.2, (x, y) => { const u = (x * 6) % 1, v = (y * 3) % 1, k = Math.min(u, 1 - u) < 0.12 || Math.min(v, 1 - v) < 0.06, g = noise(x, y, 90, 4); return k ? [0.012, 0.34 + 0.1 * g, 0.2 + 0.06 * g, 0.13, 0.7] : [0, 1.3 + 0.08 * g, 1.16 + 0.08 * g, 0.92, 0.9]; }],
   // façade : 4 x 4 fenêtres, quelques-unes éclairées (voir glow)
   win: [12, (x, y) => {
     const u = x * 4, v = y * 4, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, inw = a > 0.24 && a < 0.76 && b > 0.28 && b < 0.8, bar = Math.abs(a - 0.5) < 0.012 || Math.abs(b - 0.6) < 0.012;

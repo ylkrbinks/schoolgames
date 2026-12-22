@@ -53,6 +53,19 @@ export const LOOKS = {
 LOOKS.refuge = { ...LOOKS.sommet, wet: ['ice'] };
 LOOKS.ruines = LOOKS.temple;
 
+LOOKS.pagode = {
+  sky: [0x120f2e, 0x4a3560, 0x1f1a34], fog: 0x2c2444, pal: { dom: 0xe4ded2, sec: 0xb3262e, sec2: 0x3d4a5c, acc: 0xff9ec2 }, wet: ['dalle', 'gravier'], far: 'jardin', leaf: [0xf0a3bf, 0xd97a9f], roof: 0x3d4a5c,
+  mat: { gravier: [0xa9a49c, 'rake'], dalle: [0x8d8f93, 'blocks'], blanc: [0xe4ded2, 'plaster'], enceinte: [0xd8cfc0, 'plaster'], treillis: [0xf0dfb8, 'lattice'], laque: [0xa32a2a, 'wood'], plank: [0x8a3b2c, 'wood'], galets: [0x5f6a70, 'pavers'], pillar: [0xa8252b, 'wood'], pagode: [0xe4ded2, 'plaster'], hedge: [0x2f5d3a, 'grass'] },
+};
+LOOKS.canaux = {
+  sky: [0x06182c, 0x1f5a66, 0x123038], fog: 0x173a46, pal: { dom: 0xd98f7a, sec: 0x2b7a78, sec2: 0x2f5d62, acc: 0xffd166 }, wet: ['dallage'], far: 'ville', roof: 0xa5503c,
+  mat: { dallage: [0x9a9c9e, 'pavers'], marbre: [0xd8d4cb, 'blocks'], quai: [0x5d7370, 'blocks'], facade: [0xd98f7a, 'plaster'], arcade: [0xcfc4b2, 'blocks'], pillar: [0xd8d4cb, 'blocks'], horloge: [0xb86450, 'brick'] },
+};
+LOOKS.fete = {
+  sky: [0x1a0f35, 0x5a2f6b, 0x26183a], fog: 0x33214a, pal: { dom: 0xd8434e, sec: 0x2a6fb0, sec2: 0xf0b429, acc: 0xffd45e }, wet: ['planches'], far: 'foire',
+  mat: { planches: [0x8d7f74, 'wood'], estrade: [0x9c5a3c, 'wood'], barriere: [0xe9e1d0, 'wood'], toileR: [0xe8dcc6, 'stripesR'], toileB: [0xe8dcc6, 'stripesB'], palissade: [0x8672ad, 'wood'], pillar: [0xe9b63a, 'plain'], manege: [0xc23b52, 'plain'], chapiteau: [0xcf3a44, 'plain'] },
+};
+
 // Couleur et matière d'un matériau sur une carte
 export function matLook(look, name) {
   if (TEAM[name]) return [TEAM[name], 'plain'];
@@ -60,5 +73,5 @@ export function matLook(look, name) {
 }
 // Effet d'un impact de balle : étincelles sur le métal, éclats sur le bois et les plantes, poussière sur le reste.
 const METAL = /^(rail|acunit|dumpster|bus|van|car\d*|cart|lamp|bin|hydrant|c1)$/;
-const WOOD = /^(crate|barrels|plank|post|log|deck|hut|thatch|boat|trunk|stall|roofRed|bush|pine|ctree|bigtree)$/;
+const WOOD = /^(crate|barrels|plank|post|log|deck|hut|thatch|boat|trunk|arbre|hedge|treillis|laque|planches|estrade|barriere|palissade|stall|roofRed|bush|pine|ctree|bigtree)$/;
 export const surfaceKind = (m) => (METAL.test(m) ? 'metal' : WOOD.test(m) ? 'wood' : 'dust');

@@ -21,6 +21,7 @@ export const MODE_CARDS = [
 export const THEME = {
   metro: ['#3b4cc0', '#19cfff'], park: ['#ff5fae', '#ffb320'], desert: ['#ffb320', '#d4572a'], island: ['#19cfff', '#14b86a'],
   snow: ['#bfe6ff', '#6f8cff'], jungle: ['#36dd6e', '#0b7a44'], city: ['#7b2ff7', '#ff3d9a'],
+  japon: ['#ff7fa8', '#8f1f3a'], venise: ['#2fb5b0', '#c4604a'], foire: ['#ffc53d', '#c42f6a'],
 };
 export const modeName = (id) => MODES[id]?.name ?? '';
 export const mapName = (i) => MAPS[+i]?.name ?? 'Au hasard';

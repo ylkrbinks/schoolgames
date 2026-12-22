@@ -247,7 +247,7 @@ export function buildWorld(map, quality, renderer) {
 
   // ---------- objets ----------
   const P = {};
-  const bark = color(0x8a5c36), bark2 = color(0x74492a), leafA = color(look.far === 'snow' ? 0x2f6e4f : 0x3fa34d), leafB = color(look.far === 'snow' ? 0x285f45 : 0x2d8a45);
+  const bark = color(0x8a5c36), bark2 = color(0x74492a), leafA = color(look.leaf?.[0] ?? (look.far === 'snow' ? 0x2f6e4f : 0x3fa34d)), leafB = color(look.leaf?.[1] ?? (look.far === 'snow' ? 0x285f45 : 0x2d8a45));
   // Boule de feuilles : un cœur sombre et des feuilles tout autour
   const foliage = (x, y, z, col, o) => { part(S.ico1, x, y, z, col.clone().multiplyScalar(0.35), { ...o, sx: o.sx * 0.8, sy: o.sy * 0.8, sz: o.sz * 0.8, key: 'leaf|cast', shade: null }); part(LEAVES.ball, x, y, z, col, { ...o, key: 'leaf|cast', shade: null }); };
   const palm = (x, y, z, h = 4.6, s = 1) => {
@@ -437,6 +437,98 @@ export function buildWorld(map, quality, renderer) {
     rim(x0, z0, x1, z1, y1, color(0xe8edf2));
     if (y0 < 0.06) aoBlob(x0, z0, x1, z1, y0, 0.25);
   };
+  // Pilier : fût rond, socle et chapiteau (la boîte de collision est carrée : le socle la remplit)
+  P.pillar = (b, col) => {
+    const [x0, y0, z0, x1, y1, z1] = b, x = (x0 + x1) / 2, z = (z0 + z1) / 2, h = y1 - y0, pat = matLook(look, 'pillar')[1], pale = lighten(col, 0.2);
+    part(S.cyl12, x, y0 + h / 2, z, col, { sx: x1 - x0 - 0.12, sy: h, sz: z1 - z0 - 0.12, pat, y0, h });
+    boxPart(x0, y0, z0, x1, y0 + 0.45, z1, pale, { pat: 'blocks' });
+    boxPart(x0, y1 - 0.35, z0, x1, y1, z1, pale, { pat: 'blocks' });
+    aoBlob(x0, z0, x1, z1, y0, 0.3);
+  };
+  // Mur à arcades aveugles : pilastres et arcs en relief de quelques centimètres
+  P.arcade = (b, col) => {
+    const [x0, y0, z0, x1, y1, z1] = b, h = y1 - y0, dark = col.clone().multiplyScalar(0.55), pale = lighten(col, 0.15);
+    const segs = (l) => Math.max(1, Math.ceil(l / fine)), g = new THREE.BoxGeometry(x1 - x0, h, z1 - z0, segs(x1 - x0), segs(h), segs(z1 - z0));
+    add('blocks|cast', g, place((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).clone(), mottled(col), null, meters('blocks')); g.dispose();
+    boxPart(x0 - 0.1, y1 - 0.3, z0 - 0.1, x1 + 0.1, y1, z1 + 0.1, pale, { pat: 'blocks', shade: null });
+    for (const [along, face, s] of [[true, z0, -1], [true, z1, 1], [false, x0, -1], [false, x1, 1]]) {
+      const a = along ? x0 : z0, L = (along ? x1 : z1) - a, n = Math.max(1, Math.round(L / 2.4)), w = L / n, r = 0.78;
+      const put = (u0, v0, u1, v1, d, c) => (along ? boxPart(u0, v0, Math.min(face, face + s * d), u1, v1, Math.max(face, face + s * d), c, { pat: 'blocks', shade: null }) : boxPart(Math.min(face, face + s * d), v0, u0, Math.max(face, face + s * d), v1, u1, c, { pat: 'blocks', shade: null }));
+      for (let i = 0; i < n; i++) {
+        const c = a + w * (i + 0.5);
+        put(c - r, y0 + 0.5, c + r, y0 + 2.4, 0.012, dark);
+        for (let k = 0; k < 6; k++) { const t = (k + 0.5) / 6, q = r * Math.sqrt(1 - t * t); put(c - q, y0 + 2.4 + (r * k) / 6, c + q, y0 + 2.4 + (r * (k + 1)) / 6, 0.012, dark); }
+        for (const k of [-1, 1]) put(c + k * (r + 0.14) - 0.14, y0, c + k * (r + 0.14) + 0.14, y0 + 2.5, 0.05, pale);
+      }
+    }
+    for (const s of ['s', 'n', 'w', 'e']) aoWall(x0, z0, x1, z1, y0, s);
+  };
+  P.hedge = (b, col) => {
+    const [x0, y0, z0, x1, y1, z1] = b, w = x1 - x0, d = z1 - z0, n = Math.max(2, Math.round(Math.max(w, d) / 0.5));
+    boxPart(x0 + 0.06, y0, z0 + 0.06, x1 - 0.06, y1 - 0.06, z1 - 0.06, col.clone().multiplyScalar(0.7), { pat: 'grass' });
+    for (let i = 0; i < n; i++) for (const s of [0.3, 0.7]) { const t = (i + 0.5) / n; part(LEAVES.ball, w > d ? x0 + w * t : x0 + w * s, y1 - 0.35, w > d ? z0 + d * s : z0 + d * t, col, { key: 'leaf|cast', sx: 0.85, sy: 0.9, sz: 0.85, ry: i * 1.7, shade: null }); }
+    aoBlob(x0, z0, x1, z1, y0, 0.25);
+  };
+  // Arbre en fleurs : tronc penché, couronne au-dessus des têtes, pétales au sol
+  P.arbre = (b) => {
+    const [x0, y0, z0, x1, y1, z1] = b, x = (x0 + x1) / 2, z = (z0 + z1) / 2, h = y1 - y0;
+    part(S.taper8, x, y0 + h * 0.4, z, bark2, { sx: 0.75, sy: h * 0.8, sz: 0.75, y0, h });
+    for (let k = 0; k < 6; k++) { const a = k * 1.05 + x, r = k ? 1.35 : 0; foliage(x + Math.cos(a) * r, y1 + 0.1 + (k % 3) * 0.45, z + Math.sin(a) * r, k % 2 ? leafA : leafB, { sx: 2.5, sy: 1.8, sz: 2.5, ry: k }); }
+    for (let k = 0; k < 26; k++) { const a = k * 2.4, r = 0.7 + hash2(x + k, z) * 2.2; part(S.box, x + Math.cos(a) * r, y0 + 0.012, z + Math.sin(a) * r, leafA, { sx: 0.1, sy: 0.012, sz: 0.07, ry: a, shade: null }); }
+    aoBlob(x0, z0, x1, z1, y0, 0.5);
+  };
+  // Pagode : trois toits à bords relevés au-dessus de la place (hors de portée)
+  P.pagode = (b, col) => {
+    const [x0, y0, , x1, y1] = b, H = (y1 - y0) / 3, tile = color(look.roof), red = pal.sec;
+    for (let k = 0; k < 3; k++) {
+      const R = ((x1 - x0) / 2) * (1 - k * 0.22), r = R * 0.66, y = y0 + H * k;
+      boxPart(-R, y, -R, R, y + 0.22, R, red, { pat: 'wood' });
+      for (const [i, f] of [[0, 1.08], [1, 0.82], [2, 0.64]]) boxPart(-R * f, y + 0.22 + i * 0.42, -R * f, R * f, y + 0.64 + i * 0.42, R * f, tile, { pat: 'wood' });
+      for (const a of [-1, 1]) for (const c of [-1, 1]) {
+        part(S.pyr4, a * R * 1.04, y + 0.95, c * R * 1.04, tile, { sx: 0.7, sy: 1.1, sz: 0.7 });
+        add('lantern', S.cyl8, place(a * R * 0.98, y - 0.4, c * R * 0.98, 0.42, 0.55, 0.42), new THREE.Color(3.6, 0.7, 0.4));
+      }
+      boxPart(-r, y + 1.4, -r, r, y + H, r, col, { pat: 'plaster' });
+      for (const s of [-1, 1]) for (const u of [-0.5, 0.5]) { glowBox(u * r - 0.5, y + 2, s * (r + 0.02) - 0.02, u * r + 0.5, y + 3.3, s * (r + 0.02) + 0.02, color(0xffb45a)); glowBox(s * (r + 0.02) - 0.02, y + 2, u * r - 0.5, s * (r + 0.02) + 0.02, y + 3.3, u * r + 0.5, color(0xffb45a)); }
+    }
+    part(S.pyr4, 0, y1 + 0.9, 0, tile, { sx: 6.4, sy: 2.4, sz: 6.4 });
+    part(S.cyl6, 0, y1 + 3, 0, color(0xd9a53a), { sx: 0.25, sy: 2.8, sz: 0.25 });
+  };
+  // Tour de l'horloge : quatre cadrans allumés, clocher
+  P.horloge = (b, col) => {
+    const [x0, y0, z0, x1, y1, z1] = b, r = (x1 - x0) / 2, stone = color(matLook(look, 'marbre')[0]), ink = color(0x22262e);
+    boxPart(x0, y0, z0, x1, y1, z1, col, { pat: 'brick' });
+    for (const y of [y0, y0 + 4, y1 - 5.2, y1 - 0.4]) boxPart(x0 - 0.25, y, z0 - 0.25, x1 + 0.25, y + 0.4, z1 + 0.25, stone, { pat: 'blocks' });
+    for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const disc = (d, s, c, key) => { const o = { sx: s, sy: 0.08, sz: s, rx: nz ? Math.PI / 2 : 0, rz: nx ? Math.PI / 2 : 0, shade: null }; if (key) add('glow', S.cyl12, place(nx * (r + d), y1 - 2.7, nz * (r + d), s, 0.08, s, 0, o.rx, o.rz), c); else part(S.cyl12, nx * (r + d), y1 - 2.7, nz * (r + d), c, o); };
+      disc(0.05, 4, stone); disc(0.1, 3.5, color(0xffdf9e), true);
+      const hand = (l, a) => { const m = r + 0.17; part(S.box, nx * m + Math.abs(nz) * Math.sin(a) * l * 0.5, y1 - 2.7 + Math.cos(a) * l * 0.5, nz * m + Math.abs(nx) * Math.sin(a) * l * 0.5, ink, { sx: nx ? 0.05 : 0.14, sy: l, sz: nz ? 0.05 : 0.14, rz: nz ? -a : 0, rx: nx ? a : 0, shade: null }); };
+      hand(1.5, 0.6); hand(1, -0.9);
+    }
+    for (const a of [-1, 1]) for (const c of [-1, 1]) boxPart(a * (r - 0.3) - 0.3, y1, c * (r - 0.3) - 0.3, a * (r - 0.3) + 0.3, y1 + 3, c * (r - 0.3) + 0.3, stone, { pat: 'blocks' });
+    add('lantern', S.ico1, place(0, y1 + 1.4, 0, 1.3, 1.3, 1.3), new THREE.Color(4, 2, 0.7));
+    roofPyr(x0, z0, x1, z1, y1 + 3, 0.4, 5, color(look.roof));
+  };
+  // Manège : socle et mât au centre, chevaux de bois et ampoules
+  P.manege = (b, col) => {
+    const [x0, y0, z0, x1, y1, z1] = b;
+    boxPart(x0, y0, z0, x1, y1, z1, col);
+    for (const y of [y0 + 0.2, y0 + 1.6, y1 - 0.5]) boxPart(x0 - 0.02, y, z0 - 0.02, x1 + 0.02, y + 0.22, z1 + 0.02, pal.sec2, { shade: null });
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const u = x0 + ((i + 0.5) * (x1 - x0)) / 4, m = (x1 - x0) / 2 + 0.03; for (const [x, z] of [[u, s * m], [s * m, u]]) glowBox(x - (z === s * m ? 0.35 : 0.02), y0 + 2.1, z - (z === s * m ? 0.02 : 0.35), x + (z === s * m ? 0.35 : 0.02), y0 + 3.5, z + (z === s * m ? 0.02 : 0.35), i % 2 ? color(0xffc45e) : color(0xff8fb0)); }
+    aoBlob(x0, z0, x1, z1, y0, 0.4);
+  };
+  P.chapiteau = (b, col) => {
+    const [x0, y0, , x1, y1] = b, R = (x1 - x0) / 2, bulbs = [new THREE.Color(4, 2, 0.6), new THREE.Color(3.4, 0.7, 1.1), new THREE.Color(0.7, 2.2, 3)];
+    for (let i = 0; i < 16; i++) { // cône à bandes : une part sur deux en crème
+      const g = new THREE.ConeGeometry(R, y1 - y0, 3, 1, true, (i * Math.PI) / 8, Math.PI / 8);
+      add('leaf|cast', g, place(0, (y0 + y1) / 2 + 0.6, 0).clone(), i % 2 ? color(0xf4ead8) : col); g.dispose();
+      const a = ((i + 0.5) * Math.PI) / 8, x = Math.sin(a) * R * 0.985, z = Math.cos(a) * R * 0.985;
+      part(S.box, x, y0 + 0.35, z, i % 2 ? pal.sec2 : col, { sx: R * 0.4, sy: 0.6, sz: 0.1, ry: a, shade: null });
+      add('lantern', S.ico1, place(x * 1.02, y0 + 0.05, z * 1.02, 0.24, 0.24, 0.24), bulbs[i % 3]);
+    }
+    part(S.cyl6, 0, y1 + 1.6, 0, pal.sec2, { sx: 0.16, sy: 2.6, sz: 0.16 });
+    part(S.box, 0.7, y1 + 2.5, 0, pal.sec, { sx: 1.3, sy: 0.7, sz: 0.04, shade: null });
+  };
   P.fountain = (b, col) => {
     const [x0, y0, z0, x1, y1, z1] = b, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
     if (y1 - y0 < 1) {
@@ -536,7 +628,7 @@ export function buildWorld(map, quality, renderer) {
   };
 
   // ---------- habillage des blocs de la carte ----------
-  const GROUND = new Set(['park', 'pave', 'sand', 'grass', 'snow', 'asphalt']);
+  const GROUND = new Set(['park', 'pave', 'sand', 'grass', 'snow', 'asphalt', 'gravier', 'dallage', 'planches']);
   const NO_RIM = new Set(['windows', 'winB', 'winC', 'winD', 'brick', 'rock', 'mural']);
   for (const b of map.boxes) {
     const [x0, y0, z0, x1, y1, z1, m, dir] = b;
@@ -627,7 +719,7 @@ export function buildWorld(map, quality, renderer) {
   const outside = (x, z, margin) => x < bx0 - margin || x > bx1 + margin || z < bz0 - margin || z > bz1 + margin;
   const ring = (rMin, rMax) => { const a = R() * Math.PI * 2, r = rMin + R() * (rMax - rMin); return [mcx + Math.cos(a) * r, mcz + Math.sin(a) * r]; };
   const far = (g, x, y, z, col, o = {}) => add(o.key || 'plain|far', g, place(x, y, z, o.sx ?? 1, o.sy ?? 1, o.sz ?? 1, o.ry || 0), col, o.shade === null ? null : propShade(y - (o.sy ?? 1) / 2, o.sy ?? 1), meters(o.pat || 'plain'));
-  const groundCol = color(matLook(look, { park: 'park', city: 'park', desert: 'sand', island: 'sand', snow: 'snow', jungle: 'grass' }[look.far] || 'sand')[0]);
+  const groundCol = color(matLook(look, { park: 'park', city: 'park', desert: 'sand', island: 'sand', snow: 'snow', jungle: 'grass', jardin: 'hedge', ville: 'dallage', foire: 'planches' }[look.far] || 'sand')[0]);
   const GS = Math.max(900, R0 * 2 + 700);
   if (look.far !== 'island') add('plain|far', new THREE.PlaneGeometry(GS, GS, 24, 24).rotateX(-Math.PI / 2), place(mcx, -0.03, mcz).clone(),
     (p, n, out) => out.copy(groundCol).multiplyScalar(0.88 + 0.14 * vnoise(p.x / 40, p.z / 40)), null, 6);
@@ -686,6 +778,50 @@ export function buildWorld(map, quality, renderer) {
       far(S.cone6, x, h * 0.79 - 2, z, color(0xf6f9ff), { sx: r * 0.86, sy: h * 0.43, sz: r * 0.86, ry: 0, shade: null });
     }
   }
+  if (look.far === 'jardin') { // bois de cerisiers et de pins, montagne au loin
+    for (let i = 0; i < 70; i++) {
+      const [x, z] = ring(R0 + 2, R0 + 60), h = 7 + R() * 6;
+      if (!outside(x, z, 5)) continue;
+      if (i % 3) { far(S.cyl6, x, h / 2, z, bark2, { sx: 0.8, sy: h, sz: 0.8 }); far(S.ico1, x, h, z, i % 2 ? leafA : leafB, { sx: 7 + R() * 3, sy: 4.5, sz: 7 + R() * 3, ry: R() * 3 }); }
+      else for (let k = 0; k < 3; k++) far(S.cone8, x, h * (0.4 + k * 0.28), z, color(0x23513c), { sx: 5 - k * 1.3, sy: h * 0.42, sz: 5 - k * 1.3 });
+    }
+    far(S.cone8, mcx - R0 - 190, 55, mcz - 120, color(0x4a4468), { sx: 260, sy: 120, sz: 260 });
+    far(S.cone8, mcx - R0 - 190, 97, mcz - 120, color(0xe6e6f4), { sx: 81, sy: 37, sz: 81, shade: null });
+  }
+  if (look.far === 'ville') { // maisons serrées à toits de tuiles, campaniles
+    const walls = [0xd98f7a, 0xe3b483, 0xc7705f, 0xd8c3a5];
+    for (let i = 0; i < 90; i++) {
+      const [x, z] = ring(R0 + 2, R0 + 50);
+      if (!outside(x, z, 6)) continue;
+      const w = 7 + R() * 6, d = 7 + R() * 6, h = 9 + R() * 8;
+      far(S.box, x, h / 2, z, color(walls[i % 4]), { sx: w, sy: h, sz: d, key: 'win|far', pat: 'win' });
+      far(S.pyr4, x, h + 1.2, z, color(look.roof), { sx: w + 1, sy: 2.4, sz: d + 1 });
+      if (i % 14 === 0) { far(S.box, x, h / 2 + 8, z, color(0xb86450), { sx: 3.4, sy: h + 16, sz: 3.4 }); far(S.pyr4, x, h + 18.5, z, color(look.roof), { sx: 3.8, sy: 5, sz: 3.8 }); }
+    }
+  }
+  if (look.far === 'foire') { // grande roue, chapiteaux, montagnes russes
+    const wheel = (cx, cz, r, ry) => {
+      const hub = r + 3, c = Math.cos(ry), s = Math.sin(ry), hues = [new THREE.Color(3.4, 1.6, 0.5), new THREE.Color(3, 0.6, 1.2), new THREE.Color(0.6, 2, 3)];
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2, u = Math.cos(a) * r, y = hub + Math.sin(a) * r;
+        add('lantern', S.ico1, place(cx + u * c, y, cz - u * s, 0.7, 0.7, 0.7), hues[i % 3]);
+        if (i % 4) continue;
+        far(S.box, cx + (u / 2) * c, hub + (Math.sin(a) * r) / 2, cz - (u / 2) * s, color(0xb9b2d0), { sx: 0.3, sy: 0.3, sz: 0.3 });
+        add('plain|far', S.box, place(cx + (u / 2) * c, (hub + y) / 2, cz - (u / 2) * s, r, 0.22, 0.22, ry, 0, a), color(0xb9b2d0));
+        far(S.box, cx + u * c, y - 1.6, cz - u * s, color([0xcf3a44, 0x2f6fae, 0xf0b429][(i / 4) % 3]), { sx: 2.2, sy: 1.8, sz: 2.2, ry });
+      }
+      for (const k of [-1, 1]) add('plain|far', S.box, place(cx + k * r * 0.22 * c, hub / 2, cz - k * r * 0.22 * s, 0.6, hub * 1.05, 0.6, ry, 0, k * 0.4), color(0xd8d2e8));
+    };
+    wheel(mcx - 14, bz0 - 24, 17, 0); wheel(mcx + 26, bz1 + 34, 13, 0);
+    for (let i = 0; i < 34; i++) {
+      const [x, z] = ring(R0 + 4, R0 + 55);
+      if (!outside(x, z, 8)) continue;
+      const r = 8 + R() * 9, h = 4 + R() * 3, c = color([0xcf3a44, 0x2f6fae, 0xf0b429, 0x6a4aa0][i % 4]);
+      far(S.cyl12, x, h / 2, z, c, { sx: r, sy: h, sz: r, shade: null });
+      far(S.cone8, x, h + r * 0.22, z, i % 2 ? c : color(0xf4ead8), { sx: r * 1.15, sy: r * 0.45, sz: r * 1.15 });
+      add('lantern', S.ico1, place(x, h + r * 0.47, z, 0.6, 0.6, 0.6), new THREE.Color(4, 2, 0.6));
+    }
+  }
   if (look.far === 'jungle') {
     for (let i = 0; i < 60; i++) {
       const [x, z] = ring(R0 + 4, R0 + 60);
@@ -705,7 +841,7 @@ export function buildWorld(map, quality, renderer) {
   const spots = wallSpots(map, tracer, 3.2);
   const lamps = placeLanterns(map, spots);
   const HOT = new THREE.Color(5, 2.1, 0.6), iron = color(0x23262e), plank = color(0x7a5233), clothes = [pal.sec, pal.sec2, pal.acc];
-  const BUILT = /^(stucco|brick|stone|wall|plaster|mossy|log|win|c1$)/;
+  const BUILT = /^(stucco|brick|stone|wall|plaster|mossy|log|win|c1$|facade|blanc)/;
   // boîte posée contre un mur : u le long du mur, y, et de n0 à n1 vers l'extérieur
   const onWall = (s, u0, y0, u1, y1, n0, n1, col, o) => {
     const ax = Math.abs(s.nz), az = Math.abs(s.nx), a = [s.x + ax * u0 + s.nx * n0, s.z + az * u0 + s.nz * n0], b = [s.x + ax * u1 + s.nx * n1, s.z + az * u1 + s.nz * n1];
@@ -867,6 +1003,17 @@ export function buildWorld(map, quality, renderer) {
     lag.position.set(0, -0.55, 0);
     lag.renderOrder = 2;
     scene.add(lag);
+  }
+
+  const waterMat = map.water?.length && new THREE.MeshStandardMaterial({ color: 0x02080a, emissive: 0x0a2c34, roughness: 0.14, normalMap: surface('waves').normalMap, normalScale: new THREE.Vector2(2, 2), envMapIntensity: 0.3, transparent: true, opacity: 0.82, depthWrite: false });
+  // Bassins et canaux : une seule surface par morceau, on marche au fond
+  for (const [x0, z0, x1, z1, y] of map.water ?? []) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), waterMat);
+    const uv = w.geometry.attributes.uv;
+    for (let i = 0; i < 4; i++) uv.setXY(i, (x0 + uv.getX(i) * (x1 - x0)) / 5, (-z0 - (1 - uv.getY(i)) * (z1 - z0)) / 5);
+    w.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    w.renderOrder = 2;
+    scene.add(w);
   }
 
   // ---------- ciel étoilé ----------

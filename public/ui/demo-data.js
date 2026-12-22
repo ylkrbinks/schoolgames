@@ -12,7 +12,7 @@ export const DEMO = {
   // Carrousel d'actualités (passe tout seul toutes les 6 s)
   news: [
     { tag: 'Événement', tone: 'pink', icon: 'fire', title: 'Week-end double XP', text: 'Toutes les parties rapportent deux fois plus d’XP jusqu’à dimanche soir.', cta: 'Jouer' },
-    { tag: 'Nouveau', tone: 'cyan', icon: 'map', title: 'Six nouvelles cartes', text: 'Souk, Citadelle, Entrepôts, La Cour, Refuge et Ruines : ruelles, balcons et cachettes, à la lueur des lanternes.', cta: 'Voir la carte' },
+    { tag: 'Nouveau', tone: 'cyan', icon: 'map', title: 'Neuf cartes de nuit', text: 'Pagode, Canaux et Fête foraine rejoignent le Souk, la Citadelle et les autres : ruelles, balcons et grandes places.', cta: 'Voir la carte' },
     { tag: 'Boutique', tone: 'accent', icon: 'gem', title: 'Pack « Néon »', text: 'Veste fluo, gants assortis et traînée de balles violette.', cta: 'Voir le pack' },
   ],
   // Défi du jour : se renouvelle à minuit (compte à rebours réel, contenu fictif)
