@@ -51,7 +51,7 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
 
     // 2. Arène : « Choisir un mode » cliquable à plusieurs tailles de fenêtre
     for (const [w, h] of [[1897, 900], [1366, 768], [1280, 600], [1920, 1080]]) {
-      const p = await page(w, h, 'ylkr', { 'arena-last': JSON.stringify({ mode: 'Duel', map: 'Station Fantôme (petite)' }) });
+      const p = await page(w, h, 'ylkr', { 'arena-last': JSON.stringify({ mode: 'Duel', map: 'Souk (moyenne)' }) });
       await p.goto(`${URL}/arene.html`);
       await p.waitForTimeout(2500);
       const ok = await p.evaluate(() => {

@@ -37,7 +37,17 @@ function duel(L, m) {
   return { t: h.alive ? Infinity : (clock - t0) / 1000, out, bot: b };
 }
 
-const maps = MAPS.map((m, i) => i).filter((i) => i !== 0); // la Station (train, coupures) a ses propres tests
+// Une élimination pendant l'échauffement passe par un chemin à part : elle ne doit pas faire tomber le serveur.
+{
+  const g = new FpsGame(fakeRoom(), ['h'], { mode: 'ffa', map: '0', bots: '1', niveau: '4' });
+  g.start();
+  assert.equal(g.phase, 'warmup');
+  g.kill(g.players.get('h'), g.players.get('ordi1'), false);
+  assert.equal(g.players.get('h').alive, false);
+  g.destroy();
+}
+
+const maps = MAPS.map((m, i) => i);
 const avg = {};
 for (const L of [1, 2, 3, 4]) {
   const times = [];

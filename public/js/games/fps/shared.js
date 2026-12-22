@@ -1,5 +1,5 @@
 // Arène : données partagées entre le navigateur et le serveur.
-import { STATION } from './maps/station.js';
+import { GRID_MAPS } from './maps/grids.js';
 import { COMPILED, WEAPON_ORDER, CLASS_DEFS, COMMON, SECONDARY, MELEE } from './weapons.js';
 // La carte est une liste de blocs (boîtes alignées sur les axes) :
 // [minX, minY, minZ, maxX, maxY, maxZ, matériau]. Unité : le mètre.
@@ -727,7 +727,7 @@ function normBoxes(map) {
 }
 
 export const MAPS = [
-  STATION,
+  ...GRID_MAPS,
   {
     id: 'skatepark', name: 'Skatepark', size: 'petite', theme: 'park', modes: ['duel', 'ffa'], scale: 1.6,
     bounds: [-22, -15, 22, 15],
@@ -770,8 +770,8 @@ export const MAPS = [
   },
 ].map(grow).map(liftSpawns).map(coverProps).map(normBoxes);
 // Carte proposée par défaut pour chaque mode
-// Taille des cartes selon le mode : 1 contre 1 et 2 contre 2 sur les petites et moyennes, chacun pour soi sur les grandes.
-export const MODE_SIZES = { duel: ['petite', 'moyenne'], equipes: ['petite', 'moyenne'], ffa: ['grande', 'très grande'] };
+// Taille des cartes selon le mode : 1 contre 1 et 2 contre 2 sur les petites et moyennes, chacun pour soi à partir des moyennes.
+export const MODE_SIZES = { duel: ['petite', 'moyenne'], equipes: ['petite', 'moyenne'], ffa: ['moyenne', 'grande', 'très grande'] };
 export const mapFits = (map, mode) => (MODE_SIZES[mode] ?? []).includes(map.size);
 // Index des cartes prévues pour un mode
 export const mapsForMode = (mode) => MAPS.map((m, i) => (mapFits(m, mode) ? i : -1)).filter((i) => i >= 0);

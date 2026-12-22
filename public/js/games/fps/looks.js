@@ -1,124 +1,64 @@
-// Arène : direction artistique de chaque carte (style arcade stylisé, couleurs franches).
-// Chaque carte a une palette courte : une couleur dominante, une ou deux secondaires et un accent vif
-// (réservé aux repères : bandes lumineuses, objets uniques). Les matériaux des blocs de la carte
-// (noms dans shared.js) reçoivent une couleur de la palette et un motif discret.
-//
-// Motifs : plain (presque uni), rough (grain : sable, neige, herbe), tile (dalles), plank (planches / rondins),
-// brick (briques), win (façade à fenêtres).
+// Arène : direction artistique « Nuit des lanternes ». Toutes les cartes partagent la même nuit (lune froide,
+// lanternes chaudes, sol mouillé) ; chacune garde ses matières et sa teinte de ciel.
+// Matériau d'un bloc (noms dans shared.js et maps/grids.js) : [couleur, matière de surfaces.js].
 
 const TEAM = { teamA: 0xff4d5e, teamB: 0x3f86ff };
 
+// Lumière commune (éclairement linéaire) : ciel, fond, lanternes, lune.
+export const NIGHT = { sky: [0.3, 0.42, 0.78], fill: [0.15, 0.16, 0.23], lamp: [15, 8, 3.3], moon: [0x9dbcff, 1.15, [0.5, 0.66, 0.42]] };
+
 // Matériaux communs (repris si la carte ne les redéfinit pas)
 const BASE = {
-  crate: [0xc98b4f, 'plank'],
-  barrels: [0x8a5a35, 'plank'],
-  post: [0x6b4a2b, 'plank'],
-  plank: [0xb5824f, 'plank'],
-  ledge: [0xc9c3b8, 'plain'],
-  rail: [0x8e99a8, 'plain'],
-  step: [0xd0c8bb, 'tile'],
-  slab: [0xb9b4aa, 'plain'],
-  roof: [0x9a8f83, 'plain'],
-  concrete: [0xbcb6ac, 'plain'],
-  stone: [0xb7aa96, 'tile'],
-  jar: [0xc8693f, 'plain'],
+  crate: [0xc79a6c, 'wood'], barrels: [0x8a5a35, 'wood'], post: [0x6b4a2b, 'wood'], plank: [0x9a6a43, 'wood'],
+  ledge: [0xb5aea2, 'plain'], rail: [0x6b7480, 'plain'], step: [0xc4a888, 'blocks'], slab: [0xa39d93, 'plain'], roof: [0xa98a6c, 'plaster'],
+  concrete: [0xa8a39a, 'plain'], stone: [0xb5a68e, 'blocks'], jar: [0xc8693f, 'plain'], cart: [0x9a6a43, 'wood'], stall: [0x9a6a43, 'wood'],
+  planter: [0xb0583a, 'plain'], pave: [0xa79a8c, 'pavers'], wall: [0xb79a7a, 'blocks'], c1: [0x3f7f8c, 'metal'],
+  stuccoA: [0xe6bf94, 'plaster'], stuccoB: [0xc99a70, 'blocks'], stuccoC: [0xb87a5c, 'plaster'], brick: [0xb08670, 'brick'], sand: [0xc9a678, 'sand'],
 };
+const WIN = { windows: [0xc3c9d2, 'win'], winB: [0xc99f86, 'win'], winC: [0x8fa9c8, 'win'], winD: [0xaebf98, 'win'] };
+const BLUE = { sky: [0x0a1534, 0x33456f, 0x1a2338], fog: 0x1e2a48 };
 
 export const LOOKS = {
-  // Skatepark : béton chaud, turquoise et corail, accent jaune soleil. Après-midi clair.
+  souk: { ...BLUE, pal: { dom: 0xe6bf94, sec: 0xb9573a, sec2: 0x2a7d8c, acc: 0x35c4b4 }, mat: { tile: [0x86a6a4, 'zellige'] }, wet: ['sand'], far: 'desert' },
+  citadelle: { sky: [0x0b1230, 0x3b4168, 0x1b2034], fog: 0x222a47, pal: { dom: 0xb5a68e, sec: 0x8a7a66, sec2: 0x9c3b34, acc: 0xe0a33a }, mat: { stone: [0xa89c88, 'blocks'], wall: [0x9a8c78, 'blocks'] }, wet: ['pave'], far: 'desert' },
+  entrepots: { sky: [0x0a1730, 0x35506c, 0x182636], fog: 0x1f3044, pal: { dom: 0xa85f48, sec: 0x3f7f8c, sec2: 0xb9573a, acc: 0xffb52e }, mat: { ...WIN, asphalt: [0x6a6f7a, 'asphalt'] }, wet: ['asphalt'], far: 'city' },
+  cour: { ...BLUE, pal: { dom: 0xe6bf94, sec: 0xa85f48, sec2: 0x2f7d6a, acc: 0xffb52e }, mat: {}, wet: ['pave'], far: 'desert' },
   skatepark: {
-    pal: { dom: 0xe8e1d4, sec: 0x2bb3a6, sec2: 0xff6f59, acc: 0xffc93c },
-    sky: [0x3f8fd8, 0xfbe3c8, 0xd9cbb6], fog: 0xf2e2cf, sun: [0xfff0d6, 1.5, [0.5, 0.75, 0.4]],
-    hemi: [0xdff0ff, 0xc9a886, 0.56], ink: 0x3a2d48,
-    mat: {
-      park: [0xd9d0c0, 'tile'], mural: [0xf4ede1, 'plain'], deck: [0x2bb3a6, 'plank'], step: [0xd8cfbf, 'tile'],
-      paintR: [0xff6f59, 'plain'], paintB: [0x2bb3a6, 'plain'], paintY: [0xffc93c, 'plain'], paintG: [0x7fc46a, 'plain'],
-      ledge: [0xcfc6b6, 'plain'], planter: [0xd98c6a, 'plain'],
-    },
-    glowEdges: ['deck', 'paintY'],
-    band: { mats: ['mural'], h: 1.1, color: 0x2bb3a6, stripe: true },
-    far: 'park',
+    ...BLUE, pal: { dom: 0xb9b2a6, sec: 0x2a8f86, sec2: 0xc9553f, acc: 0xffb52e }, wet: ['park'], far: 'park',
+    mat: { park: [0x9d9a95, 'pavers'], mural: [0xb9a894, 'brick'], deck: [0x2a8f86, 'wood'], paintR: [0xc9553f, 'plain'], paintB: [0x2a8f86, 'plain'], paintY: [0xd9a53a, 'plain'], paintG: [0x5f9a55, 'plain'] },
   },
-  // Médina : ocre sable, terre cuite et bleu profond, accent turquoise. Fin d'après-midi dorée.
-  medina: {
-    pal: { dom: 0xe6bf94, sec: 0xc4643a, sec2: 0x2a5d8f, acc: 0x2ec4b6 },
-    sky: [0x5d93cf, 0xffd29a, 0xe0b98a], fog: 0xf6d3a6, sun: [0xffdcae, 1.61, [-0.55, 0.62, 0.35]],
-    hemi: [0xffe7c9, 0xb9825a, 0.51], ink: 0x4a2a1c,
-    mat: {
-      sand: [0xe9c99c, 'rough'], stuccoA: [0xe6bf94, 'plain'], stuccoB: [0xd9a074, 'plain'], stuccoC: [0xc4643a, 'plain'],
-      tile: [0x4f86b8, 'tile'], roof: [0xcfa47c, 'plain'], step: [0xd8b088, 'tile'], fountain: [0x2ec4b6, 'tile'],
-      plank: [0x9a6a43, 'plank'], planter: [0xc4643a, 'plain'],
-    },
-    glowEdges: ['tile'],
-    band: { mats: ['stuccoA', 'stuccoB'], h: 1.0, color: 0xc4643a, stripe: false },
-    far: 'desert',
-  },
-  // Lagon : sable clair, vert palmier et bois, accent rose corail. Plein soleil tropical.
+  medina: { ...BLUE, pal: { dom: 0xe6bf94, sec: 0xb9573a, sec2: 0x2a7d8c, acc: 0x35c4b4 }, mat: { tile: [0x86a6a4, 'zellige'], fountain: [0x86a6a4, 'zellige'] }, wet: ['sand'], far: 'desert' },
   lagon: {
-    pal: { dom: 0xf3dfb1, sec: 0x3aa655, sec2: 0xa86b3c, acc: 0xff5d8f },
-    sky: [0x1f8fe0, 0xc4f1ff, 0x9fd6e0], fog: 0xcdeefa, sun: [0xfff4dc, 1.67, [0.5, 0.6, -0.4]],
-    hemi: [0xd6f3ff, 0xd9c08f, 0.53], ink: 0x24384a,
-    mat: {
-      sand: [0xf3dfb1, 'rough'], rock: [0x9c8f86, 'plain'], hut: [0xc79a62, 'plank'], plank: [0xa86b3c, 'plank'],
-      tower: [0xb8aa98, 'tile'], thatch: [0xd9b46a, 'plank'], post: [0x7a5233, 'plank'], crate: [0xd1955a, 'plank'],
-    },
-    glowEdges: [],
-    water: [0x2fd0d8, 0x1a9fc4],
-    far: 'island',
+    sky: [0x081a38, 0x2f5f7c, 0x15303c], fog: 0x1b3a4e, pal: { dom: 0xd9c49a, sec: 0x3aa655, sec2: 0xa86b3c, acc: 0xff7a5c }, water: [0x1d6f80, 0x0c3350], wet: [], far: 'island',
+    mat: { sand: [0xd9c49a, 'sand'], rock: [0x9d9488, 'rock'], hut: [0xb58a58, 'wood'], tower: [0xa89a88, 'blocks'], thatch: [0xb08a4a, 'wood'] },
   },
-  // Sommet : neige bleutée, bois sombre et ardoise, accent rouge. Matin froid.
   sommet: {
-    pal: { dom: 0xeef4fb, sec: 0x6b4430, sec2: 0x4a5a70, acc: 0xe63946 },
-    sky: [0x6f9fd6, 0xf6e9ff, 0xdfe6f2], fog: 0xe9eef8, sun: [0xfff0e8, 1.44, [0.6, 0.55, -0.35]],
-    hemi: [0xe8f0ff, 0x9aa6bd, 0.58], ink: 0x2c3446,
-    mat: {
-      snow: [0xeef4fb, 'rough'], rock: [0x6f7a8c, 'plain'], ice: [0x9fdcf2, 'plain'], log: [0x6b4430, 'plank'],
-      roofRed: [0xe63946, 'plank'], step: [0x8f7a66, 'plank'], plank: [0x7d5a3f, 'plank'], snowpile: [0xf6f9ff, 'rough'],
-      crate: [0x9a6b45, 'plank'],
-    },
-    glowEdges: ['ice'],
-    band: { mats: ['log'], h: 0.8, color: 0x4a5a70, stripe: false },
-    far: 'snow',
+    sky: [0x0b1838, 0x4a5f8f, 0x26324c], fog: 0x32415f, pal: { dom: 0xdfe8f5, sec: 0x6b4430, sec2: 0x4a5a70, acc: 0xe0483f }, wet: [], far: 'snow',
+    mat: { snow: [0xdfe8f5, 'snow'], rock: [0x8d97a6, 'rock'], ice: [0x9fdcf2, 'plain'], log: [0xa87a56, 'wood'], roofRed: [0xb0382f, 'wood'], step: [0x9a806a, 'wood'], snowpile: [0xe9f0fa, 'snow'] },
   },
-  // Temple : pierre moussue, vert jungle et terre, accent or. Lumière chaude et brume.
   temple: {
-    pal: { dom: 0x9aa58a, sec: 0x2f7d4a, sec2: 0x9a6b45, acc: 0xf2b134 },
-    sky: [0x5fa7a0, 0xeef0c8, 0xb7c79a], fog: 0xdfe6c4, sun: [0xffe9b8, 1.44, [-0.5, 0.6, -0.5]],
-    hemi: [0xeaf5d8, 0x6f7a4a, 0.56], ink: 0x24301f,
-    mat: {
-      grass: [0x6fae4f, 'rough'], mossy: [0x9aa58a, 'tile'], stone: [0xc2b08a, 'tile'], step: [0xb2a684, 'tile'],
-      plank: [0x9a6b45, 'plank'], post: [0x6e4a2c, 'plank'], column: [0xb3b49a, 'tile'], crate: [0xb07c4b, 'plank'],
-    },
-    glowEdges: ['stone'],
-    band: { mats: ['mossy'], h: 0.9, color: 0x6f7a5c, stripe: false },
-    far: 'jungle',
+    sky: [0x08192a, 0x2c5458, 0x16302c], fog: 0x1c3a3c, pal: { dom: 0x9aa58a, sec: 0x2f7d4a, sec2: 0x9a6b45, acc: 0xf2b134 }, wet: ['stone'], far: 'jungle',
+    mat: { grass: [0x748a5c, 'grass'], mossy: [0x8f9a80, 'blocks'], stone: [0xb3a486, 'blocks'], step: [0xa89c80, 'blocks'], column: [0xb3b49a, 'blocks'] },
   },
-  // Ville : béton gris-bleu, brique et bleu, accent jaune taxi. Heure dorée.
   ville: {
-    pal: { dom: 0x9aa0ad, sec: 0xd98e73, sec2: 0x4f74ad, acc: 0xffcc00 },
-    sky: [0x4f7fc4, 0xffdcb6, 0xc9b8a8], fog: 0xf0d6bd, sun: [0xffe1bd, 1.56, [-0.5, 0.6, 0.45]],
-    hemi: [0xe6eeff, 0x9c8d80, 0.53], ink: 0x272b38,
+    sky: [0x0a1430, 0x3f4a70, 0x1c2336], fog: 0x252e48, pal: { dom: 0x9aa0ad, sec: 0xc9785c, sec2: 0x4f74ad, acc: 0xffb52e }, wet: ['asphalt', 'park'], far: 'city',
     mat: {
-      park: [0xc9c6c0, 'tile'], asphalt: [0x5d6270, 'rough'], grass: [0x7dbb5a, 'rough'], mossy: [0x8fa57a, 'plain'],
-      stone: [0xbdb7ad, 'plain'], step: [0xb3ada3, 'tile'], slab: [0xa9adb5, 'plain'], roof: [0x8a8f99, 'plain'],
-      roofRed: [0xd9543f, 'plank'], stuccoA: [0xf0dcc0, 'plain'], stuccoB: [0xd98e73, 'plain'], stuccoC: [0x8fb3d9, 'plain'],
-      windows: [0xd8dde6, 'win'], winB: [0xe7b494, 'win'], winC: [0x9fc0e6, 'win'], winD: [0xc4d9a8, 'win'], brick: [0xb5634a, 'brick'],
-      paintR: [0xd9543f, 'plain'], paintB: [0x4f74ad, 'plain'], paintG: [0x5fa86a, 'plain'], paintY: [0xffcc00, 'plain'],
-      ledge: [0xb9b2a6, 'plain'], plank: [0xa77b52, 'plank'], planter: [0x8f8a84, 'plain'],
+      ...WIN, park: [0x9d9a95, 'pavers'], asphalt: [0x6a6f7a, 'asphalt'], grass: [0x748a5c, 'grass'], mossy: [0x7f946c, 'plaster'], stone: [0xaba59b, 'blocks'], roofRed: [0xb0483a, 'wood'],
+      stuccoA: [0xd9c2a4, 'plaster'], stuccoB: [0xc9785c, 'plaster'], stuccoC: [0x7f9cbd, 'plaster'], paintR: [0xb0483a, 'plain'], paintB: [0x4f74ad, 'plain'], paintG: [0x5fa86a, 'plain'], paintY: [0xd9a53a, 'plain'],
     },
-    glowEdges: ['slab'],
-    band: { mats: ['stuccoA', 'stuccoB', 'stuccoC'], h: 1.0, color: 0x8a8f99, stripe: true },
-    far: 'city',
   },
 };
 
-// Couleur et motif d'un matériau sur une carte
+// Mêmes matières que les grandes cartes du même décor
+LOOKS.refuge = { ...LOOKS.sommet, wet: ['ice'] };
+LOOKS.ruines = LOOKS.temple;
+
+// Couleur et matière d'un matériau sur une carte
 export function matLook(look, name) {
   if (TEAM[name]) return [TEAM[name], 'plain'];
   return look.mat[name] || BASE[name] || [look.pal.dom, 'plain'];
 }
 // Effet d'un impact de balle : étincelles sur le métal, éclats sur le bois et les plantes, poussière sur le reste.
-const METAL = /^(rail|railing|acunit|dumpster|bus|van|car\d*|cart|lamp|bin|hydrant|wagon.*|locker|cabinet|vending|ticketm|drum|generator|transformer|console|barrier|validator|grate|hatch|fridge|c[1-4])$/;
-const WOOD = /^(crate.*|barrels|plank|post|log|deck|hut|thatch|boat|trunk|stall|bench|table|desk|counter|roofRed|bush|pine|ctree|bigtree|booth.*|kiosk)$/;
+const METAL = /^(rail|acunit|dumpster|bus|van|car\d*|cart|lamp|bin|hydrant|c1)$/;
+const WOOD = /^(crate|barrels|plank|post|log|deck|hut|thatch|boat|trunk|stall|roofRed|bush|pine|ctree|bigtree)$/;
 export const surfaceKind = (m) => (METAL.test(m) ? 'metal' : WOOD.test(m) ? 'wood' : 'dust');
-export const TEAM_COLORS = TEAM;

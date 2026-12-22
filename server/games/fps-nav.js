@@ -3,7 +3,6 @@
 // Calculée une fois par carte (≈ 0,5 s pour la plus grande), puis chemin le plus court par A*.
 import { PLAYER, rampTop } from '../../public/js/games/fps/shared.js';
 
-const CELL = 1.25; // pas de la grille (m) : assez fin pour les couloirs de 2 m
 const BUCKET = 8; // index des blocs par cases de 8 m
 const EPS = 1e-4;
 const UP = 1.5, DOWN = 8; // marche la plus haute franchie en sautant, chute la plus haute acceptée
@@ -16,6 +15,7 @@ export function navFor(map) {
 
 function buildNav(map) {
   const [x0, z0, x1, z1] = map.bounds;
+  const CELL = map.cell ? map.cell / 2 : 1.25; // pas de la grille (m) : assez fin pour les couloirs ; cartes en grille : deux points par case
   // Index des blocs : chaque case de 8 m connaît les blocs qui la touchent.
   const bw = Math.ceil((x1 - x0) / BUCKET) + 1, bh = Math.ceil((z1 - z0) / BUCKET) + 1;
   const buckets = Array.from({ length: bw * bh }, () => []);
@@ -64,11 +64,11 @@ function buildNav(map) {
       a.e.push([b, dy > 0.5]);
     }
   }
-  return { nodes, cells, nodeAt: (p) => nodeAt(cells, x0, z0, p), path: (a, b) => astar(nodes, a, b) };
+  return { nodes, cells, nodeAt: (p) => nodeAt(cells, CELL, x0, z0, p), path: (a, b) => astar(nodes, a, b) };
 }
 
 // Nœud sous une position : celui de la case, au plus haut sous les pieds (sinon dans une case voisine).
-function nodeAt(cells, x0, z0, p) {
+function nodeAt(cells, CELL, x0, z0, p) {
   const ix = Math.floor((p[0] - x0) / CELL), iz = Math.floor((p[2] - z0) / CELL);
   let best = null, bd = Infinity;
   for (let r = 0; r <= 2 && !best; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {

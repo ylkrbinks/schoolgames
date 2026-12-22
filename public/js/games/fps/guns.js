@@ -416,9 +416,9 @@ export const VIEWMODEL = {
 
 // ---------- bras (vue à la première personne) ----------
 // Pavé orienté de a vers b (section carrée w) : avant-bras.
-function beam(mat, w, a, b, d = w) {
+function beam(mat, w, a, b) {
   const len = a.distanceTo(b);
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, len, d, 2, Math.min(0.01, len / 2.2)), mat);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, len, 18), mat);
   m.position.copy(a).add(b).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   return m;

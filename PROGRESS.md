@@ -1,5 +1,13 @@
 # Journal de progression — nuit Arène + voiture
 
+## Refonte « Nuit des lanternes » — 22/12/2026, branche `arene-son-lisibilite` (à lire en premier)
+
+- [x] Station Fantôme retirée (carte, train, coupures de courant, textes, tests)
+- [x] Décor de nuit sur toutes les cartes : `surfaces.js` (matières), `light.js` (lumière des lanternes), `looks.js` (palettes), `world.js`
+- [x] Personnage simple et arrondi (Arène, accueil, salon, pilote de Turbo), mêmes zones de tir côté serveur
+- [x] 6 cartes compactes à étages : Souk, Citadelle, Entrepôts, La Cour, Refuge, Ruines (`maps/grids.js`)
+- [ ] À vérifier par un humain : images/s sur un vrai PC, circulation et équilibre des nouvelles cartes à plusieurs
+
 ## Branche `arene-mains-bhop` — 19/12/2026 (à lire en premier)
 
 Poussée sur GitHub, pas encore fusionnée dans `main`, aucun déploiement Render.

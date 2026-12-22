@@ -25,7 +25,7 @@ assert.deepEqual(run(0, false), [], 'immobile : rien');
 { const s = {}; run(7.5, false); footstep(s, 5, 7.5, false, () => false); assert.equal(footstep(s, 0.01, 7.5, false, () => true), null, 'réapparition loin : pas de faux pas'); }
 { const s = {}; for (let i = 0; i < 60; i++) footstep(s, 0.12, 7.5, false, () => false); assert.equal(footstep(s, 0.12, 7.5, false, () => true), 'step', 'atterrissage : un seul pas'); assert.equal(footstep(s, 0.12, 7.5, false, () => true), null); }
 
-assert.deepEqual(['rail', 'car3', 'wagon'].map(surfaceKind), ['metal', 'metal', 'metal']);
+assert.deepEqual(['rail', 'car3', 'c1'].map(surfaceKind), ['metal', 'metal', 'metal']);
 assert.deepEqual(['crate', 'log', 'plank'].map(surfaceKind), ['wood', 'wood', 'wood']);
 assert.deepEqual(['sand', 'stuccoA', 'snow', 'teamA', undefined].map(surfaceKind), Array(5).fill('dust'));
 for (const m of MAPS) assert.ok(rayMap(m, [0, 60, 0], [0, -1, 0]).m, `${m.id} : le rayon donne le matériau touché`);

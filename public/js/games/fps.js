@@ -217,8 +217,6 @@ export default {
     const hpCol = el('div', 'hpcol');
     hpCol.append(buffs, hpBar);
     health.append(heart, hpNum, hpCol);
-    // Bandeau d'alerte (train en approche, coupure de courant)
-    const alertBox = el('div', 'f-alert hidden');
     // Bas droite : emplacements 1-2-3, puis l'arme en main (silhouette, chargeur / capacité)
     const ammo = el('div', 'f-ammo');
     const slots = el('div', 'slots');
@@ -241,7 +239,7 @@ export default {
     const deathBox = el('div', 'f-death hidden');
     // Écran de fin de partie : podium, MVP, stats, XP, REJOUER / MENU (au-dessus de tout)
     const endBox = el('div', 'f-end hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board, alertBox, warm);
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board, warm);
     let ping = null;
 
     const menu = el('div', 'f-menu');
@@ -293,11 +291,11 @@ export default {
     const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     gunScene.environment = roomEnv;
     gunScene.environmentIntensity = 0.55;
-    gunScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3328, 0.85));
-    const gunSun = new THREE.DirectionalLight(0xfff0d8, 1.5);
+    gunScene.add(new THREE.HemisphereLight(0x9db4e8, 0x5a3a26, 1.1)); // nuit : ciel bleu, lueur des lanternes par-dessous
+    const gunSun = new THREE.DirectionalLight(0xffb878, 1.5);
     gunSun.position.set(1, 2, 1);
     gunScene.add(gunSun);
-    const gunFill = new THREE.DirectionalLight(0xb8c8ff, 0.6);
+    const gunFill = new THREE.DirectionalLight(0x8fb0ff, 1);
     gunFill.position.set(-1, 0.5, 0.5);
     gunScene.add(gunFill);
 
@@ -956,43 +954,10 @@ export default {
     const SLIDE = { noise: { filter: 'bandpass', freq: 900, freqEnd: 500, q: 0.8, dur: 0.24 }, gain: 0.4 };
     const playKit = (k) => playSound(KIT[k]);
 
-    // Sons des dangers de la carte : sirène, train, coupure de courant, bonus ramassé.
-    function envSound(kind) {
-      try {
-        audio ??= new AudioContext();
-        const out = gameOut(), t = audio.currentTime;
-        const tone = (type, f0, f1, at, len, vol) => {
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = type;
-          o.frequency.setValueAtTime(f0, t + at);
-          if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + at + len);
-          g.gain.setValueAtTime(0.0001, t + at);
-          g.gain.exponentialRampToValueAtTime(vol, t + at + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
-          o.connect(g).connect(out);
-          o.start(t + at);
-          o.stop(t + at + len + 0.05);
-        };
-        const noise = (at, len, freq, vol, attack) => {
-          const n = Math.floor(audio.sampleRate * len), buf = audio.createBuffer(1, n, audio.sampleRate), ch = buf.getChannelData(0);
-          for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
-          const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-          src.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq;
-          g.gain.setValueAtTime(0.0001, t + at);
-          g.gain.exponentialRampToValueAtTime(vol, t + at + attack);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
-          src.connect(f).connect(g).connect(out);
-          src.start(t + at);
-        };
-        if (kind === 'warn') for (let i = 0; i < 6; i++) tone('square', i % 2 ? 660 : 880, i % 2 ? 660 : 880, i * 0.5, 0.42, 0.035);
-        if (kind === 'train') {
-          tone('sawtooth', 311, 300, 0, 0.9, 0.05); tone('sawtooth', 370, 356, 0, 0.9, 0.04); // klaxon
-          noise(0, 4.2, 160, 0.35, 1.4); // grondement
-          noise(0.6, 2.6, 900, 0.06, 0.8); // crissement des roues
-        }
-        if (kind === 'dark') { tone('sine', 90, 40, 0, 0.35, 0.12); noise(0, 0.25, 2000, 0.05, 0.01); }
-        if (kind === 'pick') { tone('sine', 660, 990, 0, 0.18, 0.06); tone('sine', 990, 1320, 0.09, 0.2, 0.05); }
-      } catch { /* pas de son */ }
+    // Bonus ramassé : deux petites notes montantes.
+    function pickSound() {
+      playSound({ osc: 'sine', f0: 660, f1: 990, dur: 0.18, gain: 0.06 });
+      playSound({ osc: 'sine', f0: 990, f1: 1320, dur: 0.25, gain: 0.05 });
     }
     function showHit(head, kill) {
       hitm.className = 'f-hit';
@@ -1040,14 +1005,14 @@ export default {
       }
     }
     // Fil des éliminations : [tueur] [arme] [tête] [victime], les 4 derniers.
-    function addFeed(killer, victim, head, w, cause) {
+    function addFeed(killer, victim, head, w) {
       const row = el('div', 'row' + (killer === api.me ? ' mine' : victim === api.me ? ' mine dead' : ''));
       const k = info.get(killer), v = info.get(victim);
       const kn = el('b', null, k ? k.name : '');
       const vn = el('b', null, v ? v.name : '?');
       if (k) kn.style.color = hex(playerColor(k.team, k.color));
       if (v) vn.style.color = hex(playerColor(v.team, v.color));
-      if (!killer) row.append(vn, el('span', 'txt', cause === 'train' ? 'percuté par le train' : 's’est éliminé'));
+      if (!killer) row.append(vn, el('span', 'txt', 's’est éliminé'));
       else {
         const gun = el('span', 'gun');
         gun.innerHTML = weaponArt(WEAPONS[w]?.id ?? 'ar');
@@ -1149,7 +1114,7 @@ export default {
     function showDeath(d) {
       const k = d.killer && d.killer !== api.me ? info.get(d.killer) : null;
       deathBox.replaceChildren();
-      deathBox.append(el('small', 'lbl', k ? 'Éliminé par' : d.cause === 'train' ? 'Percuté par le train' : 'Tu t’es éliminé'));
+      deathBox.append(el('small', 'lbl', k ? 'Éliminé par' : 'Tu t’es éliminé'));
       if (k) {
         const who = el('b', 'who', k.name);
         who.style.color = hex(playerColor(k.team, k.color));
@@ -1792,9 +1757,6 @@ export default {
         L.push(`Le premier à ${M.killsToWin} éliminations gagne (${min(M.timeMs)} min max, sinon le meilleur).`);
         L.push('Points : +100 élimination, +50 tête, +25 en glissade, +25 en l’air.');
       }
-      const hz = map.hazards || [];
-      if (hz.some((h) => h.type === 'train')) L.push('Un train passe sur la voie 1 (sirène 3 s avant) : sors des rails ou accroupis-toi dans la niche.');
-      if (hz.some((h) => h.type === 'blackout')) L.push('Coupures de courant de quelques secondes : profites-en pour bouger.');
       if (map.pickups?.length) L.push('Bonus à ramasser : soin (vert), armure (bleu), puissance (violet).');
       L.push('La vie remonte après 3,5 s sans dégâts. B : changer de classe.');
       return L;
@@ -1833,7 +1795,6 @@ export default {
       setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
       if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
-      if (d.dark > 0) world.env?.({ ev: 'dark', dur: d.dark });
       for (const p of d.players) {
         info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0, look: p.look, ping: null });
         if (p.id === api.me) {
@@ -1976,11 +1937,6 @@ export default {
         }
         case 'ack': if (d.s === me.seq && pred && me.alive) onAck(d); break;
         case 'hit': showHit(d.head, d.kill); if (phase !== 'warmup' && !WEAPONS[me.weapon]?.melee) stats.hits += 1; break;
-        case 'env': {
-          world?.env?.(d);
-          envSound(d.ev);
-          break;
-        }
         case 'pk': {
           pickups?.set(d.i, d.on);
           if (d.on) break;
@@ -1996,7 +1952,7 @@ export default {
               pops.append(row);
               setTimeout(() => row.remove(), 1800);
             }
-            envSound('pick');
+            pickSound();
           } else if (d.pw) {
             const r = remotes.get(d.id);
             if (r) r.powerEnd = performance.now() + d.pw;
@@ -2027,7 +1983,7 @@ export default {
         }
         case 'kill': {
           setScores(d.scores);
-          addFeed(d.killer, d.victim, d.head, d.w, d.cause);
+          addFeed(d.killer, d.victim, d.head, d.w);
           if (d.killer === api.me && d.killer !== d.victim) {
             streak += 1;
             if (phase !== 'warmup') { stats.best = Math.max(stats.best, streak); if (d.head) stats.heads += 1; }
@@ -2279,11 +2235,6 @@ export default {
       const pwLeft = me.alive ? Math.ceil((me.powerEnd - now) / 1000) : 0;
       powerTag.classList.toggle('hidden', pwLeft <= 0);
       txt(powerTag, `PUISSANCE ${pwLeft} s`);
-      const ws = world?.state?.();
-      const alertText = ws?.warning || ws?.train ? 'TRAIN EN APPROCHE · QUITTE LA VOIE 1 OU ACCROUPIS-TOI DANS LA NICHE' : ws && ws.power < 0.5 ? 'COUPURE DE COURANT' : '';
-      alertBox.classList.toggle('hidden', !alertText);
-      alertBox.classList.toggle('train', !!(ws?.warning || ws?.train));
-      txt(alertBox, alertText);
       // Vie : couleur continue vert → orange → rouge, clignote sous 25 %
       const hp = Math.max(0, Math.min(100, me.hp));
       prop(hpFill, 'width', `${hp}%`);
@@ -2448,9 +2399,6 @@ export default {
         const shk = me.shake * 0.006 * (1 - 0.6 * me.adsK);
         camera.rotation.set(me.pitch + me.recoil + (Math.random() - 0.5) * shk, me.yaw + me.recoilYaw + (Math.random() - 0.5) * shk, roll + me.roll);
       }
-      // Le train fait trembler la caméra quand il passe tout près.
-      const shake = world.shakeAt?.(camera.position.x, camera.position.z) || 0;
-      if (shake > 0) { camera.position.x += (Math.random() - 0.5) * 0.07 * shake; camera.position.y += (Math.random() - 0.5) * 0.07 * shake; }
       camera.updateMatrixWorld();
       playSteps(dt);
       world.follow?.(camera.position.x, camera.position.z);
