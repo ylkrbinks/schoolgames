@@ -92,10 +92,38 @@ function normBoxes(map) {
   return map;
 }
 
+// Chacun pour soi : dix départs loin les uns des autres et jamais en vue l'un de l'autre (sinon on se fait tirer
+// dessus dès la première seconde). Choisis parmi les cases de sol dégagées de la grille.
+function spreadSpawns(map) {
+  const [x0, z0, x1, z1] = map.bounds, W = map.cell, eye = PLAYER.eye, pad = 0.75, free = [];
+  for (let z = z0 + W / 2; z < z1; z += W) for (let x = x0 + W / 2; x < x1; x += W) {
+    let ground = false;
+    if (map.boxes.every((b) => {
+      if (x > b[0] && x < b[3] && z > b[2] && z < b[5] && Math.abs(b[4]) < 0.01) ground = true;
+      return b[4] < 0.05 || b[1] > 2.2 || x + pad <= b[0] || x - pad >= b[3] || z + pad <= b[2] || z - pad >= b[5];
+    }) && ground) free.push([x, 0, z, Math.atan2(x, z)]);
+  }
+  // seulement les cases reliées à pied au camp des rouges : jamais un recoin fermé
+  const near = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[2] - q[2]) < W + 0.1;
+  const open = [free.find((p) => near(p, map.spawns.a[0]))];
+  for (const p of open) if (p) for (const q of free) if (!open.includes(q) && near(p, q)) open.push(q);
+  const far = (p, q) => Math.hypot(p[0] - q[0], p[2] - q[2]);
+  const sees = (p, q) => { const L = far(p, q) || 1; return rayMap(map, [p[0], eye, p[2]], [(q[0] - p[0]) / L, 0, (q[2] - p[2]) / L], L).t >= L; };
+  const out = [map.spawns.a[0], map.spawns.b[0]];
+  let list = open.filter((p) => p && out.every((q) => !sees(p, q)));
+  while (out.length < 10 && list.length) {
+    const best = list.reduce((m, p) => { const d = Math.min(...out.map((q) => far(p, q))); return d > m.d ? { p, d } : m; }, { d: 0 }).p;
+    out.push(best);
+    list = list.filter((p) => p !== best && !sees(p, best));
+  }
+  map.spawns.ffa = out;
+  return map;
+}
+
 // Cartes jouables. Les anciennes sont rangées dans maps/archives.js (faciles à remettre).
 export const MAPS = [
   ...GRID_MAPS,
-].map(liftSpawns).map(normBoxes);
+].map(liftSpawns).map(normBoxes).map(spreadSpawns);
 // Carte proposée par défaut pour chaque mode
 // Taille des cartes selon le mode : 1 contre 1 et 2 contre 2 sur les petites et moyennes, chacun pour soi à partir des moyennes.
 export const MODE_SIZES = { duel: ['petite', 'moyenne'], equipes: ['petite', 'moyenne'], ffa: ['moyenne', 'grande', 'très grande'] };

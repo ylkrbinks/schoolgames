@@ -509,6 +509,51 @@ export function buildWorld(map, quality, renderer) {
     add('lantern', S.ico1, place(0, y1 + 1.4, 0, 1.3, 1.3, 1.3), new THREE.Color(4, 2, 0.7));
     roofPyr(x0, z0, x1, z1, y1 + 3, 0.4, 5, color(look.roof));
   };
+  // Donjon : créneaux, meurtrières éclairées, brasiers et étendards aux couleurs de la carte
+  P.donjon = (b, col) => {
+    const [x0, y0, z0, x1, y1, z1] = b, r = (x1 - x0) / 2;
+    boxPart(x0, y0, z0, x1, y1, z1, col, { pat: 'blocks' });
+    boxPart(x0 - 0.35, y1 - 0.5, z0 - 0.35, x1 + 0.35, y1 + 0.3, z1 + 0.35, col.clone().multiplyScalar(0.85), { pat: 'blocks' });
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const u = -r + ((i + 0.5) * r) / 2; for (const [x, z] of [[u, s * (r + 0.15)], [s * (r + 0.15), u]]) boxPart(x - 0.32, y1 + 0.3, z - 0.32, x + 0.32, y1 + 1.1, z + 0.32, col, { pat: 'blocks' }); }
+    for (const s of [-1, 1]) {
+      glowBox(-0.18, y1 - 3.4, s * (r + 0.02) - 0.02, 0.18, y1 - 1.9, s * (r + 0.02) + 0.02, color(0xffb45a));
+      glowBox(s * (r + 0.02) - 0.02, y1 - 3.4, -0.18, s * (r + 0.02) + 0.02, y1 - 1.9, 0.18, color(0xffb45a));
+      boxPart(-0.75, y1 - 8, s * (r + 0.06) - 0.03, 0.75, y1 - 4, s * (r + 0.06) + 0.03, pal.sec2, { shade: null });
+      boxPart(s * (r + 0.06) - 0.03, y1 - 8, -0.75, s * (r + 0.06) + 0.03, y1 - 4, 0.75, pal.sec2, { shade: null });
+    }
+    add('lantern', S.ico1, place(0, y1 + 1.1, 0, 1.4, 1.2, 1.4), new THREE.Color(5, 2, 0.5));
+  };
+  P.minaret = (b) => {
+    const [x0, y0, z0, x1, y1, z1] = b, x = (x0 + x1) / 2, z = (z0 + z1) / 2, r = (x1 - x0) / 2, wall = pal.dom, band = pal.acc;
+    boxPart(x0, y0, z0, x1, y1 - 3, z1, wall, { pat: 'blocks' });
+    for (const y of [y0 + 2.4, y1 - 4]) boxPart(x0 - 0.05, y, z0 - 0.05, x1 + 0.05, y + 0.7, z1 + 0.05, band, { pat: 'zellige', shade: null });
+    boxPart(x0 - 0.6, y1 - 3, z0 - 0.6, x1 + 0.6, y1 - 2.6, z1 + 0.6, wall, { pat: 'blocks' });
+    for (const s of [-1, 1]) for (const [a, c] of [[0, s], [s, 0]]) glowBox(x + a * r - 0.25 - 0.02 * Math.abs(a), y1 - 6.4, z + c * r - 0.25, x + a * r + 0.25, y1 - 5, z + c * r + 0.25, color(0xffb45a));
+    part(S.cyl12, x, y1 - 1.4, z, wall, { sx: r * 1.2, sy: 2.4, sz: r * 1.2 });
+    part(S.dome, x, y1 - 0.2, z, band, { sx: r * 1.6, sy: r * 2.2, sz: r * 1.6 });
+    part(S.cyl6, x, y1 + 2, z, color(0xd9a53a), { sx: 0.12, sy: 1.6, sz: 0.12 });
+    add('lantern', S.ico1, place(x, y1 - 2.1, z + r * 0.9, 0.4, 0.5, 0.4), new THREE.Color(5, 2, 0.5));
+  };
+  P.citerne = (b) => { // château d'eau sur quatre pieds
+    const [x0, y0, z0, x1, y1, z1] = b, x = (x0 + x1) / 2, z = (z0 + z1) / 2, w = x1 - x0, steel = color(0x4a5260), tank = color(0xb9573a);
+    for (const a of [-1, 1]) for (const c of [-1, 1]) boxPart(x + a * w * 0.36 - 0.12, y0, z + c * w * 0.36 - 0.12, x + a * w * 0.36 + 0.12, y0 + 3.4, z + c * w * 0.36 + 0.12, steel);
+    boxPart(x0, y0 + 3.3, z0, x1, y0 + 3.5, z1, steel);
+    part(S.cyl12, x, (y0 + 3.5 + y1) / 2, z, tank, { sx: w * 0.95, sy: y1 - y0 - 3.5, sz: w * 0.95, pat: 'metal' });
+    part(S.cyl12, x, y1 - 1.6, z, color(0xf4ead8), { sx: w * 0.96, sy: 0.7, sz: w * 0.96, shade: null });
+    part(S.cone8, x, y1 + 0.7, z, steel, { sx: w * 1.05, sy: 1.5, sz: w * 1.05 });
+    add('lantern', S.ico1, place(x, y1 + 1.7, z, 0.5, 0.5, 0.5), new THREE.Color(5, 0.5, 0.3));
+  };
+  P.coupole = (b) => {
+    const [x0, y0, z0, x1, y1, z1] = b, x = (x0 + x1) / 2, z = (z0 + z1) / 2, w = x1 - x0;
+    part(S.cyl12, x, y0 + 0.9, z, pal.dom, { sx: w * 0.9, sy: 1.8, sz: w * 0.9, pat: 'plaster' });
+    for (let i = 0; i < 8; i++) { const a = i * 0.785; add('glow', S.box, place(x + Math.sin(a) * w * 0.45, y0 + 1, z + Math.cos(a) * w * 0.45, 0.5, 0.9, 0.06, a), color(0xffb45a)); }
+    part(S.dome, x, y0 + 1.8, z, pal.sec2, { sx: w * 0.95, sy: (y1 - y0 - 1.8) * 2, sz: w * 0.95, pat: 'zellige', shade: null });
+    part(S.cyl6, x, y1 + 0.7, z, color(0xd9a53a), { sx: 0.14, sy: 1.8, sz: 0.14 });
+  };
+  P.beffroi = (b) => {
+    P.tower(b);
+    add('lantern', S.cone8, place((b[0] + b[3]) / 2, b[4] + 2.2, (b[2] + b[5]) / 2, 1.4, 1.6, 1.4), new THREE.Color(3.4, 1.7, 0.5));
+  };
   // Manège : socle et mât au centre, chevaux de bois et ampoules
   P.manege = (b, col) => {
     const [x0, y0, z0, x1, y1, z1] = b;
@@ -721,7 +766,8 @@ export function buildWorld(map, quality, renderer) {
   const far = (g, x, y, z, col, o = {}) => add(o.key || 'plain|far', g, place(x, y, z, o.sx ?? 1, o.sy ?? 1, o.sz ?? 1, o.ry || 0), col, o.shade === null ? null : propShade(y - (o.sy ?? 1) / 2, o.sy ?? 1), meters(o.pat || 'plain'));
   const groundCol = color(matLook(look, { park: 'park', city: 'park', desert: 'sand', island: 'sand', snow: 'snow', jungle: 'grass', jardin: 'hedge', ville: 'dallage', foire: 'planches' }[look.far] || 'sand')[0]);
   const GS = Math.max(900, R0 * 2 + 700);
-  if (look.far !== 'island') add('plain|far', new THREE.PlaneGeometry(GS, GS, 24, 24).rotateX(-Math.PI / 2), place(mcx, -0.03, mcz).clone(),
+  // (sous le fond des bassins quand il y en a, sinon il cacherait l'eau)
+  if (look.far !== 'island') add('plain|far', new THREE.PlaneGeometry(GS, GS, 24, 24).rotateX(-Math.PI / 2), place(mcx, map.water?.length ? -1.25 : -0.03, mcz).clone(),
     (p, n, out) => out.copy(groundCol).multiplyScalar(0.88 + 0.14 * vnoise(p.x / 40, p.z / 40)), null, 6);
   const palmFar = (x, z, h) => palm(x, 0, z, h, 1.1);
   const pineFar = (x, z, h) => pine(x, 0, z, h, true);
@@ -873,12 +919,19 @@ export function buildWorld(map, quality, renderer) {
       }
     }
     if (!BUILT.test(s.m) || s.m === 'c1' || s.lamp || !wide) continue;
+    // Mur plein derrière tout le décor (rien ne flotte devant une ouverture ou un angle), et rien devant.
+    const full = (w, ys) => ys.every((y) => [-w, 0, w].every((u) => {
+      const x = s.x + Math.abs(s.nz) * u, z = s.z + Math.abs(s.nx) * u;
+      return tracer.inside(x - s.nx * 0.08, y, z - s.nz * 0.08) && !tracer.inside(x + s.nx * 0.08, y, z + s.nz * 0.08);
+    }));
     if (k < 0.34) { // porte
+      if (!full(0.7, [0.3, 1.3, 2.3])) continue;
       onWall(s, -0.72, 0, 0.72, 2.35, 0, 0.07, plank.clone().multiplyScalar(0.6), { pat: 'wood' });
       onWall(s, -0.58, 0, -0.02, 2.2, 0.05, 0.1, k < 0.17 ? pal.sec2 : plank, { pat: 'wood' });
       onWall(s, 0.02, 0, 0.58, 2.2, 0.05, 0.1, k < 0.17 ? pal.sec2 : plank, { pat: 'wood' });
       for (const y of [0.5, 1.75]) onWall(s, -0.56, y, 0.56, y + 0.07, 0.09, 0.115, iron);
     } else if (k < 0.8) { // fenêtre à volets, parfois éclairée
+      if (!full(0.92, [1.1, 1.8, 2.4])) continue;
       const lit = k < 0.6;
       onWall(s, -0.52, 1.15, 0.52, 2.45, 0, 0.05, plank.clone().multiplyScalar(0.6), { pat: 'wood' });
       onWall(s, -0.42, 1.25, 0.42, 2.35, 0.04, 0.06, lit ? new THREE.Color(1.5, 0.62, 0.18) : color(0x10141c), lit ? 'glow' : {});
@@ -886,7 +939,7 @@ export function buildWorld(map, quality, renderer) {
       for (const y of [1.6, 1.97]) onWall(s, -0.42, y - 0.02, 0.42, y + 0.02, 0.05, 0.085, plank);
       for (const u of [-1, 1]) onWall(s, u * 0.94, 1.15, u * 0.52, 2.45, 0.01, 0.07, pal.sec2, { pat: 'wood' });
       onWall(s, -0.62, 1.03, 0.62, 1.15, 0, 0.12, plank);
-    } else if (s.top > 4.2) { // tenture
+    } else if (s.top > 4.2 && full(0.6, [1.75, 2.8, 3.95])) { // tenture
       const c = clothes[Math.floor(k * 97) % 3];
       onWall(s, -0.62, 4, 0.62, 4.07, 0.02, 0.12, iron);
       onWall(s, -0.52, 1.7, 0.52, 4, 0.04, 0.065, c);
@@ -905,6 +958,13 @@ export function buildWorld(map, quality, renderer) {
     add('lantern', S.cyl6, place(x, y, z, 0.19, 0.27, 0.19), HOT);
     for (const [h, r, g] of [[0.17, 0.32, 0.09], [-0.16, 0.26, 0.05]]) part(h > 0 ? S.cone8 : S.cyl8, x, y + h + (h > 0 ? 0.03 : 0), z, iron, { sx: r, sy: g + (h > 0 ? 0.06 : 0), sz: r, shade: null });
     for (let i = 0; i < 4; i++) part(S.box, x + Math.cos(i * 1.571 + 0.785) * 0.1, y, z + Math.sin(i * 1.571 + 0.785) * 0.1, iron, { sx: 0.018, sy: 0.3, sz: 0.018, shade: null });
+  }
+
+  // Nénuphars et lotus sur les bassins du jardin (sans eux, l'eau calme ressemble à un tapis)
+  if (map.theme === 'japon') for (const [x0, z0, x1, z1, y] of map.water ?? []) for (let i = 0; i < ((x1 - x0) * (z1 - z0)) / 2.4; i++) {
+    const x = x0 + 0.4 + hash2(i * 3.7 + x0, z0) * (x1 - x0 - 0.8), z = z0 + 0.4 + hash2(x0, i * 5.3 + z0) * (z1 - z0 - 0.8), r = 0.35 + hash2(i, 9.1) * 0.45;
+    part(S.cyl8, x, y + 0.02, z, color(i % 2 ? 0x4f8f4a : 0x3b7a52), { sx: r, sy: 0.02, sz: r, ry: i, shade: null });
+    if (i % 3 === 0) add('lantern', S.ico1, place(x, y + 0.09, z, 0.18, 0.13, 0.18), new THREE.Color(1.6, 0.55, 0.85));
   }
 
   // ---------- matériaux et maillages ----------
@@ -1005,7 +1065,7 @@ export function buildWorld(map, quality, renderer) {
     scene.add(lag);
   }
 
-  const waterMat = map.water?.length && new THREE.MeshStandardMaterial({ color: 0x02080a, emissive: 0x0a2c34, roughness: 0.14, normalMap: surface('waves').normalMap, normalScale: new THREE.Vector2(2, 2), envMapIntensity: 0.3, transparent: true, opacity: 0.82, depthWrite: false });
+  const waterMat = map.water?.length && new THREE.MeshStandardMaterial({ color: 0x04161c, emissive: 0x0e3f4e, roughness: 0.1, normalMap: surface('waves').normalMap, normalScale: new THREE.Vector2(2, 2), envMapIntensity: 0.7, transparent: true, opacity: 0.82, depthWrite: false });
   // Bassins et canaux : une seule surface par morceau, on marche au fond
   for (const [x0, z0, x1, z1, y] of map.water ?? []) {
     const w = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), waterMat);

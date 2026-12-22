@@ -242,11 +242,17 @@ export class FpsGame {
     const scored = list.map((s) => {
       let d = foes.length ? Math.min(...foes.map((e) => len(sub(e.pos, s)))) : 50 * Math.random();
       if (this.usedSpawns?.has(s)) d -= 100;
+      if (foes.some((e) => this.inSight(s, e.pos))) d -= 45; // jamais sous les yeux d'un adversaire s'il y a mieux
       return { s, d: d + Math.random() * 6 };
     }).sort((x, y) => y.d - x.d);
     const s = scored[0].s;
     this.usedSpawns?.add(s);
     return s;
+  }
+
+  inSight(a, b) {
+    const o = [a[0], a[1] + PLAYER.eye, a[2]], v = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = len(v) || 1;
+    return rayMap(this.map, o, v.map((x) => x / L), L).t >= L - 0.3;
   }
 
   spawn(p, first = false) {

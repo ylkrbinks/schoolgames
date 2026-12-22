@@ -12,7 +12,7 @@ const BASE = {
   crate: [0xc79a6c, 'wood'], barrels: [0x8a5a35, 'wood'], post: [0x6b4a2b, 'wood'], plank: [0x9a6a43, 'wood'],
   ledge: [0xb5aea2, 'plain'], rail: [0x6b7480, 'plain'], step: [0xc4a888, 'blocks'], slab: [0xa39d93, 'plain'], roof: [0xa98a6c, 'plaster'],
   concrete: [0xa8a39a, 'plain'], stone: [0xb5a68e, 'blocks'], jar: [0xc8693f, 'plain'], cart: [0x9a6a43, 'wood'], stall: [0x9a6a43, 'wood'],
-  planter: [0xb0583a, 'plain'], pave: [0xa79a8c, 'pavers'], wall: [0xb79a7a, 'blocks'], c1: [0x3f7f8c, 'metal'],
+  planter: [0xb0583a, 'plain'], pave: [0xa79a8c, 'pavers'], wall: [0xb79a7a, 'blocks'], c1: [0x3f7f8c, 'metal'], pillar: [0xb5a68e, 'blocks'],
   stuccoA: [0xe6bf94, 'plaster'], stuccoB: [0xc99a70, 'blocks'], stuccoC: [0xb87a5c, 'plaster'], brick: [0xb08670, 'brick'], sand: [0xc9a678, 'sand'],
 };
 const WIN = { windows: [0xc3c9d2, 'win'], winB: [0xc99f86, 'win'], winC: [0x8fa9c8, 'win'], winD: [0xaebf98, 'win'] };
@@ -20,7 +20,7 @@ const BLUE = { sky: [0x0a1534, 0x33456f, 0x1a2338], fog: 0x1e2a48 };
 
 export const LOOKS = {
   souk: { ...BLUE, pal: { dom: 0xe6bf94, sec: 0xb9573a, sec2: 0x2a7d8c, acc: 0x35c4b4 }, mat: { tile: [0x86a6a4, 'zellige'] }, wet: ['sand'], far: 'desert' },
-  citadelle: { sky: [0x0b1230, 0x3b4168, 0x1b2034], fog: 0x222a47, pal: { dom: 0xb5a68e, sec: 0x8a7a66, sec2: 0x9c3b34, acc: 0xe0a33a }, mat: { stone: [0xa89c88, 'blocks'], wall: [0x9a8c78, 'blocks'] }, wet: ['pave'], far: 'desert' },
+  citadelle: { sky: [0x0b1230, 0x3b4168, 0x1b2034], fog: 0x222a47, pal: { dom: 0xb5a68e, sec: 0x8a7a66, sec2: 0x9c3b34, acc: 0xe0a33a }, mat: { stone: [0xa89c88, 'blocks'], wall: [0x9a8c78, 'blocks'], donjon: [0xa89c88, 'blocks'] }, wet: ['pave'], far: 'desert' },
   entrepots: { sky: [0x0a1730, 0x35506c, 0x182636], fog: 0x1f3044, pal: { dom: 0xa85f48, sec: 0x3f7f8c, sec2: 0xb9573a, acc: 0xffb52e }, mat: { ...WIN, asphalt: [0x6a6f7a, 'asphalt'] }, wet: ['asphalt'], far: 'city' },
   cour: { ...BLUE, pal: { dom: 0xe6bf94, sec: 0xa85f48, sec2: 0x2f7d6a, acc: 0xffb52e }, mat: {}, wet: ['pave'], far: 'desert' },
   skatepark: {

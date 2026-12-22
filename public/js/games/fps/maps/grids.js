@@ -103,19 +103,27 @@ export function fromGrid(half, style) {
   return { cell: CELL, water, bounds: [-hx + CELL, -hz + CELL, hx - CELL, hz - CELL], boxes, pickups, spawns: { a: start.a, b: start.A, ffa: [...start.a, ...start.A, ...start.x] } };
 }
 
-const SOUK = { ground: 'sand', plat: 'step', deck: 'step', bridge: 'plank', low: 'stuccoB', solid: { '#': ['stuccoA', 6.2], '%': ['stuccoB', 7.4], '=': ['stuccoC', 5.4] } };
-const FORT = { ground: 'pave', plat: 'step', deck: 'stone', bridge: 'plank', low: 'stone', solid: { '#': ['stone', 6.4], '%': ['wall', 8], '=': ['stuccoA', 5.4] } };
-const QUAI = { ground: 'asphalt', plat: 'concrete', deck: 'concrete', bridge: 'plank', low: 'concrete', solid: { '#': ['brick', 6.6], '%': ['winB', 9], '=': ['c1', 5.2] } };
-const COUR = { ground: 'pave', plat: 'step', deck: 'step', bridge: 'plank', low: 'stuccoA', solid: { '#': ['stuccoA', 6], '%': ['brick', 7], '=': ['stuccoC', 5.4] } };
-const NEIGE = { ground: 'snow', plat: 'plank', deck: 'plank', bridge: 'plank', low: 'log', solid: { '#': ['log', 6], '%': ['rock', 8], '=': ['stone', 5] } };
-const RUINE = { ground: 'grass', plat: 'step', deck: 'step', bridge: 'plank', low: 'mossy', solid: { '#': ['mossy', 6], '%': ['stone', 7.6], '=': ['stone', 5] } };
+const SOUK = { ground: 'sand', plat: 'step', deck: 'step', bridge: 'plank', low: 'stuccoB', solid: { '#': ['stuccoA', 6.2], '%': ['stuccoB', 7.4], '=': ['stuccoC', 5.4] },
+  extra: [[-1.5, 5.4, -11.1, 1.5, 17, -8.1, 'minaret']] };
+const FORT = { ground: 'pave', plat: 'step', deck: 'stone', bridge: 'plank', low: 'stone', solid: { '#': ['stone', 6.4], '%': ['wall', 8], '=': ['stone', 4.4] },
+  extra: [[-2.4, 6.4, -2.4, 2.4, 15, 2.4, 'donjon']] };
+const QUAI = { ground: 'asphalt', plat: 'concrete', deck: 'concrete', bridge: 'plank', low: 'concrete', solid: { '#': ['brick', 6.6], '%': ['winB', 9], '=': ['c1', 5.2] },
+  extra: [[-4.4, 6.6, -9.2, -0.4, 14, -5.2, 'citerne']] };
+const COUR = { ground: 'pave', plat: 'step', deck: 'step', bridge: 'plank', low: 'stuccoA', solid: { '#': ['stuccoA', 6], '%': ['brick', 7], '=': ['stuccoC', 5.4] },
+  extra: [[4.8, 6, -9.6, 9.6, 10.5, -4.8, 'coupole']] };
+const NEIGE = { ground: 'snow', plat: 'plank', deck: 'plank', bridge: 'plank', low: 'log', solid: { '#': ['log', 6], '%': ['rock', 8], '=': ['stone', 5] },
+  extra: [[5.4, 6, -9, 9, 11, -5.4, 'beffroi']] };
+const RUINE = { ground: 'grass', plat: 'step', deck: 'step', bridge: 'plank', low: 'mossy', solid: { '#': ['mossy', 6], '%': ['stone', 7.6], '=': ['stone', 5] },
+  extra: [[0.6, 6, -9, 4.2, 14, -5.4, 'idol']] };
 
-// Blocs en plus, posés au centre de la carte (repère visible de partout) : quatre pieds, et le corps hors de portée.
+// `extra` : un repère unique par carte, visible de loin et hors de portée. Sur les nouvelles cartes il est au centre,
+// sur les autres il est posé sur un toit d'un seul côté : on sait ainsi toujours de quel côté on est.
+// Blocs en plus au centre : quatre pieds, et le corps hors de portée.
 const legs = (at, w, y0, y1, m) => [-1, 1].flatMap((a) => [-1, 1].map((b) => [a * at - w / 2, y0, b * at - w / 2, a * at + w / 2, y1, b * at + w / 2, m]));
 const JAPON = { ground: 'gravier', plat: 'dalle', deck: 'dalle', bridge: 'plank', low: 'laque', depth: 0.45, bed: 'galets', solid: { '#': ['blanc', 5.2], '%': ['enceinte', 5.8], '=': ['treillis', 4.3] },
-  extra: [[-6.6, 5.3, -6.6, 6.6, 18, 6.6, 'pagode']] };
+  extra: [[-6.6, 5.3, -6.6, 6.6, 18, 6.6, 'pagode'], [-6.6, 4.6, -6.6, 6.6, 5.3, -5.4, 'laque'], [-6.6, 4.6, 5.4, 6.6, 5.3, 6.6, 'laque']] };
 const VENISE = { ground: 'dallage', plat: 'marbre', deck: 'marbre', bridge: 'marbre', low: 'marbre', bed: 'quai', solid: { '#': ['facade', 7], '%': ['facade', 8], '=': ['arcade', 4.6] },
-  extra: [...legs(2.75, 0.7, 0, 5.4, 'marbre'), [-1.15, -1.2, -1.15, 1.15, 5.4, 1.15, 'marbre'], [-3.2, 5.4, -3.2, 3.2, 21, 3.2, 'horloge']] };
+  extra: [...legs(2.71, 0.7, 0, 5.4, 'marbre'), [-1.15, -1.2, -1.15, 1.15, 5.4, 1.15, 'marbre'], [-3.2, 5.4, -3.2, 3.2, 21, 3.2, 'horloge']] };
 const FOIRE = { ground: 'planches', plat: 'estrade', deck: 'estrade', bridge: 'estrade', low: 'barriere', solid: { '#': ['toileR', 5.4], '%': ['palissade', 5.6], '=': ['toileB', 4.4], M: ['manege', 4.4] },
   extra: [[-7, 4.4, -7, 7, 8, 7, 'chapiteau']] };
 
@@ -133,25 +141,24 @@ export const GRID_MAPS = [
       '%.##.##.C..##.==...##...C.oo.%',
       '%....####.###C==...###..c.##.%',
       '%C...##uu<......C..#.C....w..%',
-      '%.######y#.......C#oo...c.w..%',
-      '%..xo+UUUUUUBBBBBB####...#...%',
+      '%.#o####y#.......C#oo...c.w..%',
+      '%..xo+UUUUUUBPBBBB####...#...%',
     ], SOUK),
   },
   {
     id: 'citadelle', name: 'Citadelle', size: 'moyenne', theme: 'desert', modes: ['equipes', 'ffa'],
     ...fromGrid([
-      '%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%',
-      '%aaa.###UUUUUUU(<..#UUUUUUU..xC%',
-      '%aa...ooCC...C.....#U....n.....%',
-      '%a.C.####........###U.C..^.....%',
-      '%....#####f####o####oo##...##..%',
-      '%.#####C......C..CC.....C.##.###',
-      '%.....#.>>uuuuC...o.C.##...#...%',
-      '%.....o....uu.###.#...##...o...%',
-      '%.CC#####C.##.#...#.##.#####CC.%',
-      '%##o##.C...##..>)U##.....###.#.%',
-      '%........###.....UU#.........#.%',
-      '%..x..#+....##.BBUUB.#..C......%',
+      '%%%%%%%%%%%%%%%%%%%%%%%%%%%%',
+      '%aaa.##UUUUUUU(<..##......x%',
+      '%aa..oo......U....oo..P....%',
+      '%a.P.##..C...U..P.##.....P.%',
+      '%....####o####f####..##o####',
+      '%o#o##.......CP...P.P...#..%',
+      '%..o...P..>>uuu##....=..o..%',
+      '%..o......##uuu..===P=..#.P%',
+      '%P.#..C...#.y....P...=.##..%',
+      '%..#..##..#.UUUU......P.f..%',
+      '%..f.+##....U##U....P...#..%',
     ], FORT),
   },
   {
@@ -162,12 +169,12 @@ export const GRID_MAPS = [
       '%aa..o.........U....oo...C.%',
       '%a.C.#.C...==..U..C.###....%',
       '%....#.....==.......#.#...##',
-      '%==.###o#####f##.####.##o###',
-      '%==......C......C...o....C.%',
+      '%=..###o#####f##.####.##o###',
+      '%=.......C......C...o....C.%',
       '%..C.####...##.....###.==..%',
       '%....#..u<..##.==...##.==..%',
       '%.##.o.Cn...C..==..........%',
-      '%Cx..#+.UUUUBBBBC###.C.##.C%',
+      '%.x..#+.UUUUBBBBC###.C.##.C%',
     ], QUAI),
   },
   {
@@ -175,10 +182,10 @@ export const GRID_MAPS = [
     ...fromGrid([
       '%%%%%%%%%%%%%%%%%%%%',
       '%a..##......##UUU(<%',
-      '%..Coo...C..oo..U..%',
+      '%...oo...C..oo..U..%',
       '%...##......##.C.C.%',
       '%..###f##.####....x%',
-      '%.C.........##.##.##',
+      '%...........##.##.##',
       '%.C.#..>)UUU..C.oo.%',
     ], COUR),
   },
@@ -187,12 +194,12 @@ export const GRID_MAPS = [
     ...fromGrid([
       '%%%%%%%%%%%%%%%%%%%%%%%%%%%%',
       '%aaa..###.C.C.####...UUU(<.%',
-      '%aa...###.....oo...C.UUU...%',
-      '%a...Coo...##.##.C.....C...%',
+      '%aa...oooP.C.Poo...C.UUU...%',
+      '%a....oo...##.##.C.....C...%',
       '%.C##.###.c##.####....C..x.%',
-      '%..##.###....C..##.C.#######',
-      '%#.o...C..>>uuu.ooC..##....%',
-      '%#.##.###.CCuuu.##...ooC...%',
+      '%..##.###.......##.C.##o####',
+      '%#.o...C..>>uuu.oo...##....%',
+      '%#..#.###.CCuuu.##...ooC...%',
       '%..##.#....#y##.##..C##..C.%',
       '%.c...f....#UU#..b...##....%',
       '%.x.##..C.+#UUBB..##....#..%',
@@ -219,7 +226,7 @@ export const GRID_MAPS = [
       '%%%%%%%%%%%%%%%%%%%%%%%%%%%%',
       '%x......##.....#UUU(<..##..%',
       '%...t...oo..t..#UUU....ooP.%',
-      '%.......##.===.oo===.t.##..%',
+      '%.......##.===.oo.==.t.##..%',
       '%##o#...##f#####..P....P...%',
       '%...#..P#....P...===...##o##',
       '%...#...o.P..WWWW.=....#...%',
@@ -234,14 +241,14 @@ export const GRID_MAPS = [
     ...fromGrid([
       '%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%',
       '%x....##....#..WW..#BBBBB#...%',
-      '%.....oo..P.o..WW==oBBBBBo...%',
+      '%.....oo..P.o..WW=ooBBBBBo...%',
       '%..P..##....#.>HH<.#P.n.P#...%',
       '%.....##.####.=WW..#..^..o...%',
       '%##o####.#....=WW}=..P..##o##%',
       '%...o....P....{WW==##........%',
       '%...#..##....=WWW==oo...P....%',
       '%aa=#=.oo..P.=WW.=w##....#####',
-      '%aa=...##.P..=WW.....===.#...%',
+      '%aa....##.P..=WW.....===.#...%',
       '%..=...#.w=..>HH<..P...P.o...%',
     ], VENISE),
   },
@@ -252,7 +259,7 @@ export const GRID_MAPS = [
       '%x.....#UUUUU(<..#....##...%',
       '%..=...#UUUUU.===o..P.oo...%',
       '%..=...o.........#....##.P.%',
-      '%..=...##==oo==###....##...%',
+      '%..=...##==oo==#o#....##...%',
       '%##o##.#....P.P...P....##o##',
       '%...#..o......=..===...#...%',
       '%..P#.P#...=w.=..w.....o.P.%',

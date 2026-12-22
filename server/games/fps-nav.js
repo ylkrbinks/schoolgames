@@ -49,7 +49,9 @@ function buildNav(map) {
   // Liens : on va du nœud a au nœud b voisin si le corps passe le long du trajet, à la hauteur du plus haut des deux.
   const pass = (a, b) => {
     const y = Math.max(a.y, b.y) + 0.05;
-    for (const t of [0.25, 0.5, 0.75, 1]) if (!fits(a.x + (b.x - a.x) * t, y, a.z + (b.z - a.z) * t)) return false;
+    // un essai tous les 30 cm au plus : plus espacés, on passerait à travers un parapet
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.3);
+    for (let k = 1; k <= n; k++) if (!fits(a.x + ((b.x - a.x) * k) / n, y, a.z + ((b.z - a.z) * k) / n)) return false;
     return true;
   };
   // Voisins jusqu'à 2 cases : on franchit ainsi un rebord où l'on ne tient pas debout (bord de quai, muret).
@@ -64,7 +66,7 @@ function buildNav(map) {
       a.e.push([b, dy > 0.5]);
     }
   }
-  return { nodes, cells, nodeAt: (p) => nodeAt(cells, CELL, x0, z0, p), path: (a, b) => astar(nodes, a, b) };
+  return { nodes, cells, nodeAt: (p) => nodeAt(cells, CELL, x0, z0, p), path: (a, b, lane) => astar(nodes, a, b, lane) };
 }
 
 // Nœud sous une position : celui de la case, au plus haut sous les pieds (sinon dans une case voisine).
@@ -82,7 +84,8 @@ function nodeAt(cells, CELL, x0, z0, p) {
 }
 
 // A* (tas binaire). Renvoie la liste des nœuds de a (exclu) à b (inclus), ou null.
-function astar(nodes, a, b) {
+// lane (numéro) : préfère certains quartiers à d'autres, pour que les ordinateurs ne prennent pas tous le même chemin.
+function astar(nodes, a, b, lane = 0) {
   if (!a || !b) return null;
   const N = nodes.length;
   if (!nodes.g || nodes.g.length !== N) { nodes.g = new Float64Array(N); nodes.from = new Int32Array(N); nodes.stamp = new Uint32Array(N); nodes.gen = 0; }
@@ -106,7 +109,8 @@ function astar(nodes, a, b) {
     }
     const gn = G[n.i];
     for (const [m, jump] of n.e) {
-      const c = gn + Math.hypot(m.x - n.x, m.y - n.y, m.z - n.z) + (jump ? 1.5 : 0);
+      const k = lane ? 1 + 1.4 * Math.abs(Math.sin(lane * 7.3 + Math.floor(m.x / 7) * 12.9 + Math.floor(m.z / 7) * 78.2 + (m.y > 1 ? 5 : 0))) : 1;
+      const c = gn + Math.hypot(m.x - n.x, m.y - n.y, m.z - n.z) * k + (jump ? 1.5 : 0);
       if (stamp[m.i] !== gen || c < G[m.i]) {
         stamp[m.i] = gen; G[m.i] = c; from[m.i] = n.i;
         push(c + Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z), m);
