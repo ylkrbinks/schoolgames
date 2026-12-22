@@ -6,7 +6,7 @@
 // Le même personnage conduit les karts de Turbo (cheveux, coiffes, motifs : attire.js).
 // Les pieds sont en y = 0, le personnage regarde vers -z (comme la caméra).
 import * as THREE from '../../../vendor/three.min.js';
-import { RoundedBoxGeometry } from '../../../vendor/three-addons.js';
+import { RoundedBoxGeometry, mergeGeometries } from '../../../vendor/three-addons.js';
 import { CLASSES } from './shared.js';
 import { BUILDERS } from './guns.js';
 import { sanitizeLook, lookStyle } from './skins.js';
@@ -17,27 +17,71 @@ export const TEAM_COLORS = [0xff4d5e, 0x4c8bff];
 export const FFA_COLORS = [0xff4d5e, 0x4c8bff, 0x3ccf6e, 0xffc23d, 0xb46bff, 0xff8a3d, 0x3de0e0, 0xff6bc8];
 export const playerColor = (team, color) => (team >= 0 ? TEAM_COLORS[team] : FFA_COLORS[color % FFA_COLORS.length]);
 
-function nameSprite(name, color) {
+const ALLY_BLUE = '#7fd4ff';
+// Adversaire : étiquette sombre. Allié (ally) : pseudo bleu clair et flèche, visibles à travers les murs.
+function nameSprite(name, color, ally = false) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
   const g = c.getContext('2d');
   g.font = '700 32px Archivo, system-ui, sans-serif';
   const label = name.toUpperCase();
   const w = Math.min(240, g.measureText(label).width + 34);
-  g.fillStyle = 'rgba(8,10,18,0.72)';
-  g.beginPath(); g.roundRect(128 - w / 2, 10, w, 44, 6); g.fill();
-  g.fillStyle = '#' + color.toString(16).padStart(6, '0');
-  g.fillRect(128 - w / 2, 50, w, 4);
-  g.fillStyle = '#fff';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(label, 128, 32);
+  if (ally) {
+    g.font = '700 26px Archivo, system-ui, sans-serif';
+    g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,10,18,0.85)';
+    g.fillStyle = ALLY_BLUE;
+    g.strokeText(label, 128, 18, 240); g.fillText(label, 128, 18, 240);
+    g.beginPath(); g.moveTo(114, 40); g.lineTo(142, 40); g.lineTo(128, 58); g.closePath(); g.stroke(); g.fill();
+  } else {
+    g.fillStyle = 'rgba(8,10,18,0.72)';
+    g.beginPath(); g.roundRect(128 - w / 2, 10, w, 44, 6); g.fill();
+    g.fillStyle = '#' + color.toString(16).padStart(6, '0');
+    g.fillRect(128 - w / 2, 50, w, 4);
+    g.fillStyle = '#fff';
+    g.fillText(label, 128, 32);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, transparent: true }));
-  s.scale.set(1.2, 0.3, 1);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: !ally, sizeAttenuation: !ally, depthWrite: false, transparent: true }));
+  if (ally) { s.scale.set(0.18, 0.045, 1); s.center.set(0.5, 0.2); } // même taille à l'écran, de près comme de loin
+  else s.scale.set(1.2, 0.3, 1);
   s.renderOrder = 10;
   return s;
+}
+
+// Contour des adversaires : une coque retournée, gonflée d'une épaisseur constante à l'écran (px, pour une image de
+// 720 lignes). Une ligne sombre puis une claire : l'une des deux tranche toujours sur le décor.
+const hullMat = (color, px, behind) => {
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, fog: false });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.hull = { value: new THREE.Vector2((2 * px) / 720, behind) };
+    s.vertexShader = 'uniform vec2 hull;\n' + s.vertexShader
+      .replace('#include <begin_vertex>', 'float hd = max(3.0, -(modelViewMatrix * vec4(position, 1.0)).z);\nvec3 transformed = position + normal * hull.x * hd / projectionMatrix[1][1];')
+      // la ligne claire passe derrière le corps : elle n'entoure que la silhouette, pas chaque membre
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 hb = projectionMatrix * (mvPosition - vec4(0.0, 0.0, hull.y, 0.0));\ngl_Position.z = hb.z / hb.w * gl_Position.w;');
+  };
+  return m;
+};
+// Coque d'un membre : un pavé à 8 coins par bloc, tous réunis en un seul dessin.
+function hullGeometry(bone, meshes) {
+  bone.updateWorldMatrix(true, true);
+  const inv = bone.matrixWorld.clone().invert(), rot = new THREE.Matrix4();
+  return mergeGeometries(meshes.map((m) => {
+    m.geometry.computeBoundingBox();
+    const b = m.geometry.boundingBox, size = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3());
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    g.deleteAttribute('uv');
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    for (let i = 0; i < pos.count; i++) nor.setXYZ(i, Math.sign(pos.getX(i)), Math.sign(pos.getY(i)), Math.sign(pos.getZ(i)));
+    const mtx = inv.clone().multiply(m.matrixWorld);
+    pos.applyMatrix4(new THREE.Matrix4().makeScale(size.x, size.y, size.z).setPosition(mid)).applyMatrix4(mtx);
+    rot.extractRotation(mtx);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < nor.count; i++) { v.fromBufferAttribute(nor, i).applyMatrix4(rot); nor.setXYZ(i, v.x, v.y, v.z); }
+    return g;
+  }));
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -84,6 +128,9 @@ export function createAvatar(color, name, lookIn) {
   const mats = [team, teamDark, skin, pants, shoes, stripe, glove, white, dark, olive, tan, gold, glass, face, hairMat, eyeMat];
   const attireMats = { team, teamDark, white, dark, olive, tan, gold, glass, hair: hairMat };
   let look = sanitizeLook(lookIn);
+  let foe = false; // adversaire de l'Arène : contour (voir setFoe)
+  const hulls = new Map(); // membre -> [coque sombre, coque claire]
+  let hullMats = null;
 
   const box = (parent, w, hh, d, mat, x, y, z, r = 0.02) => {
     const m = new THREE.Mesh(r ? rbox(w, hh, d, r) : new THREE.BoxGeometry(w, hh, d), mat);
@@ -148,8 +195,26 @@ export function createAvatar(color, name, lookIn) {
     for (const g of [acc, hairG]) for (const m of [...g.children]) { g.remove(m); m.geometry.dispose(); }
     buildHair(hairG, hat, attireMats, box);
     buildHatParts(acc, hat, attireMats, box);
+    outline(head);
   }
   buildHat();
+
+  // ---------- contour (adversaires de l'Arène seulement, voir setFoe) ----------
+  function outline(bone) {
+    if (!foe) return;
+    hullMats ??= [hullMat(0x0b0d14, 1.5, 0), hullMat(0xffffff, 2.6, 0.4)];
+    for (const h of hulls.get(bone) ?? []) { bone.remove(h); h.geometry.dispose(); }
+    const parts = [];
+    const walk = (o) => { if (o.userData.gun || o.userData.hull || !o.visible) return; if (o.isMesh && o.material !== face && o.material !== eyeMat) parts.push(o); o.children.forEach(walk); };
+    bone.children.forEach(walk);
+    const geo = hullGeometry(bone, parts);
+    hulls.set(bone, hullMats.map((m) => {
+      const h = new THREE.Mesh(geo, m);
+      h.userData.hull = true;
+      bone.add(h);
+      return h;
+    }));
+  }
 
   // Arme + bras (reconstruits quand l'arme change)
   const armsGroup = new THREE.Group();
@@ -200,6 +265,7 @@ export function createAvatar(color, name, lookIn) {
     // Main gauche : sous le garde-main, sur la crosse du pistolet, ou le long du corps (couteau).
     const left = gun.fore ? gun.fore.clone().multiplyScalar(GUN_SCALE).add(gun.group.position) : wi === 3 ? handR.clone().add(V(-0.08, -0.03, 0.03)) : V(-0.42, -0.62, -0.05);
     arm(shoulderL, left, true);
+    outline(armsGroup);
   }
   setWeapon(0);
 
@@ -232,9 +298,15 @@ export function createAvatar(color, name, lookIn) {
   }
   applyLook();
 
-  const tag = nameSprite(name, color);
-  tag.position.set(0, 2.15, 0);
-  root.add(tag);
+  let tag;
+  function setTag(ally) {
+    const old = tag;
+    tag = nameSprite(name, color, ally);
+    tag.position.set(0, 2.15, 0);
+    if (old) { tag.position.copy(old.position); tag.visible = old.visible; root.remove(old); old.material.map.dispose(); old.material.dispose(); }
+    root.add(tag);
+  }
+  setTag(false);
 
   // ---------- élimination : le personnage éclate en cubes ----------
   const bits = [];
@@ -242,7 +314,7 @@ export function createAvatar(color, name, lookIn) {
   function burst() {
     body.updateMatrixWorld(true);
     const parts = [];
-    body.traverse((o) => { if (o.isMesh && !o.parent.userData.gun && !o.userData.gun && o.material !== face && o.material !== eyeMat) parts.push(o); });
+    body.traverse((o) => { if (o.isMesh && !o.parent.userData.gun && !o.userData.gun && !o.userData.hull && o.material !== face && o.material !== eyeMat) parts.push(o); });
     const p = new THREE.Vector3();
     for (let i = 0; i < 26; i++) {
       const src = parts[(i * 7) % parts.length];
@@ -322,6 +394,16 @@ export function createAvatar(color, name, lookIn) {
       armsGroup.rotation.z = -Math.sin(swing * Math.PI) * 0.3;
       tag.position.y = 2.15 - (LEG - hipY) - TORSO * (1 - ts);
     },
+    // Adversaire : contour. Allié : repère bleu clair au-dessus de la tête, pas de contour.
+    setFoe(on) {
+      if (foe !== on) {
+        foe = on;
+        for (const [bone, hs] of hulls) for (const h of hs) { bone.remove(h); h.geometry.dispose(); }
+        hulls.clear();
+        for (const bone of [head, torso, armsGroup, ...legs]) outline(bone);
+      }
+      setTag(!on);
+    },
     setCrouch(on) { crouchTarget = on ? 1 : 0; },
     setLook(l) { look = sanitizeLook(l); applyLook(); },
     // Couleur de la veste (aperçu de l'écran Personnage).
@@ -339,12 +421,14 @@ export function createAvatar(color, name, lookIn) {
     },
     setProtected(on) {
       for (const m of mats) { m.transparent = on; m.opacity = on ? 0.45 : 1; }
+      for (const hs of hulls.values()) for (const h of hs) h.visible = !on; // sinon la coque se voit à travers le corps
     },
     dispose() {
       clearBits();
       bitGeo.dispose();
       root.traverse((o) => { o.geometry?.dispose(); });
       mats.forEach((m) => m.dispose());
+      hullMats?.forEach((m) => m.dispose());
       tag.material.map.dispose();
       tag.material.dispose();
     },

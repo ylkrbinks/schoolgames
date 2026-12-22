@@ -117,4 +117,8 @@ export function matLook(look, name) {
   if (TEAM[name]) return [TEAM[name], 'plain'];
   return look.mat[name] || BASE[name] || [look.pal.dom, 'plain'];
 }
+// Effet d'un impact de balle : étincelles sur le métal, éclats sur le bois et les plantes, poussière sur le reste.
+const METAL = /^(rail|railing|acunit|dumpster|bus|van|car\d*|cart|lamp|bin|hydrant|wagon.*|locker|cabinet|vending|ticketm|drum|generator|transformer|console|barrier|validator|grate|hatch|fridge|c[1-4])$/;
+const WOOD = /^(crate.*|barrels|plank|post|log|deck|hut|thatch|boat|trunk|stall|bench|table|desk|counter|roofRed|bush|pine|ctree|bigtree|booth.*|kiosk)$/;
+export const surfaceKind = (m) => (METAL.test(m) ? 'metal' : WOOD.test(m) ? 'wood' : 'dust');
 export const TEAM_COLORS = TEAM;

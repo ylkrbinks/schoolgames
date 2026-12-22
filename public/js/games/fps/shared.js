@@ -857,7 +857,7 @@ export function rayMap(map, o, d, maxT = Infinity) {
   let best = { t: Infinity, n: null };
   for (const b of map.boxes) {
     const r = rayBox(o, d, b, Math.min(maxT, best.t));
-    if (r.t < best.t) best = r;
+    if (r.t < best.t) { best = r; best.m = b[6]; } // m : matériau touché
   }
   return best;
 }

@@ -929,13 +929,13 @@ export function buildWorld(map, quality, renderer) {
 }
 
 // Petite texture ronde floue (flash du tir, étincelles).
-export function glowTexture(inner = 'rgba(255,240,180,1)', outer = 'rgba(255,140,0,0)') {
+export function glowTexture(inner = 'rgba(255,240,180,1)', outer = 'rgba(255,140,0,0)', mid = 'rgba(255,200,80,0.8)') {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d');
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grd.addColorStop(0, inner);
-  grd.addColorStop(0.35, 'rgba(255,200,80,0.8)');
+  grd.addColorStop(0.35, mid);
   grd.addColorStop(1, outer);
   g.fillStyle = grd;
   g.fillRect(0, 0, 64, 64);

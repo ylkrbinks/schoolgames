@@ -405,12 +405,13 @@ export const BUILDERS = [buildRifle, buildSniper, buildSmg, buildPistol, buildKn
 // Position de chaque arme dans la vue (repère de la caméra) : hanche, distance de visée, échelle, orientation.
 export const VIEWMODEL = {
   // hip : position de l'arme à la hanche (repère caméra) ; les mains doivent rester visibles en bas à droite
-  ar: { hip: [0.1, -0.092, -0.25], adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
-  sniper: { hip: [0.1, -0.096, -0.27], adsDist: 0.12, scale: 0.85, rotY: 0.05, rotZ: 0.03 },
-  smg: { hip: [0.1, -0.1, -0.29], adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
-  pistol: { hip: [0.1, -0.08, -0.42], adsDist: 0.3, scale: 0.92, rotY: 0.3, rotZ: 0.05 },
+  // hipScale : taille à la hanche (l'arme cache moins l'écran), elle reprend sa taille en visant
+  ar: { hip: [0.113, -0.103, -0.25], hipScale: 0.76, adsDist: 0.24, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
+  sniper: { hip: [0.116, -0.11, -0.27], hipScale: 0.74, adsDist: 0.12, scale: 0.85, rotY: 0.05, rotZ: 0.03 },
+  smg: { hip: [0.1, -0.1, -0.29], hipScale: 0.88, adsDist: 0.2, scale: 1, rotY: 0.07, rotZ: 0.03 },
+  pistol: { hip: [0.105, -0.085, -0.42], hipScale: 0.88, adsDist: 0.3, scale: 0.92, rotY: 0.3, rotZ: 0.05 },
   knife: { hip: [0.15, -0.075, -0.42], adsDist: 0.3, scale: 1, rotY: 1.35, rotX: 0, rotZ: -0.06 }, // couteau classique : lame vers la gauche, poing fermé, avant-bras vers le bas
-  shotgun: { hip: [0.1, -0.092, -0.25], adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
+  shotgun: { hip: [0.113, -0.103, -0.25], hipScale: 0.76, adsDist: 0.26, scale: 0.95, rotY: 0.06, rotZ: 0.03 },
 };
 
 // ---------- bras (vue à la première personne) ----------
@@ -457,8 +458,9 @@ function placeHand(spec, left) {
 
 export function buildArms(gun, teamColor) {
   const g = new THREE.Group();
-  const band = new THREE.MeshStandardMaterial({ color: teamColor ?? 0x3060c0, roughness: 0.8 });
-  const cuff = new THREE.MeshStandardMaterial({ color: new THREE.Color(teamColor ?? 0x3060c0).multiplyScalar(0.55), roughness: 0.8 });
+  // Manche assombrie : la couleur vive attirait l'œil avant l'adversaire.
+  const sleeve = (k) => new THREE.MeshStandardMaterial({ color: new THREE.Color(teamColor ?? 0x3060c0).multiplyScalar(k), roughness: 0.8 });
+  const band = sleeve(0.2), cuff = sleeve(0.1);
   const arm = (spec, mirror, elbowOff) => {
     const h = placeHand(spec, mirror);
     g.add(h.group);
