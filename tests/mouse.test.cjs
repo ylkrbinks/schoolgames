@@ -53,7 +53,8 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
     await B.evaluate(() => { const f = window.__fps; f.keys.f = true; setInterval(() => { f.me.yaw += 0.3; f.keys.jump = Math.random() < 0.3; }, 200); });
     await A.waitForTimeout(1000);
 
-    // 1 + 2 : balayage linéaire déterministe, 5 comptes par image pendant 240 images.
+    // 1 + 2 : balayage linéaire déterministe, 5 comptes par image pendant 120 images (pas plus : sur une
+    // machine lente, l'échauffement de 30 s finirait au milieu et la réapparition tournerait la vue).
     const lin = await A.evaluate(async () => {
       const f = window.__fps;
       f.perf.reset();
@@ -66,7 +67,7 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
         const tick = () => {
           // valeur affichée à cette image (la caméra lit me.yaw à chaque image)
           if (n > 0) { out.steps.push(prev - f.me.yaw); prev = f.me.yaw; }
-          if (n++ >= 240) return res();
+          if (n++ >= 120) return res();
           t += 8; f.feedMouse(2, 0, t); t += 8; f.feedMouse(3, 0, t);
           requestAnimationFrame(tick);
         };
@@ -79,7 +80,7 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
     });
     const bad = lin.steps.filter((d) => Math.abs(d - lin.expected) > 1e-9).length;
     check(bad === 0, `vue linéaire : ${lin.steps.length} images, toutes tournent exactement de ${(lin.expected * 1000).toFixed(2)} mrad (écarts : ${bad})`);
-    check(Math.abs((lin.start - lin.end) - 240 * lin.expected) < 1e-7, 'rotation totale = déplacement total × sensibilité (aucun mouvement perdu)');
+    check(Math.abs((lin.start - lin.end) - 120 * lin.expected) < 1e-7, 'rotation totale = déplacement total × sensibilité (aucun mouvement perdu)');
     check(lin.stats.angleCorrections === 0, `aucune correction d'angle venue du serveur (${lin.stats.angleCorrections})`);
     check(lin.stats.posCorrections === 0, `aucune correction de position venue du serveur (${lin.stats.posCorrections})`);
 

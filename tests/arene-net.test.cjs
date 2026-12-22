@@ -69,6 +69,7 @@ const LAG = `(() => {
         window.__lag.rtt = rtt; window.__lag.jit = rtt / 5;
         await new Promise((res) => setTimeout(res, 600));
         f.perf.reset();
+        f.me.yaw = Math.atan2(f.me.pos[0], f.me.pos[2]); // vers le centre de la carte : on ne court pas dans un mur
         let path = 0, last = [...f.me.pos];
         // course, sauts, glissades, virages pendant 4 s
         const t0 = performance.now();

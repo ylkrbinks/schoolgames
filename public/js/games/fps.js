@@ -325,7 +325,7 @@ export default {
     let spect = null; // coéquipier regardé quand on est éliminé (en manches)
     const keys = {};
     let firing = false; // clic gauche maintenu
-    let fireQueued = false; // un clic (armes semi-automatiques)
+    let fireQueued = 0; // heure du dernier clic pas encore tiré (armes semi-automatiques), 0 : aucun
     let firing2 = false; // clic droit : viser
     let locked = false;
     let phase = 'countdown';
@@ -536,12 +536,16 @@ export default {
 
     const BOLT_MS = 650; // réarmement du sniper : la lunette se baisse un instant
     const PUMP_MS = 380; // coup de pompe
+    const CLICK_MS = 150; // un clic fait trop tôt est oublié après ce délai (sinon il part tout seul bien plus tard)
     function tryFire(now) {
       const w = W();
       const heavy = !!(w.melee && firing2 && !firing);
       const want = heavy || (w.auto ? firing || fireQueued : fireQueued);
-      if (!want || !locked || !me.alive || (phase !== 'play' && phase !== 'warmup') || now < me.nextShot || now < me.switchEnd) return;
-      fireQueued = false;
+      if (!want || !locked || !me.alive || (phase !== 'play' && phase !== 'warmup') || now < me.nextShot || now < me.switchEnd) {
+        if (now - fireQueued > CLICK_MS) fireQueued = 0;
+        return;
+      }
+      fireQueued = 0;
       if (me.reloadEnd) {
         // Pompe : tirer interrompt le rechargement cartouche par cartouche (s'il reste au moins une cartouche).
         if (!(w.reload?.interruptible && me.ammo[me.weapon] > 0)) return;
@@ -550,7 +554,8 @@ export default {
       if (!w.melee && me.ammo[me.weapon] <= 0) { playKit('dry'); if (COMMON.autoReload) startReload(now); return; }
       stopInspect();
       if (!w.melee) me.ammo[me.weapon] -= 1;
-      me.nextShot = now + (heavy ? w.heavyDelay : w.fireDelay);
+      // On repart de l'heure prévue du tir (pas de l'image où il part) : la cadence ne dépend plus des images/s.
+      me.nextShot = (now - me.nextShot < 50 ? me.nextShot : now) + (heavy ? w.heavyDelay : w.fireDelay);
       if (w.melee) {
         // Le coup part au moment où la lame passe (taille : hitAt 0,08 s, estoc : 0,3 s). Les tailles alternent de côté.
         const atk = heavy ? w.attacks.stab : w.attacks.slash;
@@ -589,6 +594,7 @@ export default {
         ...(w.melee ? {} : { s: seed, c: cone }),
         ...(heavy ? { h: 1 } : {}), ...(me.slideT > 0 ? { sl: 1 } : {}), ...(!me.grounded ? { air: 1 } : {}),
       });
+      me.protectUntil = 0; // tirer met fin à la protection (le serveur fait pareil)
 
       // Effet local immédiat (le serveur confirme les touches).
       if (w.melee) {
@@ -1310,7 +1316,7 @@ export default {
         for (const b of [go, opts, quit]) b.dataset.sfx = 'tick';
         wrap.append(go, opts, quit);
         const code = document.getElementById('game-code')?.textContent;
-        wrap.append(el('p', 'f-hint', `${code ? `Code ${code} · ` : ''}Échap pour reprendre`));
+        if (code) wrap.append(el('p', 'f-hint', `Code ${code}`));
         if (isTouch) wrap.append(el('p', 'warn', 'Ce jeu se joue sur ordinateur, avec un clavier et une souris.'));
         menuBox.append(wrap);
         return;
@@ -1916,7 +1922,7 @@ export default {
           const text = d.team === null ? 'Égalité' : mine ? 'Manche gagnée !' : 'Manche perdue';
           const who = d.team === null ? '' : mode === 'duel' ? `${teamLabel(d.team)} remporte` : `Les ${TEAM_NAMES[d.team]} remportent`;
           roundMsg = { text, cls: d.team === null ? '' : mine ? 'win' : 'lose', sub: d.last ? 'Fin de la partie…' : d.team !== null ? `${who} la manche ${d.round}` : 'Personne ne marque' };
-          firing = fireQueued = false;
+          firing = false; fireQueued = 0;
           break;
         }
         case 'ack': if (d.s === me.seq && pred && me.alive) onAck(d); break;
@@ -1953,7 +1959,7 @@ export default {
           if (!world) break;
           const r = remotes.get(d.id);
           const w = WEAPONS[d.w] ?? WEAPONS[0];
-          if (r) { r.setWeapon(d.w); r.fire(w.melee); }
+          if (r) { r.setWeapon(d.w); r.fire(w.melee); r.protectUntil = 0; }
           const ends = (d.es ?? (d.e ? [d.e] : [])).map((e) => new THREE.Vector3(...e));
           if (!ends.length) break;
           const from = !w.melee ? (r ? r.muzzleWorld() : new THREE.Vector3(...d.o)) : null;
@@ -1988,7 +1994,7 @@ export default {
             stopInspect();
             me.killer = d.killer && d.killer !== api.me ? info.get(d.killer)?.name ?? '' : '';
             showDeath(d);
-            firing = fireQueued = false;
+            firing = false; fireQueued = 0;
           } else {
             const r = remotes.get(d.victim);
             if (r) { r.alive = false; r.powerEnd = 0; r.setDead(true); }
@@ -2010,7 +2016,7 @@ export default {
           stopSpectate();
           deathBox.classList.add('hidden');
           showEnd(d);
-          firing = fireQueued = false;
+          firing = false; fireQueued = 0;
           if (document.pointerLockElement === canvas) document.exitPointerLock();
           renderMenu();
           break;
@@ -2471,7 +2477,7 @@ export default {
     };
     const onMouseDown = (e) => {
       if (!locked) return;
-      if (e.button === 0) { firing = true; fireQueued = true; }
+      if (e.button === 0) { firing = true; fireQueued = performance.now(); }
       if (e.button === 2) firing2 = true;
     };
     const onMouseUp = (e) => {
@@ -2496,7 +2502,7 @@ export default {
       resetMouse();
       if (locked) mouse.skipNext(); // le navigateur envoie parfois un grand déplacement juste après la capture
       menu.classList.toggle('hidden', locked);
-      if (!locked) { firing = firing2 = fireQueued = false; for (const k in keys) keys[k] = false; }
+      if (!locked) { firing = firing2 = false; fireQueued = 0; for (const k in keys) keys[k] = false; }
       renderMenu();
     };
     canvas.addEventListener('click', () => { if (!locked && phase !== 'over') lock(); });
@@ -2509,7 +2515,7 @@ export default {
     document.addEventListener('contextmenu', onContext);
     document.addEventListener('pointerlockchange', onLockChange);
     window.addEventListener('wheel', onWheel, { passive: false });
-    const onBlur = () => { firing = firing2 = fireQueued = false; for (const k in keys) keys[k] = false; };
+    const onBlur = () => { firing = firing2 = false; fireQueued = 0; for (const k in keys) keys[k] = false; };
     window.addEventListener('blur', onBlur);
 
     function resize() {
@@ -2531,7 +2537,7 @@ export default {
         me, remotes, keys, lock, camera, perf, openMenu, chooseClass, selectSlot, startInspect, settings, views,
         scene: () => world.scene, rayMap: (o, d) => rayMap(map, o, d), teleport: (p) => { sendInputs(); api.send({ a: 'tp', p }); resetSim(me, p); pred.reset(); me.prev = null; }, // serveur lancé avec FPS_TEST=1 seulement
         get mode() { return mode; }, get spect() { return spect; }, get teamRounds() { return teamRounds; },
-        setFiring: (v) => { firing = v; if (v) fireQueued = true; }, setAds: (v) => { firing2 = v; },
+        setFiring: (v) => { firing = v; if (v) fireQueued = performance.now(); }, setAds: (v) => { firing2 = v; },
         look: (dx, dy) => { mouseDX += dx; mouseDY += dy; },
         feedMouse, applyLook: () => applyLook(performance.now()),
         step: (n = 1) => { for (let i = 0; i < n; i++) physics(FIXED_DT); },
@@ -2575,6 +2581,7 @@ export default {
         roomEnv.dispose();
         pmrem.dispose();
         renderer.dispose();
+        audio?.close();
       },
     };
   },

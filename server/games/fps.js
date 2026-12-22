@@ -14,6 +14,7 @@ import { BOT_LEVELS, botProfile, thinkBot } from './fps-bots.js';
 
 const SNAP_MS = 50; // 20 envois par seconde
 const HISTORY_MS = 1000;
+const SHOT_SLACK_MS = 100; // avance tolérée sur la cadence (gigue réseau, images lentes)
 const MAX_REWIND_MS = 400;
 // Le tireur voit les autres REMOTE_DELAY_MS derrière le dernier instantané reçu, lui-même âgé de ~SNAP_MS/2 en moyenne.
 const INTERP_MS = REMOTE_DELAY_MS + 35;
@@ -81,8 +82,8 @@ export class FpsGame {
         lastHurt: 0,
         seq: 0, // numéro de vie (ignore les positions d'une vie précédente)
         history: [],
-        lastShot: 0,
         lastShotBy: {},
+        freeAt: {}, // heure à partir de laquelle chaque arme peut retirer
         protectUntil: 0,
         rtt: bot ? 0 : 100,
         lastMove: 0,
@@ -310,6 +311,7 @@ export class FpsGame {
     p.seq += 1;
     p.crouch = false;
     p.lastShotBy = {};
+    p.freeAt = {};
     p.history = [{ t: Date.now(), pos: [...p.pos], crouch: false, yaw: p.yaw }];
     const protect = first ? 0 : RULES.protectMs;
     p.protectUntil = Date.now() + protect;
@@ -423,15 +425,18 @@ export class FpsGame {
       // L'arme doit être sortie (marge de moitié pour le réseau).
       if (d.w === p.weapon && now - (p.weaponAt ?? 0) < w.drawMs * 0.5) return;
       const heavy = !!(d.h && w.melee); // couteau : estoc (clic droit), sinon taille
-      if (now - (p.lastShotBy[d.w] ?? 0) < (heavy ? w.heavyDelay : w.fireDelay) * 0.8 || now - p.lastShot < 50) return;
+      // Cadence : chaque tir réserve son délai, si bien que la moyenne ne dépasse jamais celle de l'arme.
+      const start = now - (w.melee ? (heavy ? w.attacks.stab : w.attacks.slash).hitAt * 1000 : 0); // couteau : début du geste
+      if (start < (p.freeAt[d.w] ?? 0) - SHOT_SLACK_MS) return;
       if (!Array.isArray(d.o) || !Array.isArray(d.d) || !d.o.every(finite) || !d.d.every(finite)) return;
       const dl = len(d.d);
       if (dl < 0.5) return;
       const dir = d.d.map((v) => v / dl);
       const eye = [p.pos[0], p.pos[1] + (p.crouch ? PLAYER.crouchEye : PLAYER.eye), p.pos[2]];
       if (len(sub(d.o, eye)) > 2.5) return; // le tir doit partir des yeux du joueur
-      p.lastShot = now;
+      p.freeAt[d.w] = Math.max(start, p.freeAt[d.w] ?? 0) + (heavy ? w.heavyDelay : w.fireDelay);
       p.lastShotBy[d.w] = now;
+      p.protectUntil = 0; // tirer met fin à la protection d'apparition
       p.weapon = d.w;
       // Dispersion : le client envoie la graine et le rayon du cône ; le serveur retrouve les mêmes balles / plombs.
       // Le cône ne peut pas être plus serré que celui de l'arme en visée (pas de tir parfait truqué).
