@@ -1,118 +1,94 @@
 /* =====================================================================
-   ARÈNE — HUD en jeu : épuré, transparent, il laisse la place au jeu.
-   Pas de gros panneaux : du texte lisible (ombre portée), des fonds en
-   fondu très légers, des coupes un peu irrégulières.
+   ARÈNE — HUD en jeu : même écriture que le Turbo. Chiffres larges et fins,
+   sans cadre ni fond ; une ombre portée les détache du décor.
    Réglages : --hud-k (taille) et --hud-a (opacité), posés sur .f-hud.
+   --u : un pixel de la maquette (1600 × 900) ; tout suit la taille de l'écran.
+   La couleur ne sert qu'à prévenir : vie basse, chargeur bas, bonus, fin du temps.
    ===================================================================== */
 
 .game-fps .f-hud {
-  --hud-k: 1; --hud-a: 1; --shade: rgba(5, 5, 6, 0.5);
-  --ts: 0 2px 0 rgba(0, 0, 0, 0.75), 0 0 6px rgba(0, 0, 0, 0.45);
+  --hud-k: 1; --hud-a: 1; --u: max(0.62px, min(100vw / 1600, 100vh / 900)); --m: calc(46 * var(--u));
+  --ts: 0 0 2px rgba(0, 0, 0, 0.55), 0 2px 5px rgba(0, 0, 0, 0.55), 0 0 22px rgba(0, 0, 0, 0.45);
   font-family: var(--font-body);
 }
-.game-fps .f-health, .game-fps .f-ammo, .game-fps .f-top, .game-fps .f-feed, .game-fps .f-net { opacity: var(--hud-a); scale: var(--hud-k); }
+.game-fps .f-health, .game-fps .f-ammo, .game-fps .f-top, .game-fps .f-feed, .game-fps .f-net {
+  position: absolute; opacity: var(--hud-a); scale: var(--hud-k); color: #fff;
+  font-stretch: 125%; font-weight: 500; font-variant-numeric: tabular-nums; text-shadow: var(--ts);
+}
+.game-fps .f-health > b, .game-fps .f-ammo > b { font-weight: 380; line-height: 0.72; letter-spacing: -0.04em; transition: color 0.15s; }
+
+/* coins à peine assombris : les chiffres restent lisibles sur un sol clair */
+.game-fps .f-hud::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: var(--hud-a);
+  background: radial-gradient(ellipse 34% 40% at 0 100%, rgba(8, 10, 20, 0.42), transparent), radial-gradient(ellipse 30% 38% at 100% 100%, rgba(8, 10, 20, 0.42), transparent),
+    radial-gradient(ellipse 26% 20% at 50% 0, rgba(8, 10, 20, 0.3), transparent); }
 
 /* ---------- vie (bas gauche) ---------- */
-.game-fps .f-health {
-  --hc: hsl(var(--hue, 130) 80% 55%); --hc-l: hsl(var(--hue, 130) 95% 70%);
-  position: absolute; left: 18px; bottom: 16px; transform-origin: bottom left;
-  display: flex; align-items: center; gap: 8px; padding: 6px 34px 6px 10px; isolation: isolate;
-}
-/* fond en fondu, coupé de travers (sur un calque à part pour ne pas couper les bonus au-dessus) */
-.game-fps .f-health::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, var(--shade), transparent); clip-path: polygon(0 6%, 100% 0, 93% 100%, 0 100%); }
-.game-fps .f-health .heart { display: grid; place-items: center; color: var(--hc); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.8)); }
-.game-fps .f-health .heart svg { width: 20px; height: 20px; }
-.game-fps .f-health .heart svg path { fill: currentColor; fill-opacity: 1; stroke: none; }
-.game-fps .f-health > b { min-width: 2.1ch; font-family: var(--font-display); font-weight: 400; font-size: 2.1rem; line-height: 1; color: #fff; text-shadow: var(--ts); font-variant-numeric: tabular-nums; }
-.game-fps .f-health .bar { position: relative; width: 140px; height: 7px; transform: skewX(-24deg); background: rgba(255, 255, 255, 0.16); clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%); }
-.game-fps .f-health .bar i { display: block; height: 100%; transform: none; /* sinon le scaleX(0,5) de « .bar > i » (ui-tokens.css) divise la vie par deux */ background: linear-gradient(90deg, var(--hc), var(--hc-l)); transition: width 0.2s ease-out; }
-/* moins de 25 % : ça clignote */
-.game-fps .f-health.crit > b, .game-fps .f-health.crit .bar, .game-fps .f-health.crit .heart { animation: hud-blink 0.45s steps(2, jump-none) infinite alternate; }
-@keyframes hud-blink { to { opacity: 0.3; } }
-
-/* bonus en cours : juste du texte coloré au-dessus */
-.game-fps .f-buffs { position: absolute; left: 10px; bottom: calc(100% - 2px); display: flex; gap: 10px; }
-.game-fps .f-buffs span { font-weight: 800; font-size: 0.68rem; letter-spacing: 1px; text-shadow: var(--ts); white-space: nowrap; }
-.game-fps .f-buffs .armor { color: var(--blue-l); }
-.game-fps .f-buffs .power { color: #e0a8ff; animation: hud-blink 0.8s ease-in-out infinite alternate; }
+.game-fps .f-health { left: var(--m); bottom: calc(42 * var(--u)); transform-origin: bottom left; }
+.game-fps .f-health > b { display: block; font-size: calc(84 * var(--u)); }
+.game-fps .f-health .bar { width: calc(250 * var(--u)); height: calc(4 * var(--u)); margin-top: calc(24 * var(--u)); background: rgba(255, 255, 255, 0.34); box-shadow: 0 0 calc(5 * var(--u)) rgba(0, 0, 0, 0.55); }
+.game-fps .f-health .bar i { display: block; height: 100%; transform: none; /* sinon le scaleX(0,5) de « .bar > i » (ui-tokens.css) divise la vie par deux */ background: #fff; transition: width 0.2s ease-out; }
+.game-fps .f-health.crit > b { color: #ff8078; }
+.game-fps .f-health.crit .bar i { background: #ff5a4a; }
+/* bonus en cours, au-dessus */
+.game-fps .f-buffs { display: flex; gap: calc(20 * var(--u)); margin-bottom: calc(22 * var(--u)); font-size: max(11px, calc(17 * var(--u))); line-height: 1; white-space: nowrap; }
+.game-fps .f-buffs .armor { color: #9fd0ff; }
+.game-fps .f-buffs .power { color: #e2b8ff; }
 .game-fps .f-buffs .hidden { display: none; }
 
-/* ---------- munitions + emplacements (bas droite) ---------- */
-.game-fps .f-ammo { position: absolute; right: 18px; bottom: 16px; transform-origin: bottom right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.game-fps .f-ammo .box { display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 36px; background: linear-gradient(270deg, var(--shade), transparent); clip-path: polygon(7% 0, 100% 4%, 100% 100%, 0 100%); }
-.game-fps .f-ammo .art { width: 64px; height: 22px; color: #fff; opacity: 0.75; }
-.game-fps .f-ammo .art svg { width: 100%; height: 100%; }
-.game-fps .f-ammo .col { display: flex; flex-direction: column; align-items: flex-end; }
-.game-fps .f-ammo .wname { font-weight: 700; font-size: 0.62rem; letter-spacing: 1.4px; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); text-shadow: var(--ts); white-space: nowrap; }
-.game-fps .f-ammo .line { display: flex; align-items: baseline; gap: 4px; }
-.game-fps .f-ammo .line b { font-family: var(--font-display); font-weight: 400; font-size: 2.1rem; line-height: 1; color: #fff; text-shadow: var(--ts); font-variant-numeric: tabular-nums; }
-.game-fps .f-ammo .line span { font-family: var(--font-display); font-size: 0.95rem; color: rgba(255, 255, 255, 0.55); text-shadow: var(--ts); }
-.game-fps .f-ammo.low .line b { color: var(--accent); }
-.game-fps .f-ammo.empty .line b { color: var(--red); animation: hud-blink 0.4s steps(2, jump-none) infinite alternate; }
-.game-fps .f-ammo.melee .line b { font-size: 1.8rem; }
-
-/* emplacements : silhouettes discrètes, celle en main en clair avec un trait jaune */
-.game-fps .f-ammo .slots { display: flex; gap: 12px; margin-right: 8px; }
-.game-fps .f-ammo .slots span { position: relative; width: 50px; height: 20px; color: #fff; opacity: 0.32; transition: opacity 0.12s; }
-.game-fps .f-ammo .slots span svg { width: 100%; height: 100%; }
-.game-fps .f-ammo .slots kbd { position: absolute; left: -10px; top: -6px; font-family: var(--font-display); font-size: 0.75rem; color: #fff; text-shadow: var(--ts); }
-.game-fps .f-ammo .slots span.on { opacity: 1; }
-.game-fps .f-ammo .slots span.on::after { content: ''; position: absolute; left: 6%; right: 18%; bottom: -5px; height: 2px; background: var(--accent); transform: skewX(-30deg) rotate(-1.5deg); }
-.game-fps .f-ammo .slots span.on kbd { color: var(--accent); }
-
-/* contrôle contextuel (R : recharger…) */
-.game-fps .f-ammo .hint { display: flex; align-items: center; gap: 6px; margin-right: 8px; font-weight: 800; font-size: 0.7rem; letter-spacing: 1px; text-transform: uppercase; color: #fff; text-shadow: var(--ts); }
-.game-fps .f-ammo .hint:empty { display: none; }
-.game-fps .f-ammo .hint kbd { padding: 0 5px; background: var(--accent); color: var(--outline); font-family: var(--font-display); font-size: 0.72rem; line-height: 1.35; rotate: -4deg; border-radius: 3px 5px 2px 4px; }
-.game-fps .f-ammo .hint svg { width: 14px; height: 14px; color: var(--secondary-l); stroke-width: 3; animation: spin 0.9s linear infinite; }
+/* ---------- armes + balles du chargeur (bas droite) ---------- */
+.game-fps .f-ammo { right: var(--m); bottom: calc(42 * var(--u)); transform-origin: bottom right; display: flex; align-items: flex-end; gap: calc(26 * var(--u)); }
+.game-fps .f-ammo > b { min-width: 1.25ch; font-size: calc(104 * var(--u)); text-align: right; }
+.game-fps .f-ammo.low > b { color: #ffcf5c; }
+.game-fps .f-ammo.empty > b { color: #ff8078; }
+.game-fps .f-ammo.melee > b { display: none; }
+.game-fps .f-ammo .slots { display: flex; flex-direction: column; align-items: flex-end; gap: calc(9 * var(--u)); padding-right: calc(22 * var(--u)); border-right: calc(2 * var(--u)) solid rgba(255, 255, 255, 0.65); }
+.game-fps .f-ammo.melee .slots { padding-right: 0; border-right: 0; }
+.game-fps .f-ammo .slots span { width: calc(46 * var(--u)); height: calc(17 * var(--u)); opacity: 0.6; transition: opacity 0.12s, width 0.12s, height 0.12s; }
+.game-fps .f-ammo .slots span.on { width: calc(66 * var(--u)); height: calc(25 * var(--u)); opacity: 1; }
+.game-fps .f-ammo .slots svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65)); }
+/* recharger : au-dessus, seulement quand il faut */
+.game-fps .f-ammo .hint { position: absolute; right: 0; bottom: calc(100% + 22 * var(--u)); display: flex; align-items: center; gap: 0.6em; font-size: max(11px, calc(17 * var(--u))); line-height: 1; white-space: nowrap; }
+.game-fps .f-ammo .hint kbd { padding: 0; border: 0; background: none; box-shadow: none; color: #ffcf5c; font: inherit; font-weight: 700; }
+.game-fps .f-ammo .hint svg { width: 1.1em; height: 1.1em; animation: spin 0.9s linear infinite; }
 
 /* ---------- scores + chrono (haut centre) ---------- */
-.game-fps .f-top { position: absolute; top: 10px; left: 50%; translate: -50% 0; transform-origin: top center; display: flex; align-items: center; }
+.game-fps .f-top { top: calc(30 * var(--u)); left: 50%; translate: -50% 0; transform-origin: top center; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; }
 .game-fps .f-top.hidden { display: none; }
-.game-fps .f-score { --tc: #5b44a8; position: relative; isolation: isolate; height: 34px; min-width: 130px; padding: 0 16px; display: flex; align-items: center; gap: 10px; color: #fff; }
-.game-fps .f-score::before { content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--tc) 62%, transparent); }
-.game-fps .f-score.a { justify-content: flex-end; }
-.game-fps .f-score.a::before { clip-path: polygon(9% 0, 100% 0, 100% 100%, 0 96%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tc) 70%, transparent) 40%); }
-.game-fps .f-score.b { flex-direction: row-reverse; justify-content: flex-end; }
-.game-fps .f-score.b::before { clip-path: polygon(0 0, 92% 3%, 100% 100%, 0 100%); background: linear-gradient(270deg, transparent, color-mix(in srgb, var(--tc) 70%, transparent) 40%); }
-.game-fps .f-score .txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.game-fps .f-score.b .txt { align-items: flex-end; }
-.game-fps .f-score .n { max-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 800; font-size: 0.66rem; letter-spacing: 1px; text-transform: uppercase; text-shadow: var(--ts); }
-.game-fps .f-top:not(.ffa) .f-score.mine .n::after { content: ' · toi'; color: var(--accent-l); }
-.game-fps .f-score > b { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; line-height: 1; text-shadow: var(--ts); }
-.game-fps .f-score .pips { display: flex; gap: 3px; }
-.game-fps .f-score.b .pips { flex-direction: row-reverse; }
-.game-fps .f-score .pips i { width: 7px; height: 4px; transform: skewX(-20deg); background: rgba(0, 0, 0, 0.4); }
-.game-fps .f-score .pips i.on { background: #fff; }
-.game-fps .f-score.empty .n { color: rgba(255, 255, 255, 0.6); }
-.game-fps .f-top.solo .f-score { display: none; }
-.game-fps .f-clock { min-width: 86px; padding: 3px 12px 4px; display: flex; flex-direction: column; align-items: center; background: rgba(5, 5, 6, 0.55); clip-path: polygon(0 0, 100% 0, 94% 100%, 5% 97%); }
-.game-fps .f-clock b { font-family: var(--font-display); font-weight: 400; font-size: 1.45rem; line-height: 1; color: #fff; text-shadow: var(--ts); font-variant-numeric: tabular-nums; }
-.game-fps .f-clock small { font-weight: 700; font-size: 0.56rem; letter-spacing: 1.3px; text-transform: uppercase; color: var(--accent-l); white-space: nowrap; }
-.game-fps .f-clock.low b { color: var(--red-l); }
+.game-fps .f-score { padding: 0 calc(26 * var(--u)); font-size: calc(54 * var(--u)); line-height: 0.72; font-weight: 380; letter-spacing: -0.02em; text-align: right; }
+.game-fps .f-score.b { text-align: left; }
+.game-fps .f-score::after { content: ''; display: block; width: calc(26 * var(--u)); height: calc(4 * var(--u)); margin-top: calc(11 * var(--u)); background: var(--tc, #fff); box-shadow: 0 0 calc(5 * var(--u)) rgba(0, 0, 0, 0.55); }
+.game-fps .f-score.a::after { margin-left: auto; }
+.game-fps .f-top.solo .f-score { visibility: hidden; }
+.game-fps .f-clock { display: grid; justify-items: center; gap: calc(9 * var(--u)); padding: calc(9 * var(--u)) calc(26 * var(--u)); border: solid rgba(255, 255, 255, 0.65); border-width: 0 calc(2 * var(--u)); }
+.game-fps .f-top.solo .f-clock { border: 0; }
+.game-fps .f-clock b { font-size: calc(24 * var(--u)); line-height: 0.85; font-weight: 500; }
+.game-fps .f-clock small { font-size: max(10px, calc(14 * var(--u))); line-height: 1; white-space: nowrap; }
+.game-fps .f-clock small:empty { display: none; }
+.game-fps .f-clock.low b { color: #ff8078; }
 
 /* ---------- fil des éliminations (haut droite) ---------- */
-.game-fps .f-feed { position: absolute; top: 12px; right: 14px; transform-origin: top right; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.game-fps .f-feed .row {
-  display: flex; align-items: center; gap: 7px; padding: 2px 10px 2px 30px;
-  background: linear-gradient(270deg, var(--shade) 55%, transparent);
-  font-weight: 700; font-size: 0.8rem; text-shadow: var(--ts);
-  animation: hud-feed 0.3s ease-out; transition: opacity 0.5s;
-}
-.game-fps .f-feed .row b { max-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.game-fps .f-feed .gun { display: grid; place-items: center; color: #fff; opacity: 0.85; }
-.game-fps .f-feed .gun svg { width: 38px; height: 13px; }
-.game-fps .f-feed .hs { display: grid; place-items: center; color: var(--red-l); }
-.game-fps .f-feed .hs svg { width: 14px; height: 14px; stroke-width: 2.8; }
-.game-fps .f-feed .txt { font-weight: 600; font-size: 0.74rem; color: rgba(255, 255, 255, 0.7); }
-.game-fps .f-feed .row.mine { box-shadow: inset -3px 0 0 var(--accent); background: linear-gradient(270deg, rgba(60, 36, 4, 0.6) 55%, transparent); }
-.game-fps .f-feed .row.mine.dead { box-shadow: inset -3px 0 0 var(--red); background: linear-gradient(270deg, rgba(70, 8, 20, 0.6) 55%, transparent); }
+.game-fps .f-feed { top: calc(30 * var(--u)); right: var(--m); transform-origin: top right; display: flex; flex-direction: column; align-items: flex-end; gap: calc(11 * var(--u)); font-size: max(11px, calc(17 * var(--u))); font-stretch: 112%; line-height: 1; }
+.game-fps .f-feed .row { display: flex; align-items: center; gap: calc(11 * var(--u)); opacity: 0.88; animation: hud-feed 0.25s ease-out; transition: opacity 0.5s; }
+/* couleur du joueur très éclaircie : on distingue les équipes sans perdre la lecture sur un ciel clair */
+.game-fps .f-feed .row b { max-width: 9em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-block: 0.2em; margin-block: -0.2em; font-weight: 500; color: color-mix(in srgb, var(--c, #fff) 38%, #fff); }
+.game-fps .f-feed .gun svg { display: block; width: calc(42 * var(--u)); height: calc(15 * var(--u)); filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65)); }
+.game-fps .f-feed .hs { color: #ff8078; }
+.game-fps .f-feed .hs svg { display: block; width: 1em; height: 1em; stroke-width: 2.8; }
+.game-fps .f-feed .row.mine { opacity: 1; }
+.game-fps .f-feed .row.mine b { font-weight: 700; }
 .game-fps .f-feed .row.out { opacity: 0; }
-@keyframes hud-feed { from { opacity: 0; translate: 24px 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes hud-feed { from { opacity: 0; translate: 16px 0; } }
 
 /* ---------- images/s + ping (haut gauche, option) ---------- */
-.game-fps .f-net { position: absolute; top: 10px; left: 12px; transform-origin: top left; color: rgba(255, 255, 255, 0.6); font-weight: 700; font-size: 0.66rem; letter-spacing: 0.5px; text-shadow: var(--ts); font-variant-numeric: tabular-nums; }
+.game-fps .f-net { top: calc(30 * var(--u)); left: var(--m); transform-origin: top left; font-size: max(11px, calc(16 * var(--u))); font-stretch: 112%; line-height: 1; }
 .game-fps .f-net.hidden { display: none; }
+
+/* ---------- messages au milieu (manche, compte à rebours) ---------- */
+.game-fps .f-center { top: 24%; text-shadow: var(--ts); }
+.game-fps .f-center b { font-family: inherit; font-size: calc(110 * var(--u)); line-height: 1; font-weight: 380; font-stretch: 125%; letter-spacing: -0.04em; text-transform: none; }
+.game-fps .f-center b.win { color: #ffd76a; }
+.game-fps .f-center b.lose { color: #ff8078; }
+.game-fps .f-center span { margin-top: calc(12 * var(--u)); padding: 0; background: none; font-family: inherit; font-size: max(12px, calc(19 * var(--u))); font-weight: 500; font-stretch: 125%; letter-spacing: 0; text-transform: none; }
 
 /* ---------- repère de touche : blanc, rouge à la tête et à l'élimination ---------- */
 .game-fps .f-hit { --s: 13px; --c: #fff; position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
@@ -143,19 +119,14 @@
 /* ---------- messages au centre : +100 ÉLIMINATION, HEADSHOT, SÉRIE x3 ---------- */
 .game-fps .f-pops { position: absolute; left: 50%; top: 60%; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 1px; pointer-events: none; }
 .game-fps .f-pops .pop {
-  --c: var(--accent); display: flex; align-items: center; gap: 6px; color: #fff; text-shadow: var(--ts);
-  font-weight: 800; font-size: 0.78rem; letter-spacing: 1px; white-space: nowrap;
+  --c: #fff; display: flex; align-items: baseline; gap: 0.5em; color: #fff; text-shadow: var(--ts);
+  font-weight: 500; font-stretch: 125%; font-size: max(11px, calc(17 * var(--u))); white-space: nowrap;
   opacity: 0; animation: hud-pop 1.9s ease-out forwards;
 }
-.game-fps .f-pops .pop .ic { display: grid; place-items: center; color: var(--c); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.8)); }
-.game-fps .f-pops .pop .ic svg { width: 14px; height: 14px; stroke-width: 2.6; }
-.game-fps .f-pops .pop b { font-family: var(--font-display); font-weight: 400; font-size: 1rem; color: var(--c); }
-.game-fps .f-pops .pop.main { font-size: 1rem; rotate: -2deg; }
-.game-fps .f-pops .pop.main .ic svg { width: 18px; height: 18px; }
-.game-fps .f-pops .pop.main b { font-size: 1.45rem; }
-.game-fps .f-pops .pop.head { --c: #ff5a6b; }
-.game-fps .f-pops .pop.drift, .game-fps .f-pops .pop.air { --c: var(--secondary-l); }
-.game-fps .f-pops .pop.streak { --c: var(--pink-l); color: var(--pink-l); }
+.game-fps .f-pops .pop .ic { display: none; }
+.game-fps .f-pops .pop b { font-weight: 500; color: var(--c); }
+.game-fps .f-pops .pop.main { font-size: calc(22 * var(--u)); }
+.game-fps .f-pops .pop.head { --c: #ff8078; }
 @keyframes hud-pop {
   0% { opacity: 0; scale: 0.4; translate: 0 8px; }
   12% { opacity: 1; scale: 1.15; translate: 0 0; }
@@ -163,13 +134,6 @@
   32% { scale: 1; }
   82% { opacity: 1; translate: 0 0; }
   100% { opacity: 0; translate: 0 -12px; }
-}
-
-/* ---------- petits écrans ---------- */
-@media (max-width: 900px), (max-height: 560px) {
-  .game-fps .f-health, .game-fps .f-ammo, .game-fps .f-top, .game-fps .f-feed { scale: calc(var(--hud-k) * 0.82); }
-  .game-fps .f-health { left: 8px; bottom: 8px; }
-  .game-fps .f-ammo { right: 8px; bottom: 8px; }
 }
 
 /* =====================================================================

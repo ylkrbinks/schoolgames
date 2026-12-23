@@ -401,44 +401,45 @@ input:focus { border-color: var(--accent); }
 /* =========================================================
    Turbo (course 3D)
    ========================================================= */
-.game-course { position: relative; height: calc(100vh - 50px); height: calc(100dvh - 50px); overflow: hidden; background: #9cc7ef; user-select: none; }
+.game-course { position: relative; height: 100vh; height: 100dvh; overflow: hidden; background: #9cc7ef; user-select: none; }
 #game-root.game-course { flex: 0 0 auto; } /* la hauteur fixée ci-dessus compte, pas celle du canvas (sinon, en paysage sur téléphone, les boutons tactiles sortent de l’écran) */
 .t-canvas { display: block; width: 100%; height: 100%; }
-.t-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--display); color: #fff; }
-.t-tl { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; align-items: stretch; }
-.t-pos { background: #ffd23f; color: #2a1f00; border-radius: 18px; padding: 4px 16px 6px; box-shadow: 0 4px 0 #c99a12, 0 8px 18px rgba(0, 0, 0, 0.25); display: flex; align-items: baseline; }
-.t-pos b { font-size: 3rem; line-height: 1; font-weight: 700; }
-.t-pos sup { font-size: 1.2rem; font-weight: 700; margin-right: 4px; }
-.t-pos span { font-size: 1.3rem; font-weight: 600; opacity: 0.7; }
-.t-info { background: rgba(10, 11, 24, 0.72); border-radius: 18px; padding: 8px 16px; display: grid; align-content: center; gap: 2px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
-.t-info .lap { font-size: 1.25rem; font-weight: 700; }
-.t-info .time { font-size: 1rem; font-weight: 600; color: #cfd3ef; font-variant-numeric: tabular-nums; }
-.t-tr { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.t-mini { width: 150px; height: 150px; background: rgba(10, 11, 24, 0.55); border-radius: 18px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
-.t-rank { margin: 0; padding: 6px; list-style: none; background: rgba(10, 11, 24, 0.72); border-radius: 16px; min-width: 150px; font-size: 0.92rem; font-weight: 600; }
-.t-rank li { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 10px; }
-.t-rank li.me { background: rgba(255, 210, 63, 0.2); color: #ffd23f; }
-.t-rank .n { width: 14px; text-align: right; opacity: 0.7; }
-.t-rank i { width: 10px; height: 10px; border-radius: 3px; transform: rotate(45deg); flex: none; }
-.t-rank .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
-.t-speed { position: absolute; right: 18px; bottom: 16px; display: flex; align-items: baseline; gap: 6px; background: rgba(10, 11, 24, 0.72); border-radius: 18px; padding: 6px 18px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
-.t-speed b { font-size: 2.6rem; line-height: 1; font-weight: 700; min-width: 2.2ch; text-align: right; font-variant-numeric: tabular-nums; }
-.t-speed > span { font-size: 0.95rem; font-weight: 600; color: #cfd3ef; }
-.t-speed { flex-wrap: wrap; max-width: 220px; justify-content: flex-end; }
-.t-boost { flex-basis: 100%; display: flex; align-items: center; gap: 5px; margin-top: 4px; }
-.t-boost span { font: 700 0.75rem var(--head, sans-serif); letter-spacing: 0.08em; text-transform: uppercase; color: #cfd3ef; margin-right: 4px; }
-.t-boost i { flex: 1; height: 12px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-.t-boost i b { display: block; height: 100%; background: #6fd4ff; transform-origin: left; transform: scaleX(0); font-size: 0; min-width: 0; }
-.t-boost i.full b { background: #c8ff3d; }
-.t-boost.on i b { background: #ffffff; }
-.t-drift { flex-basis: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 4px; font: 700 0.95rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0; transform: translateY(4px); transition: opacity 0.15s, transform 0.15s; }
-.t-drift.on { opacity: 1; transform: none; color: #fff1b0; }
-.t-drift span { margin-right: 6px; }
-.t-drift i { width: 30px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-.t-drift i b { display: block; height: 100%; transform-origin: left; transform: scaleX(0); }
-.t-drift .c1 b { background: #4ade80; } .t-drift .c2 b { background: #ffd23f; } .t-drift .c3 b { background: #ff3b2f; }
-.t-drift.lv1 { color: #4ade80; } .t-drift.lv2 { color: #ffd23f; } .t-drift.lv3 { color: #ff5a4a; }
-.t-drift.lv3 i b { box-shadow: 0 0 8px #b26bff; }
+/* Interface en jeu : place et tour (bas gauche), carte (haut gauche), objet (haut droite), vitesse et boost (bas droite).
+   Chiffres larges et fins, sans cadre ; une ombre portée les détache du ciel comme de la route.
+   --u : un pixel de la maquette (1600 × 900) ; tout suit la taille de l'écran. */
+.t-hud {
+  --u: max(0.62px, min(100vw / 1600, 100vh / 900)); --m: calc(46 * var(--u));
+  --ts: 0 0 2px rgba(0, 0, 0, 0.55), 0 2px 5px rgba(0, 0, 0, 0.55), 0 0 22px rgba(0, 0, 0, 0.45);
+  position: absolute; inset: 0; pointer-events: none; color: #fff;
+  font-family: var(--font-body); font-stretch: 125%; font-weight: 500; font-variant-numeric: tabular-nums; text-shadow: var(--ts);
+}
+/* coins à peine assombris : les chiffres restent lisibles sur les lignes blanches et la neige */
+.t-hud::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 34% 40% at 0 100%, rgba(8, 10, 20, 0.42), transparent), radial-gradient(ellipse 30% 38% at 100% 100%, rgba(8, 10, 20, 0.42), transparent),
+    radial-gradient(ellipse 22% 34% at 0 0, rgba(8, 10, 20, 0.28), transparent); }
+.t-place { position: absolute; left: var(--m); bottom: calc(40 * var(--u)); display: flex; align-items: flex-end; gap: calc(26 * var(--u)); }
+.t-pos { display: flex; align-items: flex-start; transform-origin: left bottom; }
+.t-pos b { font-size: calc(138 * var(--u)); line-height: 0.72; font-weight: 380; letter-spacing: -0.04em; }
+.t-pos sup { margin-left: calc(10 * var(--u)); font-size: calc(38 * var(--u)); line-height: 0.75; font-weight: 420; }
+.t-info { display: grid; gap: calc(14 * var(--u)); padding: calc(3 * var(--u)) 0 0 calc(22 * var(--u)); border-left: calc(2 * var(--u)) solid rgba(255, 255, 255, 0.65); }
+.t-info span { font-size: calc(19 * var(--u)); line-height: 1; }
+.t-info b { font-size: calc(48 * var(--u)); line-height: 0.72; font-weight: 380; letter-spacing: -0.01em; }
+.t-place .time, .t-place .best, .t-place.chrono .t-pos { display: none; }
+.t-place.chrono .time { display: block; font-size: calc(92 * var(--u)); line-height: 0.72; font-weight: 380; letter-spacing: -0.04em; }
+.t-place.chrono .best { display: block; font-size: calc(19 * var(--u)); line-height: 1; }
+.t-mini { position: absolute; left: calc(40 * var(--u)); top: calc(34 * var(--u)); width: calc(172 * var(--u)); height: calc(172 * var(--u)); }
+.t-speed { position: absolute; right: var(--m); bottom: calc(40 * var(--u)); display: grid; grid-template-columns: auto auto; justify-content: end; align-items: end; column-gap: calc(12 * var(--u)); row-gap: calc(24 * var(--u)); width: calc(250 * var(--u)); }
+.t-speed > b { font-size: calc(96 * var(--u)); line-height: 0.72; font-weight: 380; letter-spacing: -0.04em; }
+.t-speed > span { font-size: calc(19 * var(--u)); line-height: 0.8; }
+/* une seule ligne sous la vitesse : la réserve de boost, ou les paliers du dérapage pendant qu'on dérape */
+.t-boost, .t-drift { grid-area: 2 / 1 / auto / span 2; display: flex; gap: calc(5 * var(--u)); transition: opacity 0.15s; }
+.t-boost i, .t-drift i { flex: 1; height: calc(4 * var(--u)); background: rgba(255, 255, 255, 0.34); box-shadow: 0 0 calc(5 * var(--u)) rgba(0, 0, 0, 0.55); }
+.t-boost i b, .t-drift i b { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(0); font-size: 0; }
+.t-boost.on i b { background: #6fd4ff; }
+.t-drift { opacity: 0; }
+.t-drift.on { opacity: 1; }
+.t-speed:has(.t-drift.on) .t-boost { opacity: 0; }
+.t-drift .c1 b { background: #4ade80; } .t-drift .c2 b { background: #ffd23f; } .t-drift .c3 b { background: #ff5a4a; }
 .t-debug { position: absolute; left: 14px; top: 96px; margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(10, 11, 24, 0.78); color: #d8ffe0; font: 500 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
 .t-tune { position: absolute; right: 12px; top: 62px; bottom: 118px; width: min(330px, calc(100% - 24px)); overflow: auto; display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: 14px; background: rgba(10, 11, 24, 0.94); color: #eef; pointer-events: auto; z-index: 4; font-size: 0.78rem; }
 .t-tune[hidden] { display: none; }
@@ -455,64 +456,42 @@ input:focus { border-color: var(--accent); }
 .t-tune .row .v { text-align: right; font-variant-numeric: tabular-nums; }
 .t-tune input[type=range] { width: 100%; padding: 0; margin: 0; height: 16px; border: 0; background: none; box-shadow: none; accent-color: #c8ff3d; }
 .t-tune .reset { justify-self: start; }
-.t-keys { position: absolute; left: 10px; bottom: 10px; background: rgba(10, 11, 24, 0.6); border-radius: 9px; padding: 6px 8px; display: grid; gap: 2px; font-size: 0.68rem; font-weight: 500; transition: transform 0.25s, opacity 0.25s; transform-origin: left bottom; }
-.t-keys .ttl { font: 700 0.64rem var(--head, sans-serif); letter-spacing: 0.1em; text-transform: uppercase; color: #c8ff3d; margin-bottom: 1px; }
-.t-keys .row { display: flex; align-items: center; gap: 6px; }
-.t-keys kbd { min-width: 40px; text-align: center; padding: 0 4px; border-radius: 4px; background: #f4f4f5; color: #111; font: 700 0.62rem var(--head, sans-serif); box-shadow: 0 1px 0 #9aa0aa; }
-.t-keys.intro { transform: scale(1.1); }
+/* commandes : au départ seulement (H les fait revenir), au milieu à gauche pour laisser la place et le tour visibles */
+.t-keys { position: absolute; left: var(--m); top: 50%; translate: 0 -50%; display: grid; grid-template-columns: auto auto; justify-content: start; gap: calc(9 * var(--u)) calc(16 * var(--u)); font-size: max(11px, calc(16 * var(--u))); font-stretch: 112%; transition: transform 0.25s, opacity 0.25s; }
+.t-keys .ttl { display: none; }
+.t-keys .row { display: contents; }
+.t-keys kbd { min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: #fff; font: inherit; font-weight: 700; text-align: right; }
 .t-keys.hidden { opacity: 0; transform: translateX(-20px); }
-.t-item { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; }
-.t-item .reel { width: 64px; height: 62px; border-radius: 14px; overflow: hidden; background: rgba(10, 11, 24, 0.75); border: 3px solid rgba(255, 255, 255, 0.35); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
-.t-item .strip { display: grid; }
-.t-item .strip i { display: grid; place-items: center; width: 58px; height: 56px; }
-.t-item .strip svg { width: 44px; height: 44px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
-.t-item b { font-size: 1rem; font-weight: 700; min-height: 1.2em; color: var(--c, #fff); text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
-.t-item small { display: none; font: 700 0.72rem var(--head, sans-serif); color: #111; background: #f4f4f5; border-radius: 4px; padding: 0 6px; }
-.t-item.rolling .reel { border-color: #fff; box-shadow: 0 0 18px rgba(255, 255, 255, 0.6); }
-.t-item.has .reel { border-color: var(--c, #fff); }
-.t-item.has small { display: inline-block; }
-.t-item.has small::before { content: 'Touche '; }
+.t-item { position: absolute; right: var(--m); top: calc(34 * var(--u)); display: flex; flex-direction: row-reverse; align-items: center; gap: calc(16 * var(--u)); }
+.t-item .reel { width: calc(92 * var(--u)); height: calc(92 * var(--u)); overflow: hidden; }
+.t-item .strip i { display: grid; place-items: center; height: calc(92 * var(--u)); }
+.t-item .strip svg { width: 88%; height: 88%; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); }
+.t-item b { font-size: calc(46 * var(--u)); line-height: 0.72; font-weight: 380; }
+.t-item.rolling .reel { -webkit-mask: linear-gradient(transparent, #000 25% 75%, transparent); mask: linear-gradient(transparent, #000 25% 75%, transparent); }
+.t-item.hot .reel { animation: t-hot 0.8s ease-in-out infinite; } /* pulsation douce (1,25 Hz), pas de clignotement */
+@keyframes t-hot { 50% { transform: scale(1.12); } }
 .t-fxc { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .t-flash { position: absolute; inset: 0; pointer-events: none; transition: box-shadow 0.3s; }
 .t-flash.on { box-shadow: inset 0 0 120px rgba(255, 210, 63, 0.55); }
 .t-flash.shield { box-shadow: inset 0 0 90px rgba(74, 222, 128, 0.45); }
-.t-item.bad .reel { background: rgba(70, 8, 16, 0.85); box-shadow: 0 0 18px rgba(255, 70, 70, 0.6); }
-.t-item.bad small { display: none; }
-.t-item.hot .reel { animation: t-hot 0.8s ease-in-out infinite; } /* pulsation douce (1,25 Hz), pas de clignotement */
-@keyframes t-hot { 50% { border-color: #fff; transform: scale(1.08); } }
 .t-ink { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
 .t-ink.on { opacity: 1; }
 .t-ink i { position: absolute; display: block; }
 .t-ink svg { width: 100%; height: 100%; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5)); }
 .t-touch button.item { background: rgba(255, 210, 63, 0.45); border-color: #ffd23f; }
 .t-touch button.boost { background: rgba(111, 212, 255, 0.45); border-color: #6fd4ff; }
-.t-big { position: absolute; left: 0; right: 0; top: 19vh; z-index: 3; padding: 0 4vw; text-align: center; pointer-events: none; }
-/* Gros texte : bandeau en flèche, compact et transparent (la course reste visible), chevrons qui avancent.
-   La couleur du message (--c) teinte le bandeau ; il glisse depuis la gauche. */
-.t-big b {
-  position: relative; isolation: isolate; display: inline-block; padding: 0.14em 1em 0.1em 1.55em; color: #fff;
-  font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 72%;
-  font-size: clamp(1.5rem, 3.3vw, 2.5rem); line-height: 1; text-transform: uppercase; letter-spacing: 0.01em;
-  -webkit-text-stroke: 0.07em #17122e; paint-order: stroke fill; text-shadow: 0.03em 0.05em 0 #17122e;
-  transform: skewX(-6deg); animation: t-big-in 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
-}
-.t-big b::before { content: ''; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(transparent 86%, rgba(23, 18, 46, 0.45) 86%), color-mix(in srgb, var(--c, #3d3570) 62%, transparent);
-  clip-path: polygon(0 0, calc(100% - 0.55em) 0, 100% 50%, calc(100% - 0.55em) 100%, 0 100%, 0.4em 50%); }
-.t-big b::after { content: ''; position: absolute; left: 0.45em; top: 24%; bottom: 24%; width: 0.75em; z-index: -1; background: rgba(255, 255, 255, 0.85);
-  clip-path: polygon(0 0, 22% 0, 52% 50%, 22% 100%, 0 100%, 30% 50%, 0 0, 48% 0, 78% 50%, 48% 100%, 70% 100%, 100% 50%, 70% 0, 48% 0);
-  animation: t-big-chev 0.6s ease-in-out infinite alternate; }
-.t-big.long b { font-size: clamp(1.25rem, 2.6vw, 2rem); }
-.t-big.hit b { animation: t-big-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both, t-big-shake 0.35s 0.2s; }
-.t-big.count b, .t-big.go b { font-size: clamp(2.6rem, 7vw, 5rem); padding-left: 1.3em; }
-.t-big.count b { --c: #ffd23f; animation-duration: 0.3s; }
-.t-big.go b { --c: #4ade80; }
-.t-big.warn b { --c: #ff6170; }
-@keyframes t-big-in { from { translate: -1.2em 0; opacity: 0; } }
-@keyframes t-big-chev { to { translate: 0.12em 0; } }
+.t-big { position: absolute; left: 0; right: 0; top: 13vh; z-index: 3; padding: 0 4vw; text-align: center; pointer-events: none; }
+/* Gros texte : même écriture que le reste de l'interface, sans bandeau ; la couleur (--c) ne sert que s'il y a un danger ou un départ */
+.t-big b { display: inline-block; font-size: calc(60 * var(--u)); line-height: 1; font-weight: 420; letter-spacing: -0.02em; animation: t-big-in 0.3s ease-out both; }
+.t-big.long b { font-size: calc(48 * var(--u)); }
+.t-big.count b, .t-big.go b { font-size: calc(170 * var(--u)); font-weight: 380; letter-spacing: -0.04em; }
+.t-big.go b { font-size: calc(110 * var(--u)); }
+.t-big.warn b { color: #ff8078; }
+.t-big.hit b { animation: t-big-in 0.3s ease-out both, t-big-shake 0.35s 0.2s; }
+@keyframes t-big-in { from { scale: 1.12; opacity: 0; } }
 @keyframes t-big-shake { 20% { translate: -0.08em 0; } 40% { translate: 0.07em 0; } 60% { translate: -0.04em 0; } 80% { translate: 0.02em 0; } }
-@media (prefers-reduced-motion: reduce) { .t-big b, .t-big b::after { animation: none !important; } }
-.t-big small { display: table; margin: 8px auto 0; font-size: 0.95rem; font-weight: 700; font-style: italic; color: #fff; background: rgba(23, 18, 46, 0.7); padding: 4px 14px; border-radius: 6px; transform: skewX(-6deg); }
+@media (prefers-reduced-motion: reduce) { .t-big b { animation: none !important; } }
+.t-big small { display: block; margin-top: calc(14 * var(--u)); font-size: max(12px, calc(20 * var(--u))); font-weight: 500; }
 .t-help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); background: rgba(10, 11, 24, 0.6); padding: 6px 14px; border-radius: 99px; font-size: 0.88rem; font-weight: 500; white-space: nowrap; }
 .t-touch { position: absolute; bottom: 16px; left: 0; right: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 16px; }
 .t-touch .grp { display: flex; gap: 12px; align-items: flex-end; }
@@ -523,10 +502,10 @@ input:focus { border-color: var(--accent); }
 @media (pointer: coarse) {
   .t-touch { display: flex; }
   .t-help, .t-keys { display: none; }
-  .t-speed { bottom: auto; top: 186px; right: 12px; padding: 4px 12px; }
-  .t-speed b { font-size: 1.6rem; }
-  .t-rank { display: none; }
-  .t-mini { width: 110px; height: 110px; }
+  .t-place { bottom: auto; top: calc(40 * var(--u)); left: calc(240 * var(--u)); }
+  .t-speed { bottom: auto; top: calc(160 * var(--u)); }
+  /* bouton pause : écran tactile seulement (au clavier, Échap ou P) */
+.t-pausebtn { display: none; position: absolute; left: 50%; top: 10px; translate: -50% 0; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
 }
 
 /* Téléphone en portrait (étroit) : les 6 boutons de droite sur 2 lignes (avant, « ▲ accélérer » sortait de l'écran),
@@ -538,17 +517,10 @@ input:focus { border-color: var(--accent); }
   .t-touch button { width: 64px; height: 64px; font-size: 1.4rem; border-radius: 18px; }
   .t-touch button.small, .t-touch button.gas { width: 58px; height: 54px; font-size: 0.85rem; border-radius: 16px; }
   .t-touch button.gas { font-size: 1.3rem; }
-  .t-speed { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px); right: 10px; padding: 3px 10px; max-width: 170px; }
-  .t-speed b { font-size: 1.35rem; }
-  .t-item { top: 92px; left: 12px; transform: none; justify-items: start; }
-  /* case réduite à 80 % d'un bloc : la roulette (course.js) défile par pas de 56 px, on garde donc ses tailles internes */
-  .t-item .reel { scale: 0.8; transform-origin: 0 0; margin: 0 -13px -12px 0; } /* « scale » se cumule avec la pulsation de la bombe (transform) */
 }
 
-/* téléphone en paysage : le compteur monte en haut, à gauche de la mini-carte, pour ne pas passer sous les boutons */
+/* téléphone en paysage */
 @media (pointer: coarse) and (max-height: 520px) and (orientation: landscape) {
-  .t-speed { top: 12px; bottom: auto; right: 134px; padding: 3px 10px; max-width: 170px; }
-  .t-speed b { font-size: 1.35rem; }
   .t-touch { bottom: max(10px, env(safe-area-inset-bottom)); }
 }
 
@@ -733,33 +705,21 @@ html.fps-on, html.fps-on body { overflow: hidden; overscroll-behavior: none; hei
 /* Arène : bonus en cours, bonus ramassé */
 @keyframes f-pulse { from { opacity: 1; } to { opacity: 0.55; } }
 
-/* Arène : panneau d'échauffement (règles du mode) */
-.f-warm { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); width: min(380px, 34vw); padding: 14px 16px; background: rgba(8, 10, 18, 0.72); border-left: 3px solid #ffb84d; border-radius: 4px; font-family: var(--hud); color: #e9edf5; pointer-events: none; }
-.f-warm .hd { font-size: 1.15rem; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #ffcf7a; }
-.f-warm .sub { margin-top: 2px; font-size: 0.85rem; opacity: 0.8; }
-.f-warm ul { margin: 10px 0 0; padding-left: 18px; font-size: 0.9rem; line-height: 1.35; }
-.f-warm li { margin: 4px 0; }
 
 /* Arène : menu pause minimal (gros bouton JOUER + raccourcis), dans le style du site */
 .f-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); color: var(--muted); font-weight: 600; font-size: 0.9rem; }
 .f-foot .f-quit { margin-left: auto; }
 /* Pendant l'Arène, pas de barre du haut : seulement le HUD (Quitter est dans les paramètres) */
-html.fps-on .game-bar { display: none; }
-/* Turbo en plein écran : pas de barre du haut (Échap quitte le plein écran et la fait revenir) */
-html.turbo-on:fullscreen .game-bar { display: none; }
-html.turbo-on:fullscreen .game-course { height: 100vh; height: 100dvh; }
+html.fps-on .game-bar, html.turbo-on .game-bar { display: none; } /* Turbo : Échap ouvre la pause, avec « Quitter la partie » */
 html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 
 /* Turbo : meilleur tour, aspiration, message de tour, spectateur, pause, vote du circuit */
-.t-info .best { font: 600 0.78rem var(--head, sans-serif); color: #c8ff3d; }
-.t-info .best:empty { display: none; }
-.t-pausebtn { pointer-events: auto; align-self: flex-start; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(10, 11, 24, 0.72); color: #fff; cursor: pointer; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2); }
-.t-pausebtn:hover { background: rgba(10, 11, 24, 0.9); color: var(--accent); }
-.t-rank .bot { margin-left: auto; font: 700 0.6rem var(--head, sans-serif); text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.14); color: #cfd3ef; }
+/* bouton pause : écran tactile seulement (au clavier, Échap ou P) */
+.t-pausebtn { display: none; position: absolute; left: 50%; top: 10px; translate: -50% 0; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; pointer-events: auto; }
 .t-reset { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
 .t-reset.on { opacity: 1; }
 .t-reset i { width: 54px; height: 54px; border-radius: 50%; background: conic-gradient(#c8ff3d calc(var(--k, 0) * 360deg), rgba(255, 255, 255, 0.18) 0); -webkit-mask: radial-gradient(circle, transparent 18px, #000 19px); mask: radial-gradient(circle, transparent 18px, #000 19px); }
-.t-reset span { font: 700 0.85rem var(--head, sans-serif); color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); background: rgba(10, 12, 20, 0.55); padding: 3px 10px; border-radius: 8px; }
+.t-reset span { font-size: max(12px, calc(18 * var(--u))); }
 .t-slip { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
   background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.0) 46px 47px),
     linear-gradient(90deg, rgba(160, 225, 255, 0.35), transparent 18%, transparent 82%, rgba(160, 225, 255, 0.35)); }
@@ -767,14 +727,13 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-hud.over > * { display: none !important; } /* partie finie : écran de fin par-dessus la course */
 .t-lapmsg { position: absolute; left: 50%; top: 34vh; transform: translate(-50%, 8px); text-align: center; opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
 .t-lapmsg.on { opacity: 1; transform: translate(-50%, 0); }
-.t-lapmsg b { display: inline-block; font-size: 1.5rem; font-weight: 700; background: rgba(10, 11, 24, 0.72); padding: 6px 18px; border-radius: 99px; font-variant-numeric: tabular-nums; }
-.t-lapmsg small { display: block; margin-top: 6px; font: 700 0.95rem var(--head, sans-serif); color: #c8ff3d; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
-.t-lapmsg.gold b { background: #ffd23f; color: #2a1f00; }
-.t-spec { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: none; text-align: center; background: rgba(10, 11, 24, 0.75); padding: 8px 18px; border-radius: 16px; }
-.t-spec.on { display: grid; gap: 2px; }
-.t-spec b { font-size: 1.1rem; color: #ffd23f; }
-.t-spec span { font-size: 1rem; font-weight: 600; }
-.t-spec small { font-size: 0.78rem; color: #cfd3ef; }
+.t-lapmsg b { font-size: calc(40 * var(--u)); font-weight: 420; letter-spacing: -0.01em; }
+.t-lapmsg small { display: block; margin-top: calc(6 * var(--u)); font-size: max(12px, calc(20 * var(--u))); font-weight: 500; }
+.t-lapmsg.gold b { color: #ffd76a; }
+.t-spec { position: absolute; left: 50%; bottom: calc(40 * var(--u)); transform: translateX(-50%); display: none; text-align: center; white-space: nowrap; }
+.t-spec.on { display: grid; gap: calc(8 * var(--u)); }
+.t-spec b { font-size: calc(34 * var(--u)); line-height: 1; font-weight: 420; }
+.t-spec span, .t-spec small { font-size: max(12px, calc(17 * var(--u))); }
 /* boutons du Turbo : mêmes boutons épais que le site (jaune pour l'action principale) */
 .t-btn {
   pointer-events: auto; cursor: pointer; padding: 0.55em 1.2em; min-height: 2.8em;
@@ -790,6 +749,8 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-btn.ghost:hover { color: #fff; background: linear-gradient(180deg, var(--red), var(--red-d)); }
 .t-pause, .t-vote { position: absolute; inset: 0; pointer-events: auto; display: grid; justify-items: center; background: rgba(6, 7, 16, 0.62); backdrop-filter: blur(3px); z-index: 5; overflow: auto; padding: 16px; }
 .t-pause[hidden], .t-vote[hidden] { display: none; }
+.t-pause, .t-vote { font-stretch: 100%; text-shadow: none; }
+.t-hud:has(> .t-vote:not([hidden])) > :not(.t-vote) { visibility: hidden; } /* rien à lire derrière le vote */
 /* carte centrée par marges automatiques : si elle dépasse (téléphone), le haut reste atteignable en défilant */
 .t-pause > .card, .t-vote > .card { margin-block: auto; }
 .t-pause .card:hover, .t-vote .card:hover { transform: none; }
