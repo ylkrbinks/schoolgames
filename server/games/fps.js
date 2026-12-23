@@ -105,8 +105,6 @@ export class FpsGame {
     this.timers = [];
     this.roundTimer = null;
     this.pk = (this.map.pickups || []).map(() => true); // bonus présents
-    this.train = null; // train en cours de passage
-    this.darkUntil = 0;
   }
 
   get solo() { return this.isSolo; } // seul dans la partie (sans ordinateurs) : entraînement
@@ -126,7 +124,6 @@ export class FpsGame {
     }, 2000);
     if (this.solo) this.nextRound(true);
     else this.startWarmup();
-    this.startHazards();
   }
 
   // ---------- échauffement (30 s) : on se met en jambes, rien ne compte ----------
@@ -144,55 +141,6 @@ export class FpsGame {
     this.pk = this.pk.map(() => true);
     this.room.gbroadcast({ type: 'warm', end: true, scores: this.scores(), pk: this.pk });
     this.nextRound(false, true); // on enchaîne direct, sans compte à rebours
-  }
-
-  // ---------- dangers de la carte (horloge du serveur, la même pour tous) ----------
-  startHazards() {
-    for (const h of this.map.hazards || []) {
-      const loop = (delay) => this.timers.push(setTimeout(() => {
-        if (this.phase === 'over') return;
-        if (h.type === 'train') this.runTrain(h);
-        if (h.type === 'blackout') {
-          this.darkUntil = Date.now() + h.dur;
-          this.room.gbroadcast({ type: 'env', ev: 'dark', dur: h.dur });
-        }
-        loop(h.every);
-      }, delay));
-      // Le train est annoncé h.warn ms avant son passage.
-      loop(h.type === 'train' ? h.first - h.warn : h.first);
-    }
-  }
-
-  runTrain(h) {
-    const dir = this.trainDir = -(this.trainDir || -1); // un coup vers l'est, un coup vers l'ouest
-    this.room.gbroadcast({ type: 'env', ev: 'warn', dir, in: h.warn });
-    this.timers.push(setTimeout(() => {
-      if (this.phase === 'over') return;
-      const x0 = Math.max(Math.abs(h.box[0]), Math.abs(h.box[3])) + 6; // la tête part 6 m dans le tunnel
-      this.train = { h, dir, t0: Date.now(), x0, dur: ((2 * x0 + h.length) / h.speed) * 1000 };
-      this.room.gbroadcast({ type: 'env', ev: 'train', dir, speed: h.speed, length: h.length, x0 });
-    }, h.warn));
-  }
-
-  // Les joueurs sur la voie, là où passe le train, sont éliminés.
-  trainHits(now) {
-    const tr = this.train;
-    if (!tr) return;
-    const t = (now - tr.t0) / 1000;
-    if (now - tr.t0 > tr.dur) { this.train = null; return; }
-    const head = tr.dir * (-tr.x0 + tr.h.speed * t), tail = head - tr.dir * tr.h.length;
-    const [bx0, by0, bz0, bx1, by1, bz1] = tr.h.box;
-    const xa = Math.max(bx0, Math.min(head, tail)), xb = Math.min(bx1, Math.max(head, tail));
-    if (xa >= xb || (this.phase !== 'play' && this.phase !== 'warmup')) return;
-    for (const p of this.players.values()) {
-      if (!p.alive || !this.connected(p)) continue;
-      const [x, y, z] = p.pos, hgt = p.crouch ? PLAYER.crouchHeight : PLAYER.height;
-      if (x + PLAYER.half > xa && x - PLAYER.half < xb && z + PLAYER.half > bz0 && z - PLAYER.half < bz1 && y < by1 && y + hgt > by0) {
-        p.hp = 0;
-        this.room.gsend(p.id, { type: 'hurt', hp: 0, ar: 0, from: [head, (bz0 + bz1) / 2] });
-        this.kill(p, null, false, 0, {}, 'train');
-      }
-    }
   }
 
   // Ramassage des bonus (le serveur vérifie la position envoyée par le joueur).
@@ -294,11 +242,17 @@ export class FpsGame {
     const scored = list.map((s) => {
       let d = foes.length ? Math.min(...foes.map((e) => len(sub(e.pos, s)))) : 50 * Math.random();
       if (this.usedSpawns?.has(s)) d -= 100;
+      if (foes.some((e) => this.inSight(s, e.pos))) d -= 45; // jamais sous les yeux d'un adversaire s'il y a mieux
       return { s, d: d + Math.random() * 6 };
     }).sort((x, y) => y.d - x.d);
     const s = scored[0].s;
     this.usedSpawns?.add(s);
     return s;
+  }
+
+  inSight(a, b) {
+    const o = [a[0], a[1] + PLAYER.eye, a[2]], v = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = len(v) || 1;
+    return rayMap(this.map, o, v.map((x) => x / L), L).t >= L - 0.3;
   }
 
   spawn(p, first = false) {
@@ -340,7 +294,6 @@ export class FpsGame {
       solo: this.solo,
       phaseIn: this.phaseEnd ? this.phaseEnd - now : 0,
       pk: this.pk,
-      dark: Math.max(0, this.darkUntil - now),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: this.nameOf(p), team: p.team, color: p.color, kills: p.kills, deaths: p.deaths,
         alive: p.alive, hp: p.hp, pos: p.pos, yaw: p.yaw, seq: p.seq, cls: p.cls, nextCls: p.nextCls,
@@ -360,7 +313,6 @@ export class FpsGame {
   snapshot() {
     const now = Date.now();
     for (const b of this.players.values()) if (b.bot) thinkBot(this, b, now);
-    this.trainHits(now);
     // Régénération : +15 PV/s après 3,5 s sans dégâts.
     if (this.phase === 'play' || this.phase === 'roundEnd' || this.phase === 'warmup') {
       for (const pl of this.players.values()) {
@@ -566,13 +518,13 @@ export class FpsGame {
     }
   }
 
-  kill(victim, killer, head, weapon = 0, style = {}, cause = null) {
+  kill(victim, killer, head, weapon = 0, style = {}) {
     victim.alive = false;
     victim.armor = 0;
     victim.powerUntil = 0;
     if (this.phase === 'warmup') {
       // Échauffement : rien ne compte, on revient vite.
-      this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn: RULES.warmRespawnMs, bonus: [], cause, khp: killer ? Math.max(0, Math.round(killer.hp)) : null });
+      this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn: RULES.warmRespawnMs, bonus: [], khp: killer ? Math.max(0, Math.round(killer.hp)) : null });
       this.timers.push(setTimeout(() => {
         if (this.phase === 'warmup' && this.players.has(victim.id)) this.spawn(victim);
       }, RULES.warmRespawnMs));
@@ -591,7 +543,7 @@ export class FpsGame {
     }
     const respawn = this.rounds ? 0 : RULES.respawnMs;
     // khp : PV restants du tueur (affichés sur l'écran de mort de la victime)
-    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus, cause, khp: killer ? Math.max(0, Math.round(killer.hp)) : null });
+    this.room.gbroadcast({ type: 'kill', killer: killer?.id ?? null, victim: victim.id, head: !!head, w: weapon, scores: this.scores(), respawn, bonus, khp: killer ? Math.max(0, Math.round(killer.hp)) : null });
     if (!this.rounds) {
       if (!this.solo && killer && killer.kills >= this.M.killsToWin) return this.finish();
       this.timers.push(setTimeout(() => {

@@ -1,5 +1,68 @@
 # Journal de progression — nuit Arène + voiture
 
+## Nuit du 22 au 23/12/2026 — branche `arene-son-lisibilite` (à lire en premier, reprendre ici)
+
+- [x] Étape 1 : six anciennes cartes rangées dans `public/js/games/fps/maps/archives.js` (hors du choix, remises en 2 lignes)
+- [x] Étape 2 : Pagode (jardin japonais), Canaux (ville sur l’eau), Fête foraine ; caisses des 6 anciennes divisées par deux (195 → 95 objets par moitié de carte). Principes repris de guides de conception trouvés par recherche web (trois chemins, places ouvertes, repères uniques, plusieurs sorties) ; les articles complets étaient bloqués par le réseau, lus en résumé seulement
+- [x] Étape 3-4 : audit des 9 cartes (`node tools/audit-cartes.mjs <carte>`), corrections, notes ci-dessous
+- [x] Étape 5 : écran d'accueil (commit séparé). (Première version, remplacée : 4 jeux côte à côte.) « Jouer » en 1 clic, modes en 1 clic, carte de l'Arène en 2 clics, code et « Créer une partie entre amis » toujours visibles. Le prénom est demandé dans la barre du bas, sans étape séparée.
+  Repris le 23/12 à la demande : retour à l'ancienne mise en scène (carrousel, socle, grand titre), remasterisée. Les noms des 4 jeux remplacent le curseur de couleur, projecteur et socle à la couleur du jeu, vignettes plus claires, cartes Chromo à coins ronds. « Jouer », modes, code et partie entre amis restent visibles.
+  Choix faits seul : « Jouer » à l'Arène lance directement un chacun pour soi (son menu reste dans « Cartes ») ; « Contre l'ordinateur » et « Contre-la-montre » créent une partie privée déjà réglée.
+  Bug corrigé au passage : une partie rapide de Bombe recevait le mode de l'Arène (`server/rooms.js`).
+
+### Notes de l'audit (sur 10), après corrections
+
+| Carte | Confort | Circulation | Combat | Équité | Rythme | Intérêt | Lisibilité | Beauté | Technique | Global | Passages |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Souk | 9 | 9 | 7 | 9 | 9 | 7 | 8 | 8 | 8 | 8,2 | 2 |
+| Citadelle | 9 | 8 | 7 | 9 | 7 | 8 | 8 | 8 | 9 | 8,1 | 3 |
+| Entrepôts | 8 | 9 | 9 | 8 | 9 | 8 | 7 | 8 | 9 | 8,3 | 2 |
+| La Cour | 9 | 9 | 7 | 9 | 8 | 9 | 8 | 7 | 9 | 8,3 | 2 |
+| Refuge | 8 | 7 | 8 | 9 | 8 | 9 | 8 | 7 | 9 | 8,1 | 2 |
+| Ruines | 9 | 10 | 9 | 8 | 9 | 9 | 8 | 8 | 9 | 8,8 | 2 |
+| Pagode | 8 | 7 | 8 | 9 | 7 | 8 | 8 | 9 | 9 | 8,1 | 2 |
+| Canaux | 8 | 8 | 7 | 8 | 7 | 9 | 8 | 9 | 9 | 8,1 | 2 |
+| Fête foraine | 9 | 8 | 8 | 8 | 7 | 7 | 7 | 8 | 9 | 7,9 | 2 |
+
+Preuves (dernier passage ; par carte : 8 duels, 8 parties en équipes, 3 chacun pour soi, sauf La Cour, trop petite pour ce mode ; 270 trajets automatiques) :
+
+| Carte | Trajets réussis marche/saut/glissade | Accrochages | Chemins séparés | Culs-de-sac | Tir : 95 % sous / max | Manches duel | Manches équipes | 1er tir duel/équipes | Jamais visité | Temps en hauteur | Contraste ennemi | Repère vu depuis |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Souk | 99/95/95 % | 44 | 3 | 1,2 % | 16/45 m | 72–64 | 47–46 | 9,1/6,3 s | 10 % | 9 % | 3,2 | 38 % |
+| Citadelle | 100/98/98 % | 25 | 3 | 5,2 % | 16/50 m | 57–67 | 44–43 | 7,7/5,5 s | 23 % | 18 % | 3,4 | 35 % |
+| Entrepôts | 90/97/98 % | 52 | 3 | 1,1 % | 13/34 m | 66–61 | 54–37 | 9/7,1 s | 4 % | 10 % | 3,2 | 28 % |
+| La Cour | 98/100/98 % | 9 | 3 | 0 % | 13/28 m | 69–60 | 47–47 | 5,1/3,7 s | 16 % | 26 % | 3,7 | 35 % |
+| Refuge | 95/99/93 % | 87 | 3 | 5,8 % | 15/38 m | 72–67 | 42–49 | 8,2/5,5 s | 18 % | 25 % | 4,1 | 25 % |
+| Ruines | 100/98/100 % | 13 | 3 | 0 % | 14/36 m | 65–73 | 45–41 | 6/4,5 s | 8 % | 29 % | 3,3 | 31 % |
+| Pagode | 99/98/91 % | 62 | 3 | 5,7 % | 16/39 m | 76–69 | 40–47 | 8,7/5,7 s | 23 % | 16 % | 3,2 | 47 % |
+| Canaux | 99/94/94 % | 70 | 3 | 3,1 % | 15/43 m | 61–69 | 47–40 | 7/5,1 s | 19 % | 18 % | 3,5 | 40 % |
+| Fête foraine | 100/100/100 % | 28 | 3 | 4,7 % | 15/38 m | 54–76 | 44–48 | 6,1/4,8 s | 22 % | 7 % | 3,4 | 23 % |
+
+Partout : toutes les parties finissent, 0 endroit inaccessible, 0 piège, 0 trou, 0 objet flottant, 0 texture qui clignote, aucun tir de départ à départ, 48 à 78 objets affichés, chargement 0,2 à 0,8 s (sans carte graphique).
+La beauté est jugée sur 6 captures par carte à hauteur de joueur : c'est un avis, pas une mesure.
+
+Défauts trouvés puis corrigés :
+- Un seul vrai chemin entre les camps sur Citadelle, La Cour et Refuge, 30 à 42 % de culs-de-sac sur quatre cartes → 3 chemins partout, 6 % au plus.
+- Citadelle : coins morts et 193 accrochages → redessinée autour d'un donjon (25 accrochages).
+- Chacun pour soi : des joueurs apparaissaient en vue les uns des autres → 10 départs répartis, jamais en vue (`spreadSpawns`), et le serveur évite de faire réapparaître quelqu'un devant un ennemi.
+- Un départ de la Fête foraine était enfermé (trouvé par `tests/passages`).
+- Le sol lointain cachait l'eau des bassins et des canaux → abaissé, nénuphars à la Pagode.
+- Fenêtres accrochées devant une ouverture, 4 faces qui clignotaient aux Canaux.
+- Pas de repère propre aux anciennes cartes → minaret, donjon, château d'eau, coupole, beffroi, tour en ruine.
+- Les ordinateurs prenaient toujours le même chemin → itinéraires variés.
+Tests ajoutés : `tests/audit-cartes.test.mjs`.
+
+Limites connues : une ligne de tir isolée de 45 à 50 m au Souk et à la Citadelle ; en chacun pour soi le premier tir arrive en 1 à 3 s ; à la Pagode le marcheur automatique a renoncé 2 fois sur 270 (le joueur peut repartir).
+Choix faits seul : le plus simple à chaque fois (repères posés sur les toits, hors de portée ; Fête foraine gardée peu haute).
+
+## Refonte « Nuit des lanternes » — 22/12/2026, branche `arene-son-lisibilite` (à lire en premier)
+
+- [x] Station Fantôme retirée (carte, train, coupures de courant, textes, tests)
+- [x] Décor de nuit sur toutes les cartes : `surfaces.js` (matières), `light.js` (lumière des lanternes), `looks.js` (palettes), `world.js`
+- [x] Personnage simple et arrondi (Arène, accueil, salon, pilote de Turbo), mêmes zones de tir côté serveur
+- [x] 6 cartes compactes à étages : Souk, Citadelle, Entrepôts, La Cour, Refuge, Ruines (`maps/grids.js`)
+- [ ] À vérifier par un humain : images/s sur un vrai PC, circulation et équilibre des nouvelles cartes à plusieurs
+
 ## Branche `arene-mains-bhop` — 19/12/2026 (à lire en premier)
 
 Poussée sur GitHub, pas encore fusionnée dans `main`, aucun déploiement Render.

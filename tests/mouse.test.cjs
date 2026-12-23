@@ -27,7 +27,7 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
     const errs = [];
     const mk = async (n) => {
       const ctx = await browser.newContext({ viewport: { width: 400, height: 240 } });
-      await ctx.addInitScript((n) => { localStorage.setItem('pseudo', n); sessionStorage.setItem('arena', '1'); }, n);
+      await ctx.addInitScript((n) => { localStorage.setItem('pseudo', n); sessionStorage.setItem('arena', '1'); localStorage.setItem('fps-settings', '{"v":2,"quality":"basse"}'); }, n);
       const p = await ctx.newPage();
       p.on('pageerror', (e) => errs.push(`${n} : ${e.message}`));
       return p;
@@ -79,6 +79,7 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
       return out;
     });
     const bad = lin.steps.filter((d) => Math.abs(d - lin.expected) > 1e-9).length;
+    if (bad) console.log('  images écartées :', lin.steps.map((d, i) => [i, d]).filter(([, d]) => Math.abs(d - lin.expected) > 1e-9));
     check(bad === 0, `vue linéaire : ${lin.steps.length} images, toutes tournent exactement de ${(lin.expected * 1000).toFixed(2)} mrad (écarts : ${bad})`);
     check(Math.abs((lin.start - lin.end) - 120 * lin.expected) < 1e-7, 'rotation totale = déplacement total × sensibilité (aucun mouvement perdu)');
     check(lin.stats.angleCorrections === 0, `aucune correction d'angle venue du serveur (${lin.stats.angleCorrections})`);

@@ -83,7 +83,7 @@ export function thinkBot(game, b, now) {
       const S = game.map.spawns.ffa;
       ai.goal = g && ai.stuck < 2 && !ai.noPath ? [...g] : S[Math.floor(Math.random() * S.length)];
       ai.goalUntil = now + 2500;
-      ai.path = nav.path(nav.nodeAt(b.pos), nav.nodeAt(ai.goal));
+      ai.path = nav.path(nav.nodeAt(b.pos), nav.nodeAt(ai.goal), b.seq + b.id.length + b.id.charCodeAt(b.id.length - 1)); // un chemin préféré par vie
       ai.noPath = !ai.path; // pas de chemin (toit inaccessible...) : la prochaine fois, un point au hasard
     }
     const path = ai.path ?? [];

@@ -57,7 +57,7 @@ $('#pip-shop').classList.toggle('hidden', !DEMO.shopNew);
 let last = null;
 try { last = JSON.parse(localStorage.getItem('arena-last') || 'null'); } catch { /* rien */ }
 // sous le mot JOUER : le dernier mode joué ; au-dessus : ce que lance le bouton
-const mapName = (last?.map || '').replace(/\s*\(.*\)$/, ''); // « Station Fantôme (petite) » -> « Station Fantôme »
+const mapName = (last?.map || '').replace(/\s*\(.*\)$/, ''); // « Souk (moyenne) » -> « Souk »
 $('#play-sub').textContent = last?.mode ? `Dernier mode : ${last.mode}${mapName ? ' · ' + mapName : ''}` : 'Première partie ? Lance-toi !';
 $('#play-sub').title = $('#play-sub').textContent;
 // Mode choisi pour le bouton JOUER (écran des modes) : chacun pour soi par défaut

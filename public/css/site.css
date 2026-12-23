@@ -244,7 +244,7 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
 /* ---------- accueil « studio » (ordinateur) ----------
    Le jeu choisi est posé au milieu d'un carrousel en arc, sur un socle ; sa couleur (--game, via body[data-game]) teinte la scène. */
 #home.studio { position: fixed; inset: 0; z-index: 1; overflow: hidden;
-  --cw: clamp(300px, 29vw, 560px); --ch: calc(var(--cw) * 0.6); --cy: 41vh; }
+  --cw: clamp(300px, 29vw, 560px); --ch: calc(var(--cw) * 0.6); --cy: 36.5vh; }
 .studio-frame { position: fixed; inset: 92px 40px 32px; pointer-events: none; }
 .studio-frame i { position: absolute; width: 10px; height: 10px; border: 1px solid rgba(255, 255, 255, 0.3); }
 .studio-frame i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; }
@@ -286,8 +286,9 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
   transition: box-shadow 900ms var(--ease-out); }
 .ring-face::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(115deg, rgba(255, 255, 255, 0.2) 0, transparent 28%, transparent 70%, rgba(255, 255, 255, 0.07) 100%); }
-.ring-card.is-side { filter: brightness(0.33) saturate(0.6) blur(1px); }
-.ring-card.is-far { filter: brightness(0.22) saturate(0.5) blur(2px); }
+.ring-card.is-side { filter: brightness(0.55) saturate(0.85); }
+.ring-card.is-far { filter: brightness(0.35) saturate(0.7); }
+.ring-card.is-side:hover { filter: brightness(0.85); }
 .ring-card.is-side .ring-face { box-shadow: 0 0 0 6px #17171b, 0 0 0 7px rgba(255, 255, 255, 0.08), 0 40px 60px rgba(0, 0, 0, 0.6); }
 .ring-card[aria-checked='true'] { cursor: default; }
 .ring-card:focus-visible { outline: none; }
@@ -298,7 +299,11 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
 .ring-arrows .btn-icon { pointer-events: auto; }
 .ring-arrows svg, .drawer-x svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .studio-pedestal { position: fixed; left: 50%; top: calc(var(--cy) + var(--ch) / 2 - 14px); z-index: 1;
-  width: calc(var(--cw) * 0.82); height: calc(var(--cw) * 0.15); translate: -50% 0; }
+  width: calc(var(--cw) * 0.9); height: calc(var(--cw) * 0.17); translate: -50% 0;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 7px 0 #08080a, 0 9px 0 var(--game), 0 30px 50px rgba(0, 0, 0, 0.6); transition: box-shadow var(--t-slow) var(--ease-out); }
+/* projecteur : cône de lumière à la couleur du jeu, du haut de l'écran jusqu'au socle */
+.studio-pedestal::before { content: ''; position: absolute; left: -12%; right: -12%; bottom: 50%; height: calc(var(--cy) + var(--ch) / 2); z-index: -1;
+  background: linear-gradient(transparent 12%, color-mix(in oklab, var(--game) 26%, transparent)); clip-path: polygon(38% 0, 62% 0, 90% 100%, 10% 100%); filter: blur(14px); }
 
 /* nom du jeu, en grand sous le socle */
 /* objet 3D du jeu choisi : il remplace la capture de la carte du centre */
@@ -311,23 +316,36 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
 .studio-name { position: fixed; left: 0; right: 0; top: calc(var(--cy) + var(--ch) / 2 + 26px); z-index: 6; text-align: center; pointer-events: none; }
 .studio-name h2 { margin: 0; font-family: var(--font-display); font-weight: 900; font-style: italic; font-stretch: 62%;
   font-size: clamp(56px, 6.2vw, 120px); line-height: 0.86; text-transform: uppercase; color: var(--white); }
-.studio-name p { max-width: 52ch; margin: 0.7em auto 0; font-size: var(--fs-sm); color: var(--text-dim); }
+.studio-name p { max-width: 110ch; margin: 0.7em auto 0; font-size: var(--fs-sm); color: var(--text-dim); }
 
-/* barre du bas : couleurs des jeux, Jouer, Rejoindre (ou le prénom au premier passage) */
-.studio-bottom { position: fixed; left: 0; right: 0; bottom: 32px; z-index: 6;
-  display: flex; flex-direction: column; align-items: center; gap: 16px; animation: none; }
-.studio-bottom label { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); }
-.studio-acts { display: flex; align-items: center; gap: 12px; }
-#home .studio-play { height: 54px; padding: 0 36px; border: 0; border-radius: var(--r-md); cursor: pointer;
-  font-family: var(--font-display); font-weight: 800; font-style: italic; font-stretch: 80%; font-size: 20px; text-transform: uppercase;
+/* bloc du bas, tout aligné sur la même largeur : noms des jeux, Jouer (ou le prénom), code et partie entre amis */
+.studio-bottom { position: fixed; left: 50%; bottom: 32px; z-index: 6; width: 720px; translate: -50% 0; display: grid; gap: 14px; }
+.studio-bottom label { margin: 0; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; color: var(--text-dim); }
+.game-names { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: 8px; }
+.game-names button { padding: 6px 0 8px; cursor: pointer; font: 600 15px var(--font-body); color: var(--text-dim); background: none; border: 0; border-radius: var(--r-sm); }
+.game-names button:hover, .game-names [aria-current='true'] { color: var(--white); }
+.game-names button:disabled { opacity: 0.4; }
+.game-names .swatch-track { grid-column: 1 / -1; width: 100%;
+  background: linear-gradient(90deg, var(--g-cartes) 12.5%, var(--g-bombe) 37.5%, var(--g-course) 62.5%, var(--g-fps) 87.5%); }
+.studio-acts { display: flex; align-items: center; gap: 10px; }
+#home .studio-play { flex: 1; height: 58px; min-height: 0; padding: 0 28px; border: 0; border-radius: var(--r-md); cursor: pointer; white-space: nowrap;
+  font-family: var(--font-display); font-weight: 800; font-style: italic; font-stretch: 80%; font-size: 22px; text-transform: uppercase;
   color: var(--game-ink); background: var(--game); box-shadow: none; transition: background-color var(--t-slow) var(--ease-out), filter var(--t-fast); }
 #home .studio-play:hover { filter: brightness(1.1); }
 #home .studio-play:active { translate: 0 1px; }
-#home .studio-join { height: 54px; gap: 10px; padding: 0 18px; font-size: 14px; }
-.studio-field { width: 16em; height: 54px; font-size: 18px; }
-.studio-hint { margin: 0; font: 400 11px var(--font-mono); color: var(--text-mute); }
+.studio-field { flex: 1; min-width: 0; height: 58px; font-size: 18px; }
+.modes { display: flex; gap: 10px; }
+.mode-btn { min-height: 36px; padding: 0 8px; cursor: pointer; font: 600 13px var(--font-body); white-space: nowrap; color: var(--text);
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.modes .mode-btn { height: 58px; padding: 0 20px; font-size: 14px; border-radius: var(--r-md); }
+.mode-btn:hover { border-color: var(--white); }
+.mode-btn:focus-visible, .game-names button:focus-visible, .studio-tab:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+.studio-friends { justify-content: space-between; }
+#join-box { display: flex; align-items: center; gap: 10px; }
+#join-box .field { width: 6.4em; height: 44px; padding: 0 8px; font-size: 18px; }
+#home .studio-friends .btn { height: 44px; min-height: 0; padding: 0 16px; font-size: 14px; white-space: nowrap; }
 
-/* Amis et Paramètres : panneau à droite, le carrousel reste derrière */
+/* Amis, Paramètres, cartes de l'Arène : panneau à droite, le carrousel reste derrière */
 .studio-drawer { position: fixed; top: 92px; right: 40px; max-height: calc(100vh - 124px); z-index: 20; width: min(400px, calc(100vw - 80px));
   overflow: auto; padding: 28px; background: rgba(12, 12, 14, 0.88); backdrop-filter: blur(14px);
   border: 1px solid var(--line); border-radius: var(--r-lg); animation: drawer-in 380ms var(--ease-out) both; }
@@ -339,10 +357,15 @@ ol.results li:first-child::before { background: var(--game); color: var(--game-i
 .drawer-sec h3 { margin: 0 0 6px; font-size: var(--fs-md); }
 .drawer-sec label { display: block; margin: 0 0 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-dim); }
 .drawer-sec .opt-row { margin: 0; }
+.studio-drawer.drawer--maps { width: 470px; }
+.map-rows { margin: 14px 0 18px; padding: 0; list-style: none; }
+.map-rows li { display: grid; grid-template-columns: 1fr 64px 76px 124px; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.map-rows b { font-size: var(--fs-sm); }
+.friend-steps { margin: 18px 0; padding-left: 1.3em; }
+.friend-steps li { margin-bottom: 0.8em; }
 .drawer-sec p { margin: 0 0 14px; }
 .studio-row { display: flex; gap: 8px; align-items: center; }
 .studio-row .field { flex: 1; min-width: 0; }
 .ring-arrows .btn-icon, .drawer-x.btn-icon { width: 44px; height: 44px; color: var(--white); background: rgba(5, 5, 6, 0.35); border: 1px solid var(--line-2); border-radius: 50%; box-shadow: none; }
 .ring-arrows .btn-icon:hover, .drawer-x.btn-icon:hover { background: rgba(5, 5, 6, 0.6); border-color: var(--white); }
-#home .studio-join { font-family: var(--font-body); font-style: normal; font-weight: 600; text-transform: none; }
 .end-podium ~ ol.results li:first-child::before { background: var(--ink-700); color: inherit; } /* sous le podium, la liste commence à la 4e place */

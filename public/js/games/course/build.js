@@ -7,7 +7,7 @@ import { nearest as nearestFn, heightAt, SCALE } from './tracks.js';
 import { buildTown, streetSites, hamletSites, LANDMARKS, moundGeo } from './town.js';
 import { sweep, band, offsetPt, spatialIndex, wallKeep, overLower, inPoly, polyShape, flatShape, polyBand } from './relief.js';
 import { lookStyle } from '../fps/skins.js';
-import { buildHair, buildHat, buildMotif } from '../fps/attire.js';
+import { buildHead, buildHair, buildHat, buildMotif, torsoGeometry } from '../fps/attire.js';
 
 export const S = 1 / 15; // 15 unités = 1 mètre
 
@@ -1645,7 +1645,7 @@ function carMats() {
 const SPARK_COLORS = [0, 0xfff1b0, 0x4ade80, 0xffd23f, 0xff3b2f]; // dérapage, puis paliers vert, jaune, rouge
 const OLIVE = 0x4f5a3a, TAN = 0xb39468;
 
-// Kart à la façon de l'Arène (environ 2,6 m × 1,8 m), avec son pilote cubique. L'avant pointe vers -z.
+// Kart à la façon de l'Arène (environ 2,6 m × 1,8 m), avec son pilote. L'avant pointe vers -z.
 // color : couleur du joueur (kart et veste) · number : numéro de départ
 // opts.name : pseudo · opts.look : apparence choisie dans l'écran Personnage (la même que dans l'Arène).
 export function buildCar(color, number = '', opts = {}) {
@@ -1655,14 +1655,14 @@ export function buildCar(color, number = '', opts = {}) {
   const paintDark = new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(0.55), roughness: 0.6, flatShading: true });
   // le personnage de l'Arène : mêmes couleurs (skins.js), mêmes cheveux, coiffes et motifs (attire.js)
   const st = lookStyle(opts.look, opts.name ?? String(number));
-  const skin = new THREE.MeshStandardMaterial({ color: st.skin, roughness: st.skinMetal ? 0.3 : 0.75, metalness: st.skinMetal * 0.4, flatShading: true });
-  const hairMat = new THREE.MeshStandardMaterial({ color: st.hair, roughness: 0.85, flatShading: true });
+  const skin = new THREE.MeshStandardMaterial({ color: st.skin, roughness: st.skinMetal ? 0.3 : 0.75, metalness: st.skinMetal * 0.4 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: st.hair, roughness: 0.85 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: st.eyes });
   const gloveMat = st.glove === 'skin' ? skin : st.glove === 'team' ? paintDark
-    : new THREE.MeshStandardMaterial({ color: st.glove, roughness: st.gloveMetal ? 0.3 : 0.8, metalness: st.gloveMetal * 0.4, flatShading: true });
-  const olive = new THREE.MeshStandardMaterial({ color: OLIVE, roughness: 0.8, flatShading: true });
-  const tan = new THREE.MeshStandardMaterial({ color: TAN, roughness: 0.85, flatShading: true });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xffc23d, roughness: 0.3, metalness: 0.35, emissive: 0x6a4300, emissiveIntensity: 0.35, flatShading: true });
+    : new THREE.MeshStandardMaterial({ color: st.glove, roughness: st.gloveMetal ? 0.3 : 0.8, metalness: st.gloveMetal * 0.4 });
+  const olive = new THREE.MeshStandardMaterial({ color: OLIVE, roughness: 0.8 });
+  const tan = new THREE.MeshStandardMaterial({ color: TAN, roughness: 0.85 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xffc23d, roughness: 0.3, metalness: 0.35, emissive: 0x6a4300, emissiveIntensity: 0.35 });
   const owned = [paint, paintDark, skin, hairMat, eyeMat, olive, tan, gold];
   if (gloveMat !== skin && gloveMat !== paintDark) owned.push(gloveMat);
   const root = new THREE.Group(); // position au sol
@@ -1761,19 +1761,21 @@ export function buildCar(color, number = '', opts = {}) {
   const driver = new THREE.Group();
   driver.position.set(0, 0.56, 0.3);
   body.add(driver);
-  const pbox = (parent, w, h, d, mat, x, y, z, r = 0.02) => add(rb(w, h, d, r), mat, x, y, z, parent);
-  const attire = { team: paint, teamDark: paintDark, white: M.white, dark: M.dark, olive, tan, gold, glass: M.glass, hair: hairMat };
+  const put = (parent, geo, mat, x, y, z) => add(geo, mat, x, y, z, parent);
+  const cloth = paint.clone(), clothDark = paintDark.clone(); // la veste est lisse, la caisse à facettes
+  for (const m of [cloth, clothDark]) { m.flatShading = false; owned.push(m); }
+  const attire = { team: cloth, teamDark: clothDark, white: M.white, dark: M.dark, olive, tan, gold, glass: M.glass, hair: hairMat };
   // veste à la couleur du joueur, col sombre, motif choisi dans l'écran Personnage
   const torso = new THREE.Group();
   torso.position.set(0, 0.02, 0);
   torso.rotation.x = -0.12;
   driver.add(torso);
-  pbox(torso, 0.52, 0.5, 0.32, paint, 0, 0.25, 0, 0.05);
-  pbox(torso, 0.54, 0.08, 0.34, paintDark, 0, 0.48, 0.01, 0.02); // col
-  pbox(torso, 0.36, 0.3, 0.1, paintDark, 0, 0.26, 0.2, 0.03); // dossard dans le dos
+  torso.scale.set(1.08, 0.72, 1.08);
+  put(torso, torsoGeometry(), cloth, 0, 0, 0);
+  put(torso, torsoGeometry(0.88, 1, 0.012), clothDark, 0, 0, 0); // col
   const motif = new THREE.Group();
   torso.add(motif);
-  buildMotif(motif, st.motif, attire, (...a) => deco(pbox(...a)), 0.5, -0.167, 0.262);
+  buildMotif(motif, st.motif, attire, (...a) => deco(put(...a)));
   // bras vers le volant (manche, poignet sombre, gant), articulés à l'épaule (bras levés à l'arrivée)
   const shoulders = [-1, 1].map((sx) => {
     const a = new THREE.Vector3(sx * 0.3, 0.42, -0.02), d = new THREE.Vector3(sx * 0.15, 0.2, -0.46).sub(a);
@@ -1782,13 +1784,13 @@ export function buildCar(color, number = '', opts = {}) {
     sh.rotation.order = 'ZXY';
     sh.userData.sx = sx;
     driver.add(sh);
-    const arm = add(rb(0.15, d.length(), 0.15, 0.04), paint, 0, 0, 0, sh);
+    const arm = add(new THREE.CapsuleGeometry(0.07, d.length() - 0.08, 5, 14), cloth, 0, 0, 0, sh);
     arm.position.copy(d).multiplyScalar(0.5);
     arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
-    add(rb(0.13, 0.13, 0.13, 0.03), gloveMat, d.x, d.y, d.z, sh);
+    add(new THREE.SphereGeometry(0.078, 16, 12), gloveMat, d.x, d.y, d.z, sh);
     return sh;
   });
-  // tête : exactement celle de l'Arène (0,5 m), réduite à 80 % ; cheveux, yeux et coiffe du joueur.
+  // tête : exactement celle de l'Arène (0,52 m), réduite à 80 % ; cheveux, yeux et coiffe du joueur.
   // Sans coiffe choisie (« selon la classe »), le pilote porte des lunettes relevées sur le front.
   const head = new THREE.Group();
   head.position.set(0, 0.56, 0);
@@ -1796,12 +1798,10 @@ export function buildCar(color, number = '', opts = {}) {
   const headA = new THREE.Group();
   headA.scale.setScalar(0.8);
   head.add(headA);
-  pbox(headA, 0.5, 0.5, 0.5, skin, 0, 0.26, 0, 0.04);
-  for (const x of [-0.1, 0.1]) deco(add(new THREE.BoxGeometry(0.07, 0.1, 0.01), eyeMat, x, 0.29, -0.252, headA));
-  deco(add(new THREE.BoxGeometry(0.14, 0.03, 0.01), M.face, 0, 0.15, -0.252, headA));
+  buildHead(headA, skin, eyeMat, put);
   const hat = st.hat === 'auto' ? 'goggles' : st.hat;
-  buildHair(headA, hat, attire, pbox);
-  buildHat(headA, hat, attire, pbox);
+  buildHair(headA, hat, attire, put);
+  buildHat(headA, hat, attire, put);
   // écharpe qui flotte derrière
   const scarf = new THREE.Group();
   scarf.position.set(0, 0.5, 0.17);

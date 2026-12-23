@@ -13,6 +13,8 @@ import { createPerfDebug } from './fps/perfdebug.js';
 import { MOVE, FIXED_DT, createMover } from './fps/move.js';
 import { createPredictor, createRemoteBuffer, createMouse, resetSim, coneFor } from './fps/netcode.js';
 import { BUILDERS, VIEWMODEL as VIEW, buildArms } from './fps/guns.js';
+import { stereoPan, stepVolume, footstep } from './fps/hearing.js';
+import { LOOKS, matLook, surfaceKind } from './fps/looks.js';
 import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
 import { sfx, setVolume, getVolume } from '../../ui/ui-sfx.js';
@@ -215,8 +217,6 @@ export default {
     const hpCol = el('div', 'hpcol');
     hpCol.append(buffs, hpBar);
     health.append(heart, hpNum, hpCol);
-    // Bandeau d'alerte (train en approche, coupure de courant)
-    const alertBox = el('div', 'f-alert hidden');
     // Bas droite : emplacements 1-2-3, puis l'arme en main (silhouette, chargeur / capacité)
     const ammo = el('div', 'f-ammo');
     const slots = el('div', 'slots');
@@ -239,7 +239,7 @@ export default {
     const deathBox = el('div', 'f-death hidden');
     // Écran de fin de partie : podium, MVP, stats, XP, REJOUER / MENU (au-dessus de tout)
     const endBox = el('div', 'f-end hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board, alertBox, warm);
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board, warm);
     let ping = null;
 
     const menu = el('div', 'f-menu');
@@ -291,11 +291,11 @@ export default {
     const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     gunScene.environment = roomEnv;
     gunScene.environmentIntensity = 0.55;
-    gunScene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3328, 0.85));
-    const gunSun = new THREE.DirectionalLight(0xfff0d8, 1.5);
+    gunScene.add(new THREE.HemisphereLight(0x9db4e8, 0x5a3a26, 1.1)); // nuit : ciel bleu, lueur des lanternes par-dessous
+    const gunSun = new THREE.DirectionalLight(0xffb878, 1.5);
     gunSun.position.set(1, 2, 1);
     gunScene.add(gunSun);
-    const gunFill = new THREE.DirectionalLight(0xb8c8ff, 0.6);
+    const gunFill = new THREE.DirectionalLight(0x8fb0ff, 1);
     gunFill.position.set(-1, 0.5, 0.5);
     gunScene.add(gunFill);
 
@@ -303,6 +303,7 @@ export default {
     let map = null, mover = null, pred = null, jumpPress = false;
     const fx = { tracers: [], sparks: [], decals: [], shells: [] };
     const glowTex = glowTexture();
+    const puffTex = glowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0.75)'); // poussière et éclats, teintés par la surface
     const bloodTex = glowTexture('rgba(255,90,90,1)', 'rgba(160,0,0,0)');
     let flashLight = null;
     let pickups = null; // bonus à ramasser (cartes qui en ont)
@@ -593,8 +594,8 @@ export default {
       // Effet local immédiat (le serveur confirme les touches).
       if (w.melee) {
         const t = traceLocal(o, d, heavy ? w.heavyRange : w.range);
-        if (t.flesh) { addSparks(t.end, null, true); playSound(w.sound.hitFlesh); }
-        else if (t.wall) { addSparks(t.end, t.wall, false); playSound(w.sound.hitWall); }
+        if (t.flesh) { addSparks(t.end); playSound(w.sound.hitFlesh); }
+        else if (t.wall) { impact(t.end, t.wall, false); playSound(w.sound.hitWall); }
         return;
       }
       const dl = Math.hypot(d[0], d[1], d[2]);
@@ -605,8 +606,8 @@ export default {
       offs.forEach((off, i) => {
         const t = traceLocal(o, offsetDir(dn, off), w.range);
         if (i < 6) addTracer(from, t.end, w.look?.tracer, offs.length > 1 ? 0.6 : 1);
-        if (t.flesh) addSparks(t.end, null, true);
-        else if (t.wall) { if (i % 2 === 0) addSparks(t.end, t.wall, false); addDecal(t.end, t.wall); }
+        if (t.flesh) addSparks(t.end);
+        else if (t.wall) { if (i % 2 === 0) impact(t.end, t.wall); else addDecal(t.end, t.wall); }
       });
       playSound(w.sound.shot);
 
@@ -716,20 +717,42 @@ export default {
       perf.note('tir');
       fx.tracers.push(e);
     }
-    function addSparks(at, n, blood) {
-      for (let i = 0; i < (blood ? 6 : 5); i++) {
+    // Particules selon ce qui est touché : count, size (m), speed (m/s), g (gravité), life (s), a (opacité), add (lumineux).
+    const SPARKS = {
+      blood: { map: bloodTex, count: 6, size: 0.22, speed: 3, g: 9, life: 0.28, a: 1, add: true },
+      metal: { map: glowTex, count: 6, size: 0.12, speed: 4, g: 9, life: 0.28, a: 1, add: true },
+      wood: { map: puffTex, count: 6, size: 0.07, speed: 3, g: 12, life: 0.4, a: 1 },
+      dust: { map: puffTex, count: 4, size: 0.26, speed: 1.2, g: 1, life: 0.45, a: 0.7 },
+    };
+    const white = new THREE.Color(0xffffff);
+    function addSparks(at, n = null, kind = 'blood', color = white) {
+      const k = SPARKS[kind];
+      for (let i = 0; i < k.count; i++) {
         const e = fxEntry(pool.sparks, () => ({ m: new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })), v: new THREE.Vector3(), life: 0, max: 0.28, a: 1 }));
-        e.m.material.map = blood ? bloodTex : glowTex;
+        e.m.material.map = k.map;
+        e.m.material.blending = k.add ? THREE.AdditiveBlending : THREE.NormalBlending;
+        e.m.material.color.copy(color);
         e.m.position.copy(at);
-        const sc = blood ? 0.22 : 0.12;
+        const sc = k.size * (0.7 + Math.random() * 0.6);
         e.m.scale.set(sc, sc, 1);
-        e.v.set((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3);
-        if (n) { e.v.x += n[0] * 2.5; e.v.y += n[1] * 2.5; e.v.z += n[2] * 2.5; }
-        e.life = e.max;
-        e.a = 1;
-        e.m.material.opacity = 1;
+        const push = k.speed * 0.83;
+        e.v.set((Math.random() - 0.5) * k.speed, Math.random() * push, (Math.random() - 0.5) * k.speed);
+        if (n) { e.v.x += n[0] * push; e.v.y += n[1] * push; e.v.z += n[2] * push; }
+        e.g = k.g;
+        e.life = e.max = k.life;
+        e.a = k.a;
+        e.m.material.opacity = k.a;
         fx.sparks.push(e);
       }
+    }
+    // Impact sur le décor : on retrouve le matériau touché (le serveur n'envoie que le point et la normale).
+    const surfCol = new THREE.Color();
+    function impact(at, n, hole = true) {
+      const m = rayMap(map, [at.x + n[0] * 0.05, at.y + n[1] * 0.05, at.z + n[2] * 0.05], [-n[0], -n[1], -n[2]], 0.2).m;
+      const kind = surfaceKind(m);
+      if (kind === 'metal') addSparks(at, n, kind);
+      else addSparks(at, n, kind, surfCol.setHex(LOOKS[map.id] ? matLook(LOOKS[map.id], m)[0] : 0xb8b2a8).multiplyScalar(kind === 'wood' ? 0.7 : 0.9));
+      if (hole) addDecal(at, n);
     }
     const decalGeo = new THREE.CircleGeometry(0.05, 10);
     const decalMat = new THREE.MeshBasicMaterial({ color: 0x15161c, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
@@ -800,7 +823,7 @@ export default {
       for (let i = list.length - 1; i >= 0; i--) {
         const p = list[i];
         p.life -= dt;
-        if (p.v) { p.v.y -= 9 * dt; p.m.position.addScaledVector(p.v, dt); }
+        if (p.v) { p.v.y -= p.g * dt; p.m.position.addScaledVector(p.v, dt); }
         p.m.material.opacity = Math.max(0, p.life / p.max) * p.a;
         if (p.life <= 0) freeFx(list, i, back);
       }
@@ -823,6 +846,22 @@ export default {
       audioOut.gain.value = gameVol();
       return audioOut;
     }
+    // Élimination : deux notes qui montent (120 ms), à ne pas confondre avec la touche.
+    function killSound() {
+      try {
+        const out = gameOut(), t = audio.currentTime;
+        [[740, 0, 0.06], [1110, 0.055, 0.12]].forEach(([f, at, end]) => {
+          const o = audio.createOscillator(), g = audio.createGain();
+          o.type = 'triangle';
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0.16, t + at);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + end);
+          o.connect(g).connect(out);
+          o.start(t + at);
+          o.stop(t + end + 0.01);
+        });
+      } catch { /* pas de son */ }
+    }
     function hitSound(head) {
       if (!settings.hitSound) return;
       try {
@@ -840,15 +879,24 @@ export default {
       } catch { /* pas de son */ }
     }
     // Sons d'armes : synthétisés à partir de la signature de weapons.js (oscillateur qui descend + souffle filtré).
-    // vol : volume (tirs des autres atténués par la distance) ; pitch : variation de hauteur.
+    // vol : volume (tirs des autres atténués par la distance) ; pitch : variation de hauteur ;
+    // at : d'où vient le son (gauche / droite), absent pour nos propres sons.
     let noiseBuf = null;
-    function playSound(spec, vol = 1, pitch = 1) {
+    const earR = new THREE.Vector3(), earD = new THREE.Vector3();
+    function playSound(spec, vol = 1, pitch = 1, at = null) {
       if (!spec) return;
       try {
         audio ??= new AudioContext();
-        const out = gameOut(), t = audio.currentTime;
+        const t = audio.currentTime;
+        let out = gameOut();
         const gain = (spec.gain ?? 0.5) * 0.32 * vol;
         if (gain < 0.004) return;
+        if (at) {
+          const pan = audio.createStereoPanner();
+          pan.pan.value = stereoPan(earR.set(1, 0, 0).applyQuaternion(camera.quaternion), earD.copy(at).sub(camera.position));
+          pan.connect(out);
+          out = pan;
+        }
         const pv = pitch * (0.96 + Math.random() * 0.08);
         if (spec.osc) {
           const o = audio.createOscillator(), g = audio.createGain();
@@ -902,45 +950,14 @@ export default {
       pump: { osc: 'sawtooth', f0: 240, f1: 140, dur: 0.12, noise: { filter: 'bandpass', freq: 1400, q: 0.9, dur: 0.14 }, gain: 0.35 },
       bolt: { osc: 'square', f0: 420, f1: 260, dur: 0.08, noise: { filter: 'bandpass', freq: 2000, q: 1, dur: 0.1 }, gain: 0.3 },
     };
+    const STEP = { osc: 'sine', f0: 130, f1: 55, dur: 0.07, noise: { filter: 'bandpass', freq: 750, q: 0.7, dur: 0.06 }, gain: 0.42 };
+    const SLIDE = { noise: { filter: 'bandpass', freq: 900, freqEnd: 500, q: 0.8, dur: 0.24 }, gain: 0.4 };
     const playKit = (k) => playSound(KIT[k]);
 
-    // Sons des dangers de la carte : sirène, train, coupure de courant, bonus ramassé.
-    function envSound(kind) {
-      try {
-        audio ??= new AudioContext();
-        const out = gameOut(), t = audio.currentTime;
-        const tone = (type, f0, f1, at, len, vol) => {
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = type;
-          o.frequency.setValueAtTime(f0, t + at);
-          if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + at + len);
-          g.gain.setValueAtTime(0.0001, t + at);
-          g.gain.exponentialRampToValueAtTime(vol, t + at + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
-          o.connect(g).connect(out);
-          o.start(t + at);
-          o.stop(t + at + len + 0.05);
-        };
-        const noise = (at, len, freq, vol, attack) => {
-          const n = Math.floor(audio.sampleRate * len), buf = audio.createBuffer(1, n, audio.sampleRate), ch = buf.getChannelData(0);
-          for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
-          const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-          src.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq;
-          g.gain.setValueAtTime(0.0001, t + at);
-          g.gain.exponentialRampToValueAtTime(vol, t + at + attack);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
-          src.connect(f).connect(g).connect(out);
-          src.start(t + at);
-        };
-        if (kind === 'warn') for (let i = 0; i < 6; i++) tone('square', i % 2 ? 660 : 880, i % 2 ? 660 : 880, i * 0.5, 0.42, 0.035);
-        if (kind === 'train') {
-          tone('sawtooth', 311, 300, 0, 0.9, 0.05); tone('sawtooth', 370, 356, 0, 0.9, 0.04); // klaxon
-          noise(0, 4.2, 160, 0.35, 1.4); // grondement
-          noise(0.6, 2.6, 900, 0.06, 0.8); // crissement des roues
-        }
-        if (kind === 'dark') { tone('sine', 90, 40, 0, 0.35, 0.12); noise(0, 0.25, 2000, 0.05, 0.01); }
-        if (kind === 'pick') { tone('sine', 660, 990, 0, 0.18, 0.06); tone('sine', 990, 1320, 0.09, 0.2, 0.05); }
-      } catch { /* pas de son */ }
+    // Bonus ramassé : deux petites notes montantes.
+    function pickSound() {
+      playSound({ osc: 'sine', f0: 660, f1: 990, dur: 0.18, gain: 0.06 });
+      playSound({ osc: 'sine', f0: 990, f1: 1320, dur: 0.25, gain: 0.05 });
     }
     function showHit(head, kill) {
       hitm.className = 'f-hit';
@@ -948,7 +965,8 @@ export default {
       hitm.className = 'f-hit on' + (head ? ' head' : '') + (kill ? ' kill' : '');
       clearTimeout(hitTimer);
       hitTimer = setTimeout(() => { hitm.className = 'f-hit'; }, kill ? 220 : 120);
-      hitSound(head);
+      if (kill && settings.hitSound) killSound();
+      else hitSound(head);
     }
     // Messages au centre : la 1re ligne en grand, les bonus en dessous, avec un petit rebond.
     let streak = 0; // éliminations d'affilée sans mourir
@@ -987,14 +1005,14 @@ export default {
       }
     }
     // Fil des éliminations : [tueur] [arme] [tête] [victime], les 4 derniers.
-    function addFeed(killer, victim, head, w, cause) {
+    function addFeed(killer, victim, head, w) {
       const row = el('div', 'row' + (killer === api.me ? ' mine' : victim === api.me ? ' mine dead' : ''));
       const k = info.get(killer), v = info.get(victim);
       const kn = el('b', null, k ? k.name : '');
       const vn = el('b', null, v ? v.name : '?');
       if (k) kn.style.color = hex(playerColor(k.team, k.color));
       if (v) vn.style.color = hex(playerColor(v.team, v.color));
-      if (!killer) row.append(vn, el('span', 'txt', cause === 'train' ? 'percuté par le train' : 's’est éliminé'));
+      if (!killer) row.append(vn, el('span', 'txt', 's’est éliminé'));
       else {
         const gun = el('span', 'gun');
         gun.innerHTML = weaponArt(WEAPONS[w]?.id ?? 'ar');
@@ -1096,7 +1114,7 @@ export default {
     function showDeath(d) {
       const k = d.killer && d.killer !== api.me ? info.get(d.killer) : null;
       deathBox.replaceChildren();
-      deathBox.append(el('small', 'lbl', k ? 'Éliminé par' : d.cause === 'train' ? 'Percuté par le train' : 'Tu t’es éliminé'));
+      deathBox.append(el('small', 'lbl', k ? 'Éliminé par' : 'Tu t’es éliminé'));
       if (k) {
         const who = el('b', 'who', k.name);
         who.style.color = hex(playerColor(k.team, k.color));
@@ -1463,7 +1481,7 @@ export default {
           grp('Volume'),
           slider('Volume général', () => getVolume('master'), (v) => { setVolume('master', v); applySettings(); }, 0, 1, 0.05, pct, null, () => hitSound(false)),
           slider('Effets du jeu', ...S('vol'), 0, 1, 0.05, pct, 'tirs, pas, impacts', () => hitSound(false)),
-          toggle('Son quand tu touches', ...S('hitSound'), 'petit « tac », plus aigu à la tête'),
+          toggle('Son quand tu touches', ...S('hitSound'), 'petit « tac », plus aigu à la tête ; deux notes à l’élimination'),
           grp('Menus'),
           slider('Sons de l’interface', () => getVolume('ui'), (v) => setVolume('ui', v), 0, 1, 0.05, pct),
           slider('Musique des menus', () => getVolume('music'), (v) => setVolume('music', v), 0, 1, 0.05, pct, 'sur l’accueil de l’Arène'),
@@ -1686,12 +1704,13 @@ export default {
       applyQuality();
       warmPending = 0; // le dessin de chauffe attend la compilation en tâche de fond (plus bas)
       // Quelques effets créés d'avance (cachés) et un personnage témoin : chauffés au premier dessin.
-      for (let i = 0; i < 8; i++) { addTracer(camera.position, camera.position.clone().add(new THREE.Vector3(0, 0, -1))); addSparks(camera.position, null, i % 2 === 0); }
+      for (let i = 0; i < 8; i++) { addTracer(camera.position, camera.position.clone().add(new THREE.Vector3(0, 0, -1))); addSparks(camera.position, null, Object.keys(SPARKS)[i % 4]); }
       for (let i = 0; i < 4; i++) addDecal(camera.position, [0, 1, 0]);
       clearFx();
       // Le témoin reste caché dans la scène : ses shaders ne sont jamais libérés (sinon ils seraient
       // recompilés à l'arrivée du premier vrai joueur).
       const dummy = createAvatar(playerColor(0, 0), '', null);
+      dummy.setFoe(true);
       dummy.root.position.set(0, -50, 0);
       dummy.root.visible = false;
       world.scene.add(dummy.root);
@@ -1738,9 +1757,6 @@ export default {
         L.push(`Le premier à ${M.killsToWin} éliminations gagne (${min(M.timeMs)} min max, sinon le meilleur).`);
         L.push('Points : +100 élimination, +50 tête, +25 en glissade, +25 en l’air.');
       }
-      const hz = map.hazards || [];
-      if (hz.some((h) => h.type === 'train')) L.push('Un train passe sur la voie 1 (sirène 3 s avant) : sors des rails ou accroupis-toi dans la niche.');
-      if (hz.some((h) => h.type === 'blackout')) L.push('Coupures de courant de quelques secondes : profites-en pour bouger.');
       if (map.pickups?.length) L.push('Bonus à ramasser : soin (vert), armure (bleu), puissance (violet).');
       L.push('La vie remonte après 3,5 s sans dégâts. B : changer de classe.');
       return L;
@@ -1779,7 +1795,6 @@ export default {
       setupWorld(mapIndex);
       setPhase(d.phase, d.round, d.phaseIn);
       if (pickups && Array.isArray(d.pk)) d.pk.forEach((on, i) => pickups.set(i, on));
-      if (d.dark > 0) world.env?.({ ev: 'dark', dur: d.dark });
       for (const p of d.players) {
         info.set(p.id, { name: p.name, team: p.team, color: p.color, kills: p.kills, deaths: p.deaths, score: p.score ?? 0, look: p.look, ping: null });
         if (p.id === api.me) {
@@ -1805,6 +1820,7 @@ export default {
           if (r) r.powerEnd = p.pw ? performance.now() + p.pw : 0;
         }
       }
+      for (const r of remotes.values()) r.setFoe(isFoe(info.get(r.id)?.team)); // mon équipe est connue maintenant
       renderScores();
       renderSlots();
       renderMenu();
@@ -1921,11 +1937,6 @@ export default {
         }
         case 'ack': if (d.s === me.seq && pred && me.alive) onAck(d); break;
         case 'hit': showHit(d.head, d.kill); if (phase !== 'warmup' && !WEAPONS[me.weapon]?.melee) stats.hits += 1; break;
-        case 'env': {
-          world?.env?.(d);
-          envSound(d.ev);
-          break;
-        }
         case 'pk': {
           pickups?.set(d.i, d.on);
           if (d.on) break;
@@ -1941,7 +1952,7 @@ export default {
               pops.append(row);
               setTimeout(() => row.remove(), 1800);
             }
-            envSound('pick');
+            pickSound();
           } else if (d.pw) {
             const r = remotes.get(d.id);
             if (r) r.powerEnd = performance.now() + d.pw;
@@ -1959,19 +1970,20 @@ export default {
           const from = !w.melee ? (r ? r.muzzleWorld() : new THREE.Vector3(...d.o)) : null;
           ends.forEach((end, i) => {
             if (from && i < 6) addTracer(from, end, w.look?.tracer, ends.length > 1 ? 0.6 : 1);
-            if (d.flesh && i === 0) addSparks(end, null, true);
-            else if (d.n && i % 2 === 0) { addSparks(end, d.n, false); addDecal(end, d.n); }
+            if (d.flesh && i === 0) addSparks(end);
+            else if (d.n && i % 2 === 0) impact(end, d.n);
           });
           // Son atténué par la distance
-          const dist = camera.position.distanceTo(new THREE.Vector3(...d.o));
+          const at = new THREE.Vector3(...d.o);
+          const dist = camera.position.distanceTo(at);
           const vol = 1 / (1 + dist / 14);
-          playSound(w.sound?.shot, vol * 0.8);
-          if (w.melee && dist < 6) playSound(d.flesh ? w.sound.hitFlesh : d.n ? w.sound.hitWall : null, vol);
+          playSound(w.sound?.shot, vol * 0.8, 1, at);
+          if (w.melee && dist < 6) playSound(d.flesh ? w.sound.hitFlesh : d.n ? w.sound.hitWall : null, vol, 1, at);
           break;
         }
         case 'kill': {
           setScores(d.scores);
-          addFeed(d.killer, d.victim, d.head, d.w, d.cause);
+          addFeed(d.killer, d.victim, d.head, d.w);
           if (d.killer === api.me && d.killer !== d.victim) {
             streak += 1;
             if (phase !== 'warmup') { stats.best = Math.max(stats.best, streak); if (d.head) stats.heads += 1; }
@@ -2019,6 +2031,18 @@ export default {
     }
 
     // ---------- boucle ----------
+    const mySteps = {};
+    const isFoe = (team) => !M.teams || team !== me.team;
+    function playSteps(dt) {
+      const speed = Math.hypot(me.vel[0], me.vel[2]);
+      const mine = me.alive && footstep(mySteps, speed * dt, speed, me.crouch, () => me.grounded);
+      if (mine) playSound(mine === 'slide' ? SLIDE : STEP, 0.3);
+      for (const r of remotes.values()) {
+        const p = r.root.position;
+        const kind = r.alive && footstep(r, r.moved, r.speed, r.crouch, () => rayMap(map, [p.x, p.y + 0.3, p.z], [0, -1, 0], 0.6).t <= 0.6);
+        if (kind) playSound(kind === 'slide' ? SLIDE : STEP, stepVolume(p.distanceTo(camera.position)) * (isFoe(info.get(r.id)?.team) ? 1 : 0.45), 1, p);
+      }
+    }
     function updateRemotes(dt, now) {
       for (const r of remotes.values()) {
         const v = r.alive ? r.buf.sample(now) : null;
@@ -2032,7 +2056,8 @@ export default {
           if (v.w != null) r.setWeapon(v.w);
         }
         const dx = r.root.position.x - r.last.x, dz = r.root.position.z - r.last.z;
-        r.speed += (Math.hypot(dx, dz) / Math.max(dt, 1e-3) - r.speed) * Math.min(1, dt * 10);
+        r.moved = Math.hypot(dx, dz);
+        r.speed += (r.moved / Math.max(dt, 1e-3) - r.speed) * Math.min(1, dt * 10);
         r.last.copy(r.root.position);
         r.animate(r.speed, dt);
         r.setProtected(now < r.protectUntil && Math.floor(now / 120) % 2 === 0);
@@ -2154,6 +2179,8 @@ export default {
       p.z += v.sp[2] + rk * 0.04 + S[2];
       p.z += v.kick * Math.min(0.025, (w.recoil.kick || 0.03) * 0.3) * (1 - 0.5 * a);
       v.holder.position.copy(p);
+      const hs = v.cfg.hipScale ?? 1;
+      v.holder.scale.setScalar(v.cfg.scale * (hs + (1 - hs) * a));
       // Rotation d'inspection des armes à feu : penchée d'un côté puis de l'autre.
       const side = Math.cos(Math.PI * clamp01((it - 0.2) / 0.6));
       const insX = w.melee ? -0.15 * ins : -0.12 * ins;
@@ -2180,7 +2207,7 @@ export default {
       v.flashT = Math.max(0, v.flashT - dt);
       v.flash.visible = v.flashT > 0;
       v.flash.material.rotation = Math.random() * 6;
-      const fs = 0.14 + Math.random() * 0.08;
+      const fs = (0.16 + Math.random() * 0.08) * (w.look?.flash ?? 1) ** 1.5; // pompe et sniper bien plus gros que le pistolet
       v.flash.scale.set(fs, fs, 1);
       if (v.dot) v.dot.material.opacity = 0.4 + a * 0.6;
     }
@@ -2208,11 +2235,6 @@ export default {
       const pwLeft = me.alive ? Math.ceil((me.powerEnd - now) / 1000) : 0;
       powerTag.classList.toggle('hidden', pwLeft <= 0);
       txt(powerTag, `PUISSANCE ${pwLeft} s`);
-      const ws = world?.state?.();
-      const alertText = ws?.warning || ws?.train ? 'TRAIN EN APPROCHE · QUITTE LA VOIE 1 OU ACCROUPIS-TOI DANS LA NICHE' : ws && ws.power < 0.5 ? 'COUPURE DE COURANT' : '';
-      alertBox.classList.toggle('hidden', !alertText);
-      alertBox.classList.toggle('train', !!(ws?.warning || ws?.train));
-      txt(alertBox, alertText);
       // Vie : couleur continue vert → orange → rouge, clignote sous 25 %
       const hp = Math.max(0, Math.min(100, me.hp));
       prop(hpFill, 'width', `${hp}%`);
@@ -2377,10 +2399,8 @@ export default {
         const shk = me.shake * 0.006 * (1 - 0.6 * me.adsK);
         camera.rotation.set(me.pitch + me.recoil + (Math.random() - 0.5) * shk, me.yaw + me.recoilYaw + (Math.random() - 0.5) * shk, roll + me.roll);
       }
-      // Le train fait trembler la caméra quand il passe tout près.
-      const shake = world.shakeAt?.(camera.position.x, camera.position.z) || 0;
-      if (shake > 0) { camera.position.x += (Math.random() - 0.5) * 0.07 * shake; camera.position.y += (Math.random() - 0.5) * 0.07 * shake; }
       camera.updateMatrixWorld();
+      playSteps(dt);
       world.follow?.(camera.position.x, camera.position.z);
       world.update?.(dt);
       pickups?.update(dt);

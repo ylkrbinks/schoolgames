@@ -50,7 +50,7 @@ const LAG = `(() => {
     browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
     const errs = [];
     const ctx = await browser.newContext({ viewport: { width: 400, height: 240 } });
-    await ctx.addInitScript(() => { localStorage.setItem('pseudo', 'Alice'); sessionStorage.setItem('arena', '1'); });
+    await ctx.addInitScript(() => { localStorage.setItem('pseudo', 'Alice'); sessionStorage.setItem('arena', '1'); localStorage.setItem('fps-settings', '{"v":2,"quality":"basse"}'); });
     await ctx.addInitScript(LAG);
     const A = await ctx.newPage();
     A.on('pageerror', (e) => errs.push(e.message));
@@ -69,7 +69,9 @@ const LAG = `(() => {
         window.__lag.rtt = rtt; window.__lag.jit = rtt / 5;
         await new Promise((res) => setTimeout(res, 600));
         f.perf.reset();
-        f.me.yaw = Math.atan2(f.me.pos[0], f.me.pos[2]); // vers le centre de la carte : on ne court pas dans un mur
+        // vers la direction la plus dégagée : on ne court pas dans un mur
+        const eye = [f.me.pos[0], f.me.pos[1] + 0.9, f.me.pos[2]], free = (yaw) => f.rayMap(eye, [-Math.sin(yaw), 0, -Math.cos(yaw)]).t;
+        f.me.yaw = [...Array(64).keys()].map((i) => (i * Math.PI) / 32).sort((a, b) => free(b) - free(a))[0];
         let path = 0, last = [...f.me.pos];
         // course, sauts, glissades, virages pendant 4 s
         const t0 = performance.now();

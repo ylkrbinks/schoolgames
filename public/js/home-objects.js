@@ -2,12 +2,12 @@
 // Les modèles viennent des jeux eux-mêmes. Rendu à la demande (pas de boucle permanente) : une courte entrée
 // quand on change de jeu, puis l'objet suit un peu la souris. Animations réduites : une seule image fixe.
 import * as THREE from '../vendor/three.min.js';
-import { RoundedBoxGeometry, RoomEnvironment } from '../vendor/three-addons.js';
+import { RoomEnvironment } from '../vendor/three-addons.js';
 import { buildCar } from './games/course/build.js';
 import { buildRifle } from './games/fps/guns.js';
 
 const GAME_HEX = { cartes: 0x2fae78, bombe: 0x8a5cf0, course: 0xe8552f, fps: 0x22b5c9 };
-const BASE_YAW = { course: -0.65, fps: 1.2, cartes: -0.35, bombe: 0.3 };
+const BASE_YAW = { course: -0.65 + Math.PI, fps: 1.2, cartes: -0.35, bombe: 0.3 };
 const SIZE = { course: 2.15, fps: 2.7, cartes: 1.9, bombe: 1.75 };
 
 export function mountObjects(canvas, { still = false } = {}) {
@@ -148,9 +148,14 @@ function buildCards() {
     g.fillText('CHROMO', 160, 430);
   });
   const edge = new THREE.MeshStandardMaterial({ color: 0xf2f2f4, roughness: 0.35, metalness: 0.1 });
+  // RoundedBoxGeometry limite l'arrondi à la moitié de l'épaisseur : les coins blancs dépassaient. On extrude donc la forme de la face.
+  const shape = new THREE.Shape(), W = 0.5, H = 0.75, R = 0.11;
+  shape.absarc(W - R, H - R, R, 0, Math.PI / 2).absarc(R - W, H - R, R, Math.PI / 2, Math.PI)
+    .absarc(R - W, R - H, R, Math.PI, Math.PI * 1.5).absarc(W - R, R - H, R, Math.PI * 1.5, Math.PI * 2);
+  const slab = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false, curveSegments: 12 }).translate(0, 0, -0.025);
   const make = (tex, backTex) => {
     const card = new THREE.Group();
-    card.add(new THREE.Mesh(new RoundedBoxGeometry(1, 1.5, 0.05, 4, 0.1), edge));
+    card.add(new THREE.Mesh(slab, edge));
     for (const [t, z, ry] of [[tex, 0.026, 0], [backTex, -0.026, Math.PI]]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.47),
         new THREE.MeshPhysicalMaterial({ map: t, transparent: true, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 }));

@@ -1,12 +1,12 @@
 // « Comment jouer » : visite guidée de l'accueil. Chaque étape éclaire une zone de la page, y pose une pastille « i »
 // et explique à quoi elle sert. Les zones cachées (ex. le prénom déjà donné) sont sautées.
 const STEPS = [
-  { sel: '#pseudo', title: 'Ton prénom', text: 'Écris ton prénom puis « Continuer ». Pas d’inscription : il sert juste à ce que tes potes te reconnaissent.' },
-  { sel: '#quick-list', title: 'Choisis un jeu', text: 'Le jeu au centre est celui choisi. Clique sur une image ou sur les flèches pour changer : Chromo (cartes), Bombe à mots, Turbo (karts) et Arène (tir, sur ordinateur).' },
-  { sel: '.studio-name', title: 'Le jeu choisi', text: 'Son nom et sa règle en une phrase. Les commandes détaillées s’affichent dans le jeu.' },
-  { sel: '#btn-play', title: 'Jouer tout de suite', text: 'Partie rapide : tu rejoins une partie ouverte du jeu choisi, ou une nouvelle s’ouvre. Des ordinateurs complètent s’il manque des joueurs.' },
-  { sel: '#btn-to-join', title: 'Rejoindre des potes', text: 'Un pote t’a donné un code à 5 chiffres ? Clique ici et tape-le pour arriver dans sa partie.' },
-  { sel: '[data-tab="amis"]', title: 'Jouer entre potes', text: 'Dans « Amis », crée une partie privée : tu reçois un code et un lien à envoyer. Tu choisis ensuite le jeu et ses options dans le salon.' },
+  { sel: '#step-name', title: 'Ton prénom', text: 'Écris ton prénom. Pas d’inscription : il sert juste à ce que tes potes te reconnaissent.' },
+  { sel: '#game-names', title: 'Choisis un jeu', text: 'Chromo (cartes), Bombe à mots, Turbo (karts) et Arène (tir). Clique sur un nom ou une image, ou utilise les flèches ← →.' },
+  { sel: '#btn-play', title: 'Jouer tout de suite', text: 'Partie rapide en un clic : tu rejoins une partie ouverte de ce jeu, ou une nouvelle s’ouvre.' },
+  { sel: '#modes', title: 'Choisir un mode', text: 'Les autres façons de jouer à ce jeu. Dans l’Arène, « Cartes » ouvre la liste des cartes.' },
+  { sel: '#join-box', title: 'Rejoindre des potes', text: 'Un pote t’a donné un code à 5 chiffres ? Tape-le ici.' },
+  { sel: '#btn-create', title: 'Jouer entre potes', text: 'Tu reçois un code et un lien à envoyer. Tu choisis ensuite le jeu et ses options dans le salon.' },
   { sel: '[data-tab="params"]', title: 'Paramètres', text: 'Ton prénom, le volume, moins d’animations, le mode économie pour les PC peu puissants, et des couleurs pour daltoniens.' },
   { sel: '#me-chip', title: 'C’est toi', text: 'Clique sur ton prénom pour le changer à tout moment.' },
   { sel: '#btn-sound', title: 'Les sons', text: 'Coupe ou remets les sons de l’interface.' },

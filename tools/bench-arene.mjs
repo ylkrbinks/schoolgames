@@ -13,7 +13,7 @@
 //    « à-coup » = écart de vitesse affichée d'une image à l'autre (en %) ; « téléportation » = image où le
 //    joueur avance de plus de 2,5 fois son vrai déplacement.
 // 4. Souris : événements retenus (donc retardés) par un filtre, et retard moyen ajouté.
-// 5. Blocages : des joueurs automatiques courent, sautent et glissent partout sur les 7 cartes ;
+// 5. Blocages : des joueurs automatiques courent, sautent et glissent partout sur toutes les cartes ;
 //    « coincé » = plus aucune direction (même en sautant) ne permet de bouger.
 import { writeFileSync } from 'node:fs';
 import { MAPS, PLAYER } from '../public/js/games/fps/shared.js';
@@ -307,7 +307,7 @@ for (const [hz, peak] of [[60, 40000], [60, 80000], [144, 120000], [1000, 120000
   row(`événements retenus à ${hz} Hz, pointe ${peak / 1000} k comptes/s`, `${A.held}/${A.n}`, `${B.held}/${B.n}`, A.held || B.held ? `(retard ${fmt(A.delay)} → ${fmt(B.delay)} ms)` : '');
 }
 
-console.log('── 5. Blocages (murs, escaliers, coins) sur les 7 cartes');
+console.log('── 5. Blocages (murs, escaliers, coins) sur toutes les cartes');
 let totStuck = 0, totInside = 0, totSteps = 0;
 for (const m of MAPS) { seed = 41; const r = stuckRun(m, QUICK ? 6 : 24); totStuck += r.stuck; totInside += r.inside; totSteps += r.steps; console.log(`     ${m.id.padEnd(10)} coincé ${r.stuck} · dans un bloc ${r.inside} (${r.steps} pas)`); }
 row('joueurs coincés (toutes cartes)', totStuck, totStuck);
