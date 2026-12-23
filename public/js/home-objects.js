@@ -7,7 +7,7 @@ import { buildCar } from './games/course/build.js';
 import { buildRifle } from './games/fps/guns.js';
 
 const GAME_HEX = { cartes: 0x2fae78, bombe: 0x8a5cf0, course: 0xe8552f, fps: 0x22b5c9 };
-const BASE_YAW = { course: -0.65, fps: 1.2, cartes: -0.35, bombe: 0.3 };
+const BASE_YAW = { course: -0.65 + Math.PI, fps: 1.2, cartes: -0.35, bombe: 0.3 };
 const SIZE = { course: 2.15, fps: 2.7, cartes: 1.9, bombe: 1.75 };
 
 export function mountObjects(canvas, { still = false } = {}) {
