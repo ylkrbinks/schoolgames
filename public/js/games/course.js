@@ -593,7 +593,7 @@ export default {
           if (v > 60) diag?.on('wall');
           if (v > 60) shake = Math.max(shake, Math.min(1, v / 300));
         } else if (k === 'land') {
-          if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud?.(Math.min(1, v / 10)); }
+          if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud(Math.min(1, v / 10)); }
           if (racing && me.airTime >= TRICK_AIR) diag?.on('air');
           if (me.trick) {
             if (racing && me.airTime >= TRICK_AIR) diag?.on('trick');
@@ -650,7 +650,7 @@ export default {
         diag?.on('finish', me.finishTime);
         showBig('Arrivé !', 3000, '#ffd23f');
         startAuto();
-        driftFx?.sound.fanfare?.();
+        driftFx?.sound.play('fanfare');
         music?.setFast(false);
       } else if (me.lap > 0) {
         showBig(me.lap === laps - 1 ? 'Dernier tour !' : `Tour ${me.lap + 1}`, 1500, me.lap === laps - 1 ? '#ff8a1f' : '');
@@ -704,7 +704,7 @@ export default {
     function applyBad(k) {
       me.badK = k; me.badT = 1.6;
       if (k !== 'bombe' && me.shieldT > 0) { shieldBlock(); return; }
-      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200, '#b9a8ff', 'hit'); driftFx?.sound.puff(); }
+      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200, '#b9a8ff', 'hit'); driftFx?.sound.play('pouf'); }
       else if (k === 'bombe') { me.bombT = BOMB_TIME; me.bombGrace = 0.6; showBig('Bombe ! Touche un kart pour la refiler', 1800, '#ff3b3b', 'hit'); }
       vib([60, 40, 60]);
     }
@@ -712,7 +712,7 @@ export default {
       me.item = null; me.uses = 0; me.bombT = 0;
       shake = Math.max(shake, 1.6);
       scrFx.boom();
-      driftFx?.sound.boom();
+      driftFx?.sound.play('boum');
       vib([120, 60, 160]);
       if (spinOut(1.4)) { me.slowT = 2; showBig('BOUM !', 1300, '#ff8a1f', 'hit'); }
     }
@@ -721,7 +721,7 @@ export default {
       me.shieldT = 0;
       showBig('Bouclier !', 900, '#4ade80');
       scrFx.shieldBreak();
-      driftFx?.sound.shatter();
+      driftFx?.sound.play('bouclier', 0.7);
     }
     function spinOut(t = 1.1) {
       if (me.shieldT > 0) { shieldBlock(); return false; }
@@ -732,13 +732,16 @@ export default {
       const k = me.item;
       diag?.on('use', k);
       tips?.learned('item');
+      if (['turbo', 'triple', 'mega'].includes(k)) driftFx?.sound.whoosh(k === 'mega' ? 3 : 2);
+      else if (k === 'bouclier') driftFx?.sound.play('bulle', 0.7);
+      else if (k === 'huile' || k === 'banane') driftFx?.sound.play('pose');
       if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
       else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45, z: me.z });
       else if (k === 'banane') api.send({ a: 'banana' });
       else if (k === 'eclair') api.send({ a: 'zap' });
-      else if (SHELLS.includes(k)) { api.send({ a: 'rocket', k, yaw: me.a + look.yaw + (keys.down ? Math.PI : 0) }); driftFx?.sound.whoosh(2); } // là où l'on regarde (S/↓ : derrière)
+      else if (SHELLS.includes(k)) { api.send({ a: 'rocket', k, yaw: me.a + look.yaw + (keys.down ? Math.PI : 0) }); driftFx?.sound.play('lancer'); } // là où l'on regarde (S/↓ : derrière)
       me.uses -= 1;
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
     }
@@ -755,6 +758,8 @@ export default {
         if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); diag?.on('roll'); }
       }
       if (me.rollT > 0) {
+        const notch = (t) => Math.floor(Math.sqrt(Math.max(0, t) / 1.6) * 12); // crans de plus en plus espacés, comme les icônes
+        if (notch(me.rollT) !== notch(me.rollT - dt)) driftFx?.sound.play('roulette', 0.5);
         me.rollT -= dt;
         if (me.rollT <= 0) {
           const k = me.pending || rollItem();
@@ -762,7 +767,7 @@ export default {
           if (ITEMS[k].bad) {
             if (k === 'bombe') { me.item = k; me.uses = 1; }
             applyBad(k);
-          } else { me.item = k; me.uses = ITEMS[k].uses; }
+          } else { me.item = k; me.uses = ITEMS[k].uses; driftFx?.sound.play('cube', 0.6); }
         }
       }
       me.badT = Math.max(0, me.badT - dt);
@@ -789,7 +794,7 @@ export default {
         o.t += dt;
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
         if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
-          if (spinOut(1.1)) { scrFx.spin(o.k === 'banane' ? '#ffd23f' : '#9b7bff'); driftFx?.sound.puff(); }
+          if (spinOut(1.1)) { scrFx.spin(o.k === 'banane' ? '#ffd23f' : '#9b7bff'); driftFx?.sound.play('derape'); }
           diag?.on('hit', o.k === 'banane' ? 'banane' : 'flaque');
           api.send({ a: 'oilHit', id });
           removeOil(id);
@@ -815,7 +820,7 @@ export default {
     }
     function shellHit(k) {
       diag?.on('hit', k);
-      if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig(`${ITEMS[k].name} !`, 1000, ITEMS[k].color, 'hit'); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.shell(ITEMS[k].color); driftFx?.sound.puff(); }
+      if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig(`${ITEMS[k].name} !`, 1000, ITEMS[k].color, 'hit'); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.shell(ITEMS[k].color); driftFx?.sound.play('carapace'); }
     }
     function removeOil(id) {
       const o = oils.get(id);
@@ -891,7 +896,7 @@ export default {
         crateT[k] = 10; crateBack[k] = sn + 10000;
         if (raceTime() >= 0) api.send({ a: 'crate', k });
         hzMesh.breakCrate(k, me.vx * S, me.vy * S);
-        driftFx?.sound.crack?.();
+        driftFx?.sound.play('caisse');
         diag?.on('crate');
         // méga turbo ou bouclier : on passe à travers sans rien perdre (le bouclier reste)
         if (me.megaT > 0 || me.shieldT > 0) { shake = Math.max(shake, 0.35); vib(30); continue; }
@@ -910,7 +915,7 @@ export default {
         critT[k] = 4; // écrasé : il se relève au bout de 4 s
         if (me.megaT > 0) { shake = Math.max(shake, 0.3); continue; }
         diag?.on('critter');
-        if (spinOut(1.0)) { showBig('Bougon !', 1000, '#ffb347', 'hit'); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
+        if (spinOut(1.0)) { showBig('Bougon !', 1000, '#ffb347', 'hit'); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud(0.8); }
       }
     }
     function drawHazards(dt) {
@@ -1054,7 +1059,7 @@ export default {
       pts.frustumCulled = false;
       circuit.scene.add(pts);
       confetti.push({ pts, vel, t: 0 });
-      if (Math.hypot(x - view.x * S, z - view.y * S) < 60) { driftFx?.sound.thud?.(0.5); driftFx?.sound.chime(3); }
+      if (Math.hypot(x - view.x * S, z - view.y * S) < 60) driftFx?.sound.play('pouf', 0.6);
     }
     function drawConfetti(dt) {
       for (let k = confetti.length - 1; k >= 0; k--) {
@@ -2102,12 +2107,12 @@ export default {
             }
           } else if (d.from !== api.me) api.toast(`${d.name} a refilé la bombe à ${d.toName} !`);
         } else if (d.type === 'zap') {
-          if (d.from === api.me) { api.toast('Éclair lancé sur les karts devant toi !'); scrFx.zapOut(); driftFx?.sound.whoosh(3); }
+          if (d.from === api.me) { api.toast('Éclair lancé sur les karts devant toi !'); scrFx.zapOut(); driftFx?.sound.play('eclair', 0.5, 1.2); }
           else {
             const o = others.get(d.from);
             if (!me.finished && o && progress() > (o.p || 0)) {
               diag?.on('hit', 'éclair');
-              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200, '#ffd23f', 'hit'); scrFx.zap(); driftFx?.sound.zap(); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
+              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200, '#ffd23f', 'hit'); scrFx.zap(); driftFx?.sound.play('eclair', 0.7); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
             }
           }
         } else if (d.type === 'finish') {

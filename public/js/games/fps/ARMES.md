@@ -13,7 +13,7 @@ Un seul moteur lit cette config : aucune arme n'a de code à elle.
 | `server/games/fps.js` | serveur | arbitre : vérifie cadence / munitions / origine, recalcule les plombs avec la graine, compensation de latence, zones, portée, tête, armure, élimination | 2 |
 | `fps/guns.js` | client | modèles des 5 armes + couteau de combat (+ karambit en apparence, optionnel) et leurs animations | 3–4 |
 | `fps/vfx.js` | client | pools : flash, douilles (InstancedMesh), traceurs, impacts, décalcomanies, nombres de dégâts | 5 |
-| `fps/sfx.js` | client | sons WebAudio synthétisés à partir de `sound` (tir, rechargement en 2 temps, changement, touche, tête, élimination, clic à vide, couteau sur mur / sur joueur) | 5 |
+| `fps/sfx.js` | client | sons enregistrés (`public/sounds`) nommés dans `sound` (tir, rechargement en 2 temps, changement, touche, tête, élimination, clic à vide, couteau sur mur / sur joueur) | 5 |
 | `fps/hud.js` | client | viseur dynamique (reflète la dispersion), munitions, indicateurs, fil des éliminations, menu des classes | 6 |
 | `fps.js` | client | boucle de jeu : entrées, physique, réseau ; branche les modules ci-dessus | 2–6 |
 

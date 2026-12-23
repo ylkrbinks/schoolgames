@@ -19,6 +19,7 @@ import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
 import { sfx, setVolume, getVolume } from '../../ui/ui-sfx.js';
 import { DEMO } from '../../ui/demo-data.js';
+import { loadSounds, playSample } from '../../ui/sounds.js';
 
 const HIP_SPREAD = [1.55, 1.4];
 const SEND_MS = 33;
@@ -846,119 +847,40 @@ export default {
       audioOut.gain.value = gameVol();
       return audioOut;
     }
-    // Élimination : deux notes qui montent (120 ms), à ne pas confondre avec la touche.
-    function killSound() {
-      try {
-        const out = gameOut(), t = audio.currentTime;
-        [[740, 0, 0.06], [1110, 0.055, 0.12]].forEach(([f, at, end]) => {
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = 'triangle';
-          o.frequency.value = f;
-          g.gain.setValueAtTime(0.16, t + at);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + end);
-          o.connect(g).connect(out);
-          o.start(t + at);
-          o.stop(t + end + 0.01);
-        });
-      } catch { /* pas de son */ }
-    }
-    function hitSound(head) {
-      if (!settings.hitSound) return;
-      try {
-        audio ??= new AudioContext();
-        const t = audio.currentTime;
-        const o = audio.createOscillator(), g = audio.createGain();
-        o.type = 'square';
-        o.frequency.setValueAtTime(head ? 1500 : 1000, t);
-        o.frequency.exponentialRampToValueAtTime(head ? 900 : 600, t + 0.04);
-        g.gain.setValueAtTime(0.05, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-        o.connect(g).connect(gameOut());
-        o.start(t);
-        o.stop(t + 0.06);
-      } catch { /* pas de son */ }
-    }
-    // Sons d'armes : synthétisés à partir de la signature de weapons.js (oscillateur qui descend + souffle filtré).
+    // Sons enregistrés (ui/sounds.js) : spec = { file, gain }.
     // vol : volume (tirs des autres atténués par la distance) ; pitch : variation de hauteur ;
     // at : d'où vient le son (gauche / droite), absent pour nos propres sons.
-    let noiseBuf = null;
     const earR = new THREE.Vector3(), earD = new THREE.Vector3();
     function playSound(spec, vol = 1, pitch = 1, at = null) {
       if (!spec) return;
       try {
-        audio ??= new AudioContext();
-        const t = audio.currentTime;
         let out = gameOut();
-        const gain = (spec.gain ?? 0.5) * 0.32 * vol;
-        if (gain < 0.004) return;
+        const gain = spec.gain * vol;
+        if (gain < 0.012) return;
         if (at) {
           const pan = audio.createStereoPanner();
           pan.pan.value = stereoPan(earR.set(1, 0, 0).applyQuaternion(camera.quaternion), earD.copy(at).sub(camera.position));
           pan.connect(out);
           out = pan;
         }
-        const pv = pitch * (0.96 + Math.random() * 0.08);
-        if (spec.osc) {
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = spec.osc;
-          o.frequency.setValueAtTime(spec.f0 * pv, t);
-          o.frequency.exponentialRampToValueAtTime(Math.max(20, spec.f1 * pv), t + spec.dur);
-          g.gain.setValueAtTime(gain, t);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + spec.dur);
-          o.connect(g).connect(out);
-          o.start(t);
-          o.stop(t + spec.dur + 0.02);
-        }
-        const nz = spec.noise;
-        if (nz) {
-          if (!noiseBuf) {
-            noiseBuf = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
-            const ch = noiseBuf.getChannelData(0);
-            for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
-          }
-          const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-          src.buffer = noiseBuf;
-          f.type = nz.filter;
-          f.frequency.setValueAtTime(nz.freq * pv, t);
-          if (nz.freqEnd) f.frequency.exponentialRampToValueAtTime(nz.freqEnd * pv, t + nz.dur);
-          f.Q.value = nz.q ?? 1;
-          g.gain.setValueAtTime(gain * 0.9, t);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + nz.dur);
-          src.connect(f).connect(g).connect(out);
-          src.start(t, Math.random() * 0.5);
-          src.stop(t + nz.dur + 0.02);
-        }
-        if (spec.crack) { // claquement sec (sniper)
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = 'square';
-          o.frequency.setValueAtTime(spec.crack, t);
-          g.gain.setValueAtTime(gain * 0.4, t);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
-          o.connect(g).connect(out);
-          o.start(t);
-          o.stop(t + 0.03);
-        }
+        playSample(audio, out, spec.file, { vol: gain, rate: pitch * (0.96 + Math.random() * 0.08) });
       } catch { /* pas de son */ }
     }
     // Petits bruits mécaniques : changement d'arme, chargeur, culasse, pompe, détente à vide.
     const KIT = {
-      swap: { osc: 'triangle', f0: 700, f1: 380, dur: 0.05, noise: { filter: 'highpass', freq: 2500, q: 0.7, dur: 0.04 }, gain: 0.18 },
-      dry: { osc: 'square', f0: 1600, f1: 1200, dur: 0.02, gain: 0.2 },
-      out: { osc: 'triangle', f0: 520, f1: 300, dur: 0.06, noise: { filter: 'bandpass', freq: 1800, q: 1, dur: 0.05 }, gain: 0.25 },
-      in: { osc: 'square', f0: 900, f1: 600, dur: 0.04, noise: { filter: 'bandpass', freq: 3000, q: 1.2, dur: 0.05 }, gain: 0.3 },
-      shell: { osc: 'triangle', f0: 650, f1: 420, dur: 0.05, noise: { filter: 'bandpass', freq: 2200, q: 1, dur: 0.04 }, gain: 0.25 },
-      pump: { osc: 'sawtooth', f0: 240, f1: 140, dur: 0.12, noise: { filter: 'bandpass', freq: 1400, q: 0.9, dur: 0.14 }, gain: 0.35 },
-      bolt: { osc: 'square', f0: 420, f1: 260, dur: 0.08, noise: { filter: 'bandpass', freq: 2000, q: 1, dur: 0.1 }, gain: 0.3 },
+      swap: { file: 'arme', gain: 0.25 }, dry: { file: 'vide', gain: 0.3 }, out: { file: 'chargeur-out', gain: 0.3 }, in: { file: 'chargeur-in', gain: 0.35 },
+      shell: { file: 'cartouche', gain: 0.35 }, pump: { file: 'pompage', gain: 0.4 }, bolt: { file: 'pompage', gain: 0.35 },
     };
-    const STEP = { osc: 'sine', f0: 130, f1: 55, dur: 0.07, noise: { filter: 'bandpass', freq: 750, q: 0.7, dur: 0.06 }, gain: 0.42 };
-    const SLIDE = { noise: { filter: 'bandpass', freq: 900, freqEnd: 500, q: 0.8, dur: 0.24 }, gain: 0.4 };
+    const STEP = [{ file: 'pas1', gain: 0.5 }, { file: 'pas2', gain: 0.5 }], SLIDE = { file: 'glisse', gain: 0.4 };
+    let foot = 0;
+    const stepSound = (kind) => (kind === 'slide' ? SLIDE : STEP[foot ^= 1]);
     const playKit = (k) => playSound(KIT[k]);
+    loadSounds([...Object.values(WEAPONS).flatMap(({ sound: { shot, hitWall, hitFlesh } }) => [shot, hitWall, hitFlesh]), ...Object.values(KIT), ...STEP, SLIDE].filter(Boolean).map((x) => x.file).concat('touche', 'tete', 'elimine', 'bonus'));
 
-    // Bonus ramassé : deux petites notes montantes.
-    function pickSound() {
-      playSound({ osc: 'sine', f0: 660, f1: 990, dur: 0.18, gain: 0.06 });
-      playSound({ osc: 'sine', f0: 990, f1: 1320, dur: 0.25, gain: 0.05 });
-    }
+    const pickSound = () => playSound({ file: 'bonus', gain: 0.4 });
+    // touche : petit « toc » discret, clochette à la tête ; élimination : deux notes qui montent
+    const hitSound = (head) => { if (settings.hitSound) playSound(head ? { file: 'tete', gain: 0.4 } : { file: 'touche', gain: 0.35 }); };
+    const killSound = () => playSound({ file: 'elimine', gain: 0.5 });
     function showHit(head, kill) {
       hitm.className = 'f-hit';
       void hitm.offsetWidth;
@@ -1481,7 +1403,7 @@ export default {
           grp('Volume'),
           slider('Volume général', () => getVolume('master'), (v) => { setVolume('master', v); applySettings(); }, 0, 1, 0.05, pct, null, () => hitSound(false)),
           slider('Effets du jeu', ...S('vol'), 0, 1, 0.05, pct, 'tirs, pas, impacts', () => hitSound(false)),
-          toggle('Son quand tu touches', ...S('hitSound'), 'petit « tac », plus aigu à la tête ; deux notes à l’élimination'),
+          toggle('Son quand tu touches', ...S('hitSound'), 'petit « toc », clochette à la tête ; deux notes à l’élimination'),
           grp('Menus'),
           slider('Sons de l’interface', () => getVolume('ui'), (v) => setVolume('ui', v), 0, 1, 0.05, pct),
           slider('Musique des menus', () => getVolume('music'), (v) => setVolume('music', v), 0, 1, 0.05, pct, 'sur l’accueil de l’Arène'),
@@ -2036,11 +1958,11 @@ export default {
     function playSteps(dt) {
       const speed = Math.hypot(me.vel[0], me.vel[2]);
       const mine = me.alive && footstep(mySteps, speed * dt, speed, me.crouch, () => me.grounded);
-      if (mine) playSound(mine === 'slide' ? SLIDE : STEP, 0.3);
+      if (mine) playSound(stepSound(mine), 0.3);
       for (const r of remotes.values()) {
         const p = r.root.position;
         const kind = r.alive && footstep(r, r.moved, r.speed, r.crouch, () => rayMap(map, [p.x, p.y + 0.3, p.z], [0, -1, 0], 0.6).t <= 0.6);
-        if (kind) playSound(kind === 'slide' ? SLIDE : STEP, stepVolume(p.distanceTo(camera.position)) * (isFoe(info.get(r.id)?.team) ? 1 : 0.45), 1, p);
+        if (kind) playSound(stepSound(kind), stepVolume(p.distanceTo(camera.position)) * (isFoe(info.get(r.id)?.team) ? 1 : 0.45), 1, p);
       }
     }
     function updateRemotes(dt, now) {

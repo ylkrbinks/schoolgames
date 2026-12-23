@@ -1,7 +1,9 @@
-// Arène — sons d'interface et musique de menu, entièrement synthétisés (WebAudio, aucun fichier).
+// Arène — sons d'interface (enregistrés, voir sounds.js) et musique de menu (générée par le code).
 // sfx.play('hover' | 'click' | 'confirm' | 'back' | 'error' | 'unlock' | 'tick' | 'join' | 'leave' | 'count' | 'go' | 'whoosh')
 // music.start() / music.stop() : petite boucle générée (accords + basse + arpège), volume doux.
 // Volumes : setVolume('master' | 'ui' | 'music', 0..1). Le contexte audio ne démarre qu'après un clic (règle des navigateurs).
+
+import { loadSounds, playSample } from './sounds.js';
 
 let ctx = null;
 const bus = {};
@@ -71,30 +73,12 @@ function noise(out, { at = 0, dur = 0.1, v = 0.1, type = 'bandpass', f = 2000, f
   s.stop(t + dur + 0.02);
 }
 
+// nom → [fichier, volume]
 const SOUNDS = {
-  // survol : petit « pop » léger
-  hover: (o) => tone(o, { f: 900, f2: 1400, dur: 0.05, v: 0.05 }),
-  // clic : « bump » rond
-  click: (o) => { tone(o, { f: 300, f2: 120, type: 'triangle', dur: 0.09, v: 0.22 }); noise(o, { dur: 0.03, v: 0.05, f: 3000 }); },
-  // validation : « ding » ascendant
-  confirm: (o) => [659, 880, 1319].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.06, dur: 0.28, v: 0.14 })),
-  // retour : deux notes qui descendent
-  back: (o) => { tone(o, { f: 620, f2: 480, type: 'triangle', dur: 0.08, v: 0.13 }); tone(o, { f: 440, f2: 330, type: 'triangle', at: 0.07, dur: 0.1, v: 0.12 }); },
-  // erreur : bourdonnement grave
-  error: (o) => { tone(o, { f: 170, type: 'square', dur: 0.1, v: 0.08 }); tone(o, { f: 130, type: 'square', at: 0.11, dur: 0.16, v: 0.08 }); },
-  // déblocage : arpège qui brille
-  unlock: (o) => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.055, dur: 0.35, v: 0.11 })); noise(o, { at: 0.3, dur: 0.4, v: 0.04, type: 'highpass', f: 6000 }); },
-  // compte à rebours
-  tick: (o) => tone(o, { f: 1200, type: 'square', dur: 0.03, v: 0.05 }),
-  // salon : un joueur arrive (deux notes qui montent) / s'en va (deux notes qui descendent, plus douces)
-  join: (o) => [784, 1175].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.07, dur: 0.18, v: 0.12 })),
-  leave: (o) => [659, 440].forEach((f, i) => tone(o, { f, type: 'triangle', at: i * 0.08, dur: 0.16, v: 0.08 })),
-  // dernières secondes avant le lancement (bip), puis départ (bip aigu plus long)
-  count: (o) => tone(o, { f: 880, type: 'square', dur: 0.07, v: 0.06 }),
-  go: (o) => tone(o, { f: 1320, type: 'square', dur: 0.22, v: 0.07 }),
-  // balayage d'écran
-  whoosh: (o) => noise(o, { dur: 0.32, v: 0.12, f: 400, f2: 3500, q: 0.8 }),
+  hover: ['survol', 0.12], click: ['clic', 0.5], confirm: ['valider', 0.5], back: ['retour', 0.45], error: ['erreur', 0.5],
+  unlock: ['debloque', 0.6], tick: ['cran', 0.3], join: ['arrive', 0.45], leave: ['part', 0.35], count: ['bip', 0.5], go: ['depart', 0.6], whoosh: ['souffle', 0.35],
 };
+loadSounds(Object.values(SOUNDS).map(([f]) => f));
 
 let lastHover = 0;
 export const sfx = {
@@ -103,7 +87,7 @@ export const sfx = {
     if (!this.enabled || !SOUNDS[name]) return;
     if (name === 'hover') { const n = performance.now(); if (n - lastHover < 45) return; lastHover = n; }
     if (!ac()) return;
-    try { SOUNDS[name](bus.ui); } catch { /* pas de son */ }
+    try { playSample(ctx, bus.ui, SOUNDS[name][0], { vol: SOUNDS[name][1] }); } catch { /* pas de son */ }
   },
   setEnabled(on) { this.enabled = on; localStorage.setItem('ui-sfx', on ? '1' : '0'); },
 };
