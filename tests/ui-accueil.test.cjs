@@ -54,38 +54,39 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
     for (const [w, h] of [[1366, 768], [1920, 1080]]) for (const pseudo of ['Léo', '']) {
       const p = await page(w, h, pseudo);
       await p.goto(`${URL}/`);
-      await p.waitForSelector('.gc .studio-play');
+      await p.waitForSelector('#game-names button');
       const bad = await p.evaluate(() => {
         const out = [];
-        for (const e of document.querySelectorAll('.gc, .gc h2, .gc p, .gc button, #code, #btn-join, #btn-create, .tour-btn, .studio-tab')) {
-          const r = e.getBoundingClientRect(), box = e.closest('.gc')?.getBoundingClientRect();
-          if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight || !r.width || e.scrollWidth > e.clientWidth + 1 || (box && r.bottom > box.bottom)) out.push(e.textContent.trim().slice(0, 30) || e.id);
+        for (const e of document.querySelectorAll('.studio-name h2, .studio-name p, .studio-bottom button, .studio-bottom input, .tour-btn, .studio-top button')) {
+          const r = e.getBoundingClientRect();
+          if (!r.width) continue; // autre étape (prénom ou jouer)
+          if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight || (e.matches('button:not([data-tip])') && e.scrollWidth > e.clientWidth + 1)) out.push(e.textContent.trim().slice(0, 30) || e.id);
         }
-        if (document.querySelectorAll('.gc').length !== 4 || document.documentElement.scrollHeight > innerHeight) out.push('page');
+        if (document.querySelectorAll('#game-names button').length !== 4 || document.querySelector('.studio-name').getBoundingClientRect().bottom > document.querySelector('.studio-bottom').getBoundingClientRect().top || document.documentElement.scrollHeight > innerHeight) out.push('page');
         return out;
       });
       check(!bad.length, `accueil ${w}×${h} ${pseudo ? 'joueur connu' : 'nouveau venu'} : tout tient dans l'écran ${bad.join(', ')}`);
       await p.context().close();
     }
-    // chaque bouton : 1 clic, ou 2 pour une carte de l'Arène ; on lit le salon envoyé par le serveur
-    const card = (g) => `.gc[data-game="${g}"]`;
+    // chaque bouton : on choisit le jeu, puis 1 clic, ou 2 pour une carte de l'Arène ; on lit le salon envoyé par le serveur
+    const nom = (g) => `#game-names button:nth-of-type(${['cartes', 'bombe', 'course', 'fps'].indexOf(g) + 1})`;
     for (const [label, clicks, want] of [
-      ['Jouer à Chromo', [`${card('cartes')} .studio-play`], (r) => r.public && r.gameId === 'cartes'],
-      ['Chromo contre l’ordinateur', [`${card('cartes')} .gc-mode`], (r) => !r.public && r.gameId === 'cartes' && r.options.bots === '2'],
-      ['Jouer à Bombe', [`${card('bombe')} .studio-play`], (r) => r.public && r.gameId === 'bombe' && r.options.mode === 'classique'],
-      ['Bombe Ambiance', [`${card('bombe')} .gc-mode:nth-child(2)`], (r) => r.public && r.options.mode === 'ambiance'],
-      ['Jouer à Turbo', [`${card('course')} .studio-play`], (r) => r.public && r.gameId === 'course'],
-      ['Turbo contre-la-montre', [`${card('course')} .gc-mode`], (r) => !r.public && r.gameId === 'course' && r.options.chrono === '1'],
-      ['Jouer à l’Arène', [`${card('fps')} .studio-play`], (r) => r.public && r.gameId === 'fps' && r.options.mode === 'ffa'],
-      ['Arène Duel', [`${card('fps')} .gc-mode`], (r) => r.public && r.options.mode === 'duel'],
-      ['Arène, 3e carte en Duel', [`${card('fps')} .gc-mode:nth-child(3)`, '#map-list li:nth-child(3) .gc-mode'], (r) => r.options.mode === 'duel' && r.options.map === '2'],
+      ['Jouer à Chromo', [nom('cartes'), '#btn-play'], (r) => r.public && r.gameId === 'cartes'],
+      ['Chromo contre l’ordinateur', [nom('cartes'), '#modes button'], (r) => !r.public && r.gameId === 'cartes' && r.options.bots === '2'],
+      ['Jouer à Bombe', [nom('bombe'), '#btn-play'], (r) => r.public && r.gameId === 'bombe' && r.options.mode === 'classique'],
+      ['Bombe Ambiance', [nom('bombe'), '#modes button:nth-child(2)'], (r) => r.public && r.options.mode === 'ambiance'],
+      ['Jouer à Turbo', [nom('course'), '#btn-play'], (r) => r.public && r.gameId === 'course'],
+      ['Turbo contre-la-montre', [nom('course'), '#modes button'], (r) => !r.public && r.gameId === 'course' && r.options.chrono === '1'],
+      ['Jouer à l’Arène', [nom('fps'), '#btn-play'], (r) => r.public && r.gameId === 'fps' && r.options.mode === 'ffa'],
+      ['Arène Duel', [nom('fps'), '#modes button'], (r) => r.public && r.options.mode === 'duel'],
+      ['Arène, 3e carte en Duel', [nom('fps'), '#modes button:nth-child(3)', '#map-list li:nth-child(3) .mode-btn'], (r) => r.options.mode === 'duel' && r.options.map === '2'],
       ['Créer une partie entre amis', ['#btn-create'], (r) => !r.public],
     ]) {
       const p = await page(1366, 768, 'Léo');
       const rooms = [];
       p.on('websocket', (ws) => ws.on('framereceived', (f) => { try { const m = JSON.parse(f.payload); if (m.t === 'room') rooms.push(m); } catch { /* trame binaire */ } }));
       await p.goto(`${URL}/`);
-      await p.waitForSelector('.gc .studio-play');
+      await p.waitForSelector('#game-names button');
       for (const c of clicks) await p.click(c);
       let ok = false;
       for (let i = 0; i < 40 && !ok; i++) { await p.waitForTimeout(100); ok = rooms.length > 0 && !!want(rooms.at(-1)); }
@@ -95,10 +96,10 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
     { // nouveau venu : le prénom tapé en bas suffit, sans « OK » ; sans prénom on le lui demande
       const p = await page(1366, 768, '');
       await p.goto(`${URL}/`);
-      await p.click(`${card('bombe')} .studio-play`);
+      await p.click('#btn-create');
       check(await p.evaluate(() => document.activeElement.id === 'pseudo'), 'sans prénom : on le demande');
       await p.fill('#pseudo', 'Zoé');
-      await p.click(`${card('bombe')} .studio-play`);
+      await p.click('#btn-create');
       await p.waitForSelector('#lobby:not(.hidden)', { timeout: 5000 });
       const code = await p.evaluate(() => location.hash.slice(1));
       const q = await page(1366, 768, 'Max');

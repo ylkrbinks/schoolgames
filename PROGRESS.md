@@ -5,7 +5,8 @@
 - [x] Étape 1 : six anciennes cartes rangées dans `public/js/games/fps/maps/archives.js` (hors du choix, remises en 2 lignes)
 - [x] Étape 2 : Pagode (jardin japonais), Canaux (ville sur l’eau), Fête foraine ; caisses des 6 anciennes divisées par deux (195 → 95 objets par moitié de carte). Principes repris de guides de conception trouvés par recherche web (trois chemins, places ouvertes, repères uniques, plusieurs sorties) ; les articles complets étaient bloqués par le réseau, lus en résumé seulement
 - [x] Étape 3-4 : audit des 9 cartes (`node tools/audit-cartes.mjs <carte>`), corrections, notes ci-dessous
-- [x] Étape 5 : écran d'accueil (commit séparé). Les 4 jeux côte à côte avec leur objet 3D, « Jouer » en 1 clic, modes en 1 clic, carte de l'Arène en 2 clics, code et « Créer une partie entre amis » toujours visibles. Le prénom est demandé dans la barre du bas, sans étape séparée.
+- [x] Étape 5 : écran d'accueil (commit séparé). (Première version, remplacée : 4 jeux côte à côte.) « Jouer » en 1 clic, modes en 1 clic, carte de l'Arène en 2 clics, code et « Créer une partie entre amis » toujours visibles. Le prénom est demandé dans la barre du bas, sans étape séparée.
+  Repris le 23/12 à la demande : retour à l'ancienne mise en scène (carrousel, socle, grand titre), remasterisée. Les noms des 4 jeux remplacent le curseur de couleur, projecteur et socle à la couleur du jeu, vignettes plus claires, cartes Chromo à coins ronds. « Jouer », modes, code et partie entre amis restent visibles.
   Choix faits seul : « Jouer » à l'Arène lance directement un chacun pour soi (son menu reste dans « Cartes ») ; « Contre l'ordinateur » et « Contre-la-montre » créent une partie privée déjà réglée.
   Bug corrigé au passage : une partie rapide de Bombe recevait le mode de l'Arène (`server/rooms.js`).
 

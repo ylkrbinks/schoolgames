@@ -51,35 +51,51 @@
   <!-- bouton maison : revient au début de l'accueil (ou quitte le salon) -->
   <button id="btn-home" class="btn-icon btn-icon--round site-home" data-tip="Accueil" data-sfx="back" aria-label="Accueil"><svg class="ico" data-i="home"></svg></button>
 
-  <!-- Accueil : les 4 jeux côte à côte (cartes construites par app.js), et en bas toujours : prénom (première visite), code, partie entre amis -->
+  <!-- Accueil « studio » : le jeu choisi posé sur un socle, carrousel en arc, prénom puis Jouer / Amis / Paramètres -->
   <main id="home" class="studio">
     <div id="studio-load" class="studio-load hidden" aria-hidden="true"><div class="mark" id="load-mark">COOL<small>GAMES</small></div><div class="pct" id="load-pct">0 %</div><div class="sub" id="load-sub" aria-live="polite"></div></div>
+    <div class="studio-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
     <header class="studio-top">
       <button id="btn-sound" class="studio-snd" aria-pressed="true" data-tip="Sons de l’interface"><span class="eq"><b></b><b></b><b></b><b></b></span><span id="snd-label">Son</span></button>
       <h1 class="game-logo site-logo" aria-label="Cool Games">COOL<small>GAMES</small></h1>
       <div class="studio-right">
         <button id="me-chip" class="me-chip hidden" data-tip="Changer de prénom"><span class="me-av" id="me-av"></span><b id="hello-name"></b></button>
-        <button class="studio-tab" data-tab="amis" aria-expanded="false">Amis</button>
-        <button class="studio-tab" data-tab="params" aria-expanded="false">Paramètres</button>
+        <div id="home-tabs" class="studio-tabs hidden" role="tablist" aria-label="Menu">
+          <button class="studio-tab" role="tab" data-tab="jouer" aria-selected="true">Jouer</button>
+          <button class="studio-tab" role="tab" data-tab="amis">Amis</button>
+          <button class="studio-tab" role="tab" data-tab="params">Paramètres</button>
+        </div>
       </div>
     </header>
 
-    <div id="quick-list" class="games" aria-label="Les jeux"></div>
+    <!-- carrousel des jeux : celui du milieu est le jeu choisi -->
+    <div id="quick-list" class="ring" role="radiogroup" aria-label="Choisis un jeu"></div>
+    <div class="ring-arrows"><button id="game-prev" class="btn-icon" aria-label="Jeu précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="game-next" class="btn-icon" aria-label="Jeu suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+    <div class="pedestal studio-pedestal" aria-hidden="true"></div>
     <canvas id="home-obj" class="home-obj" aria-hidden="true"></canvas>
+    <div class="studio-name" aria-live="polite"><h2 id="game-name" class="title-swap"></h2><p id="game-desc"></p></div>
 
-    <div class="studio-bar">
-      <section id="step-name" class="bar-group">
+    <!-- bloc du bas : les 4 jeux par leur nom, jouer (ou le prénom à la première visite), et toujours le code et la partie entre amis -->
+    <div class="studio-bottom">
+      <div id="game-names" class="game-names" role="group" aria-label="Les jeux"><div id="game-track" class="swatch-track" aria-hidden="true"><i></i></div></div>
+      <section id="step-name" class="studio-acts">
         <label for="pseudo">Ton prénom</label>
-        <input id="pseudo" class="field" maxlength="16" autocomplete="off" placeholder="ex. Max">
-        <button id="btn-next" class="btn bar-btn" data-sfx="confirm">OK</button>
+        <input id="pseudo" class="field studio-field" maxlength="16" autocomplete="off" placeholder="ex. Max">
+        <button id="btn-next" class="btn studio-play" data-sfx="confirm">Continuer</button>
       </section>
-      <section id="join-box" class="bar-group">
-        <label for="code">Rejoindre avec un code</label>
-        <input id="code" class="field code-input" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="12345">
-        <button id="btn-join" class="btn btn--secondary bar-btn" data-sfx="confirm">Rejoindre</button>
+      <section id="step-play" class="studio-acts hidden">
+        <button id="btn-play" class="btn studio-play" data-sfx="confirm"><span id="play-label">Jouer</span></button>
+        <div id="modes" class="modes"></div>
       </section>
-      <button id="btn-create" class="btn btn--secondary bar-btn" data-sfx="confirm">Créer une partie entre amis</button>
+      <div class="studio-acts studio-friends">
+        <section id="join-box">
+          <label for="code">Rejoindre avec un code</label>
+          <input id="code" class="field code-input" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="12345">
+          <button id="btn-join" class="btn btn--secondary" data-sfx="confirm">Rejoindre</button>
+        </section>
+        <button id="btn-create" class="btn btn--secondary" data-sfx="confirm">Créer une partie entre amis</button>
+      </div>
     </div>
 
     <!-- Arène : mode et carte en un clic -->

@@ -2,9 +2,9 @@
 // et explique à quoi elle sert. Les zones cachées (ex. le prénom déjà donné) sont sautées.
 const STEPS = [
   { sel: '#step-name', title: 'Ton prénom', text: 'Écris ton prénom. Pas d’inscription : il sert juste à ce que tes potes te reconnaissent.' },
-  { sel: '#quick-list', title: 'Les quatre jeux', text: 'Chromo (cartes), Bombe à mots, Turbo (karts) et Arène (tir, sur ordinateur).' },
-  { sel: '.gc .studio-play', title: 'Jouer tout de suite', text: 'Partie rapide en un clic : tu rejoins une partie ouverte de ce jeu, ou une nouvelle s’ouvre.' },
-  { sel: '.gc[data-game="fps"] .gc-modes', title: 'Choisir un mode', text: 'Sous chaque jeu, ses autres modes. Dans l’Arène, « Cartes » ouvre la liste : un clic sur un mode lance la partie sur cette carte.' },
+  { sel: '#game-names', title: 'Choisis un jeu', text: 'Chromo (cartes), Bombe à mots, Turbo (karts) et Arène (tir). Clique sur un nom ou une image, ou utilise les flèches ← →.' },
+  { sel: '#btn-play', title: 'Jouer tout de suite', text: 'Partie rapide en un clic : tu rejoins une partie ouverte de ce jeu, ou une nouvelle s’ouvre.' },
+  { sel: '#modes', title: 'Choisir un mode', text: 'Les autres façons de jouer à ce jeu. Dans l’Arène, « Cartes » ouvre la liste des cartes.' },
   { sel: '#join-box', title: 'Rejoindre des potes', text: 'Un pote t’a donné un code à 5 chiffres ? Tape-le ici.' },
   { sel: '#btn-create', title: 'Jouer entre potes', text: 'Tu reçois un code et un lien à envoyer. Tu choisis ensuite le jeu et ses options dans le salon.' },
   { sel: '[data-tab="params"]', title: 'Paramètres', text: 'Ton prénom, le volume, moins d’animations, le mode économie pour les PC peu puissants, et des couleurs pour daltoniens.' },

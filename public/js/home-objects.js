@@ -1,18 +1,16 @@
-// Accueil : un objet 3D par jeu, devant sa capture (kart du Turbo, arme de l'Arène, cartes Chromo, bombe).
-// Une seule toile couvre les 4 cartes ; chaque objet est dessiné dans le rectangle de sa carte.
+// Accueil : l'objet 3D du jeu choisi, posé sur le socle (kart du Turbo, arme de l'Arène, cartes Chromo, bombe).
 // Les modèles viennent des jeux eux-mêmes. Rendu à la demande (pas de boucle permanente) : une courte entrée
-// quand on survole un jeu, puis les objets suivent un peu la souris. Animations réduites : une seule image fixe.
+// quand on change de jeu, puis l'objet suit un peu la souris. Animations réduites : une seule image fixe.
 import * as THREE from '../vendor/three.min.js';
-import { RoundedBoxGeometry, RoomEnvironment } from '../vendor/three-addons.js';
+import { RoomEnvironment } from '../vendor/three-addons.js';
 import { buildCar } from './games/course/build.js';
 import { buildRifle } from './games/fps/guns.js';
 
 const GAME_HEX = { cartes: 0x2fae78, bombe: 0x8a5cf0, course: 0xe8552f, fps: 0x22b5c9 };
 const BASE_YAW = { course: -0.65, fps: 1.2, cartes: -0.35, bombe: 0.3 };
-const SIZE = { course: 2.15, fps: 2.15, cartes: 1.75, bombe: 1.7 };
+const SIZE = { course: 2.15, fps: 2.7, cartes: 1.9, bombe: 1.75 };
 
-// slots : { jeu : élément qui réserve la place de l'objet }
-export function mountObjects(canvas, slots, { still = false } = {}) {
+export function mountObjects(canvas, { still = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -35,15 +33,17 @@ export function mountObjects(canvas, slots, { still = false } = {}) {
   camera.position.set(0, 1.55, 6.2);
   camera.lookAt(0, 0.62, 0);
 
-  const objects = Object.fromEntries(Object.keys(slots).map((k) => [k, fit(build(k), SIZE[k])]));
-  for (const o of Object.values(objects)) { o.visible = false; scene.add(o); }
-  let id = null, t0 = 0, mouse = 0, yaw = 0, raf = 0, W = 0, H = 0;
-  renderer.setScissorTest(true);
+  const holder = new THREE.Group();
+  scene.add(holder);
+  const cache = {};
+  let cur = null, id = null, t0 = 0, mouse = 0, yaw = 0, raf = 0;
 
   function resize() {
-    W = canvas.clientWidth; H = canvas.clientHeight;
-    if (!W || !H) return;
-    renderer.setSize(W, H, false);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
     kick();
   }
   function frame(now) {
@@ -51,23 +51,11 @@ export function mountObjects(canvas, slots, { still = false } = {}) {
     const k = still ? 1 : Math.min(1, (now - t0) / 650);
     const e = 1 - Math.pow(1 - k, 4); // même courbe douce que le reste du site
     yaw += (mouse - yaw) * (still ? 1 : 0.12);
-    const c = canvas.getBoundingClientRect();
-    for (const [g, o] of Object.entries(objects)) {
-      const r = slots[g].getBoundingClientRect(), on = g === id;
-      if (!r.width) continue;
-      const box = [r.left - c.left, c.bottom - r.bottom, r.width, r.height];
-      renderer.setViewport(...box);
-      renderer.setScissor(...box);
-      camera.aspect = r.width / r.height;
-      camera.zoom = Math.min(1, camera.aspect); // carte haute et étroite : l'objet ne dépasse pas en largeur
-      camera.updateProjectionMatrix();
-      o.visible = true;
-      o.rotation.y = BASE_YAW[g] + yaw - (on ? (1 - e) * 0.9 : 0);
-      o.scale.setScalar(o.userData.s * (on ? 0.94 + 0.1 * e : 0.94));
-      rim.color.setHex(GAME_HEX[g]);
-      renderer.render(scene, camera);
-      o.visible = false;
+    if (cur) {
+      cur.rotation.y = BASE_YAW[id] + yaw - (1 - e) * 1.3;
+      cur.scale.setScalar(cur.userData.s * (0.86 + 0.14 * e));
     }
+    renderer.render(scene, camera);
     if (k < 1 || Math.abs(mouse - yaw) > 0.002) kick();
   }
   function kick() { if (!raf) raf = requestAnimationFrame(frame); }
@@ -75,6 +63,10 @@ export function mountObjects(canvas, slots, { still = false } = {}) {
   function show(next) {
     if (next === id) return;
     id = next;
+    if (cur) holder.remove(cur);
+    cur = cache[id] ||= fit(build(id), SIZE[id]);
+    holder.add(cur);
+    rim.color.setHex(GAME_HEX[id] || 0xffffff);
     t0 = performance.now();
     kick();
   }
@@ -156,9 +148,14 @@ function buildCards() {
     g.fillText('CHROMO', 160, 430);
   });
   const edge = new THREE.MeshStandardMaterial({ color: 0xf2f2f4, roughness: 0.35, metalness: 0.1 });
+  // RoundedBoxGeometry limite l'arrondi à la moitié de l'épaisseur : les coins blancs dépassaient. On extrude donc la forme de la face.
+  const shape = new THREE.Shape(), W = 0.5, H = 0.75, R = 0.11;
+  shape.absarc(W - R, H - R, R, 0, Math.PI / 2).absarc(R - W, H - R, R, Math.PI / 2, Math.PI)
+    .absarc(R - W, R - H, R, Math.PI, Math.PI * 1.5).absarc(W - R, R - H, R, Math.PI * 1.5, Math.PI * 2);
+  const slab = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false, curveSegments: 12 }).translate(0, 0, -0.025);
   const make = (tex, backTex) => {
     const card = new THREE.Group();
-    card.add(new THREE.Mesh(new RoundedBoxGeometry(1, 1.5, 0.05, 4, 0.1), edge));
+    card.add(new THREE.Mesh(slab, edge));
     for (const [t, z, ry] of [[tex, 0.026, 0], [backTex, -0.026, Math.PI]]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.47),
         new THREE.MeshPhysicalMaterial({ map: t, transparent: true, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 }));

@@ -7,7 +7,7 @@ import { MAPS, MODES, mapsForMode } from './games/fps/shared.js';
 import { SEAT_COLORS } from './colors.js';
 import cartes from './games/cartes.js';
 import bombe from './games/bombe.js';
-import { applyPrefs, setPref, getPref, mountBackground, bindSounds, hydrateIcons } from '../ui/ui-kit.js';
+import { applyPrefs, setPref, getPref, mountBackground, bindSounds, bindTabs, hydrateIcons } from '../ui/ui-kit.js';
 import { sfx, setVolume, getVolume } from '../ui/ui-sfx.js';
 import { mountTour } from '../ui/tour.js';
 
@@ -141,15 +141,17 @@ $('pseudo').value = localStorage.getItem('pseudo') || '';
 const hashCode = location.hash.replace('#', '');
 if (/^\d{5}$/.test(hashCode)) $('code').value = hashCode;
 
-// Première visite : le prénom est demandé dans la barre du bas. Ensuite il s'affiche en haut.
+let openTab = () => {};
 function step(name) {
   $('step-name').classList.toggle('hidden', name !== 'name');
-  $('me-chip').classList.toggle('hidden', name === 'name');
-  if (name === 'name') { $('pseudo').focus(); return; }
-  const p = localStorage.getItem('pseudo') || '';
-  $('hello-name').textContent = p;
-  $('me-av').textContent = p.slice(0, 1).toUpperCase();
-  $('rename').value = p;
+  $('step-play').classList.toggle('hidden', name !== 'play');
+  for (const id of ['me-chip', 'home-tabs']) $(id).classList.toggle('hidden', name !== 'play');
+  if (name === 'play') {
+    const p = localStorage.getItem('pseudo') || '';
+    $('hello-name').textContent = p;
+    $('me-av').textContent = p.slice(0, 1).toUpperCase();
+    $('rename').value = p;
+  } else $('pseudo').focus();
 }
 $('btn-next').onclick = () => {
   const p = $('pseudo').value.trim();
@@ -172,22 +174,19 @@ $('btn-rename').onclick = rename;
 $('rename').addEventListener('keydown', (e) => { if (e.key === 'Enter') rename(); });
 step(localStorage.getItem('pseudo') ? 'play' : 'name');
 
-// Prénom à utiliser pour jouer : celui déjà donné, sinon celui tapé dans la barre du bas
+// Prénom à utiliser pour jouer : celui déjà donné, sinon celui tapé à l'accueil
 function pseudo() {
   const p = (localStorage.getItem('pseudo') || $('pseudo').value).trim();
-  if (!p) { step('name'); toast('Écris d’abord ton prénom, en bas de l’écran.'); return null; }
+  if (!p) { step('name'); toast('Écris d’abord ton prénom.'); return null; }
   if (!localStorage.getItem('pseudo')) { localStorage.setItem('pseudo', p); step('play'); }
   return p;
 }
 
-// Panneaux de droite (Amis, Paramètres, cartes de l'Arène) : un seul ouvert à la fois, null = tout fermer
-let drawerFrom = null;
-function openTab(id) {
-  for (const pg of document.querySelectorAll('.tab-page')) pg.classList.toggle('hidden', pg.dataset.page !== id);
-  for (const b of document.querySelectorAll('.studio-tab')) b.setAttribute('aria-expanded', b.dataset.tab === id);
-  if (id) { drawerFrom = document.activeElement; document.querySelector(`.tab-page[data-page="${id}"] [data-close]`).focus(); } else drawerFrom?.focus();
-}
-for (const b of document.querySelectorAll('.studio-tab')) b.onclick = () => openTab(b.getAttribute('aria-expanded') === 'true' ? null : b.dataset.tab);
+// Onglets : « Jouer » ferme les panneaux de droite (Amis, Paramètres, cartes de l'Arène), un seul ouvert à la fois
+const tabList = $('home-tabs');
+const showPage = (id) => { for (const pg of document.querySelectorAll('.tab-page')) pg.classList.toggle('hidden', pg.dataset.page !== id); };
+bindTabs(tabList, showPage);
+openTab = (id) => tabList.querySelector(`[data-tab="${id}"]`).click();
 if (/^\d{5}$/.test(hashCode) && localStorage.getItem('pseudo')) $('btn-join').focus();
 mountTour($('home'));
 
@@ -197,7 +196,13 @@ const TOUCH_ONLY = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-
 const offHere = (id) => TOUCH_ONLY && PC_ONLY.has(id);
 const PC_ONLY_MSG = (id) => `${id === 'fps' ? 'L’Arène' : GAMES[id].name} se joue au clavier et à la souris\u00a0: ouvre le site sur un ordinateur.`;
 
-// Les 4 jeux côte à côte. Un clic sur « Jouer » lance une partie rapide ; les autres boutons lancent un mode précis.
+// Jouer : carrousel en arc, le jeu du milieu est le jeu choisi ; sa couleur teinte toute la scène
+let picked = GAMES[localStorage.getItem('site-game')] && !offHere(localStorage.getItem('site-game')) ? localStorage.getItem('site-game') : 'cartes';
+const picks = {};
+const ORDER = Object.keys(GAMES);
+const PLAY_LABEL = { cartes: 'Jouer à Chromo', bombe: 'Jouer à Bombe à mots', course: 'Jouer à Turbo', fps: 'Jouer à l’Arène' };
+const names = {}; // le nom de chaque jeu, au-dessus du bouton Jouer
+// Autres façons de jouer, à côté du bouton Jouer.
 // quick : partie rapide avec ces options · room : partie privée déjà réglée (seul ou contre l'ordinateur)
 const MODES_OF = {
   cartes: [{ label: 'Contre l’ordinateur', room: [['bots', '2']] }],
@@ -205,28 +210,89 @@ const MODES_OF = {
   course: [{ label: 'Contre-la-montre', tip: 'Seul, contre ton fantôme', room: [['chrono', '1']] }],
   fps: [{ label: 'Duel', quick: { mode: 'duel' } }, { label: 'Équipes', quick: { mode: 'equipes' } }, { label: 'Cartes', drawer: 'cartes' }],
 };
-const SHORT = {
-  cartes: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.',
-  bombe: 'Écris un mot avec les lettres de la bombe avant qu’elle explose.',
-  course: 'Course de karts : boost, dérapages, objets, 6 circuits.',
-  fps: `Tir en équipe ou chacun pour soi. ${MAPS.length} cartes, 3 classes.`,
-};
-let picked = GAMES[localStorage.getItem('site-game')] && !offHere(localStorage.getItem('site-game')) ? localStorage.getItem('site-game') : 'cartes';
-const ORDER = Object.keys(GAMES);
-const picks = {};
+let swapTimer = 0;
 let objs = null; // objets 3D de l'accueil (chargés plus bas)
-// Jeu survolé ou au clavier : sa couleur teinte la page
+function placeCards() {
+  const n = ORDER.length, w = picks[picked].offsetWidth || 440, cur = ORDER.indexOf(picked);
+  ORDER.forEach((id, i) => {
+    let o = i - cur;
+    if (o > n / 2) o -= n;
+    if (o < -n / 2 + 1) o += n; // 4 jeux : un à gauche, deux à droite (le dernier passe derrière)
+    const a = Math.abs(o), b = picks[id];
+    b.style.transform = `translate3d(${o * w * 0.92}px, ${-a * 10}px, ${-a * w * 0.8}px) rotateY(${-o * 28}deg) rotateZ(${o === 0 ? -3 : o * 3}deg) rotateX(6deg)`;
+    b.style.zIndex = 10 - a;
+    b.classList.toggle('is-side', o !== 0);
+    b.classList.toggle('is-far', a > 1);
+  });
+}
 function pick(id) {
   picked = id;
+  localStorage.setItem('site-game', id);
   document.body.dataset.game = id;
-  for (const [k, c] of Object.entries(picks)) c.classList.toggle('is-on', k === id);
+  for (const [k, b] of Object.entries(picks)) { b.setAttribute('aria-checked', k === id); b.tabIndex = k === id ? 0 : -1; }
+  placeCards();
   objs?.show(id);
+  for (const [k, b] of Object.entries(names)) b.setAttribute('aria-current', k === id);
+  $('game-track').style.setProperty('--pos', (ORDER.indexOf(id) + 0.5) / ORDER.length); // sous le milieu du nom
+  $('play-label').textContent = PLAY_LABEL[id];
+  $('modes').replaceChildren(...MODES_OF[id].map((m) => {
+    const b = el('button', 'mode-btn', m.label);
+    b.type = 'button';
+    if (m.tip) b.dataset.tip = m.tip;
+    b.onclick = () => (m.drawer ? openMaps() : m.room ? createRoom({ gameId: id, opts: m.room }) : quick(id, { map: 'x', ...m.quick }));
+    return b;
+  }));
+  const h = $('game-name');
+  clearTimeout(swapTimer);
+  h.classList.add('is-out');
+  swapTimer = setTimeout(() => { h.textContent = GAMES[id].name; $('game-desc').textContent = GAMES[id].desc; h.classList.remove('is-out'); }, h.textContent ? 220 : 0);
 }
+function stepGame(d) {
+  const ids = ORDER.filter((id) => !offHere(id));
+  pick(ids[(ids.indexOf(picked) + d + ids.length) % ids.length]);
+}
+for (const id of ORDER) {
+  const b = el('button', 'ring-card');
+  b.setAttribute('role', 'radio');
+  b.setAttribute('aria-label', GAMES[id].name + (offHere(id) ? ', sur ordinateur' : ''));
+  b.innerHTML = `<span class="ring-face" style="background-image:url(img/home/${id}.jpg)"></span>`;
+  if (offHere(id)) {
+    b.classList.add('is-off');
+    b.setAttribute('aria-disabled', 'true');
+    b.onclick = () => toast(PC_ONLY_MSG(id), 4000);
+  } else {
+    b.onclick = () => { if (!dragged && id !== picked) pick(id); };
+  }
+  picks[id] = b;
+  const n = el('button', '', GAMES[id].name);
+  n.type = 'button';
+  n.disabled = offHere(id);
+  n.onclick = () => pick(id);
+  names[id] = n;
+  $('game-track').before(n);
+  $('quick-list').append(b);
+}
+$('game-prev').onclick = () => stepGame(-1);
+$('game-next').onclick = () => stepGame(1);
+// flèches gauche/droite n'importe où sur l'accueil (sauf dans un champ ou un panneau ouvert)
+addEventListener('keydown', (e) => {
+  const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!d || $('home').classList.contains('hidden') || e.target.closest('input, [role="tab"], .studio-drawer')) return;
+  e.preventDefault();
+  stepGame(d);
+  if (e.target.closest('#quick-list')) picks[picked].focus();
+});
+// glisser à la souris sur la scène
+let dragX = null, dragged = false;
+$('quick-list').addEventListener('pointerdown', (e) => { dragX = e.clientX; dragged = false; });
+addEventListener('pointerup', (e) => {
+  if (dragX !== null && Math.abs(e.clientX - dragX) > 40) { dragged = true; stepGame(e.clientX < dragX ? 1 : -1); } // le clic qui suit est ignoré
+  dragX = null;
+});
 function quick(id, options) {
   if (offHere(id)) { toast(PC_ONLY_MSG(id), 4000); return; }
   const name = pseudo();
   if (!name) return;
-  localStorage.setItem('site-game', id);
   whenOnline(() => net.send({ t: 'quick', gameId: id, name, token, ...who(), options }), `partie rapide de ${GAMES[id].name}`);
 }
 function createRoom(want = null) {
@@ -235,46 +301,27 @@ function createRoom(want = null) {
   setup = want;
   whenOnline(() => net.send({ t: 'create', name, token, ...who() }), 'création de la partie privée');
 }
-for (const id of ORDER) {
-  const card = el('article', 'gc');
-  card.dataset.game = id;
-  card.classList.toggle('is-off', offHere(id));
-  card.innerHTML = `<div class="gc-stage"><span class="gc-img" style="background-image:url(img/home/${id}.jpg)"></span></div>
-    <h2>${GAMES[id].name}</h2><p>${SHORT[id]}</p>
-    <button type="button" class="btn studio-play" data-sfx="confirm" aria-label="Jouer à ${GAMES[id].name}">Jouer</button><div class="gc-modes"></div>`;
-  card.querySelector('.studio-play').onclick = () => quick(id, id === 'fps' ? { mode: 'ffa', map: 'x' } : undefined);
-  card.querySelector('.gc-stage').onclick = () => card.querySelector('.studio-play').click(); // l'image aussi lance la partie
-  for (const m of MODES_OF[id]) {
-    const b = el('button', 'gc-mode', m.label);
-    b.type = 'button';
-    if (m.tip) b.title = m.tip; // pas data-tip : la carte couperait l'info-bulle
-    b.onclick = () => (m.drawer ? openTab(m.drawer) : m.room ? createRoom({ gameId: id, opts: m.room }) : quick(id, { map: 'x', ...m.quick }));
-    card.querySelector('.gc-modes').append(b);
-  }
-  card.addEventListener('pointerenter', () => pick(id));
-  card.addEventListener('focusin', () => pick(id));
-  picks[id] = card;
-  $('quick-list').append(card);
-}
+function openMaps() { showPage('cartes'); document.querySelector('[data-page="cartes"] [data-close]').focus(); }
 // Arène : une ligne par carte, un bouton par mode qui la propose
 const MODE_SHORT = { duel: 'Duel', equipes: 'Équipes', ffa: 'Chacun pour soi' };
 $('map-list').append(...MAPS.map((m, i) => {
   const li = el('li');
   li.append(el('b', '', m.name), ...Object.keys(MODES).filter((k) => mapsForMode(k).includes(i)).map((k) => {
-    const b = el('button', 'gc-mode', MODE_SHORT[k]);
+    const b = el('button', 'mode-btn', MODE_SHORT[k]);
     b.type = 'button';
     b.setAttribute('aria-label', `${m.name}, ${MODES[k].name}`);
-    b.onclick = () => { openTab(null); quick('fps', { mode: k, map: String(i) }); };
+    b.onclick = () => { openTab('jouer'); quick('fps', { mode: k, map: String(i) }); };
     return b;
   }));
   return li;
 }));
+addEventListener('resize', placeCards);
 pick(picked);
 
-// un objet 3D par jeu, posé devant sa capture (chargés après l'accueil ; sinon la capture reste seule)
+// objet 3D du jeu sur le socle (chargé après l'accueil ; sinon, la capture du jeu reste affichée)
 if (!getPref('eco') && document.createElement('canvas').getContext('webgl2')) {
   import('./home-objects.js').then(({ mountObjects }) => {
-    objs = mountObjects($('home-obj'), Object.fromEntries(ORDER.map((id) => [id, picks[id].querySelector('.gc-stage')])), { still: getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches });
+    objs = mountObjects($('home-obj'), { still: getPref('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches });
     objs.show(picked);
     $('home').classList.add('has-3d');
   }).catch((e) => console.warn('objets 3D indisponibles', e));
@@ -307,6 +354,7 @@ let loadBusy = false;
     }
   }, 50);
 })();
+$('btn-play').onclick = () => quick(picked, picked === 'fps' ? { mode: 'ffa', map: 'x' } : undefined);
 
 // Paramètres (mêmes réglages que l'Arène)
 const vol = $('o-ui');
@@ -319,8 +367,8 @@ for (const [id, k] of [['o-reduce', 'reduce'], ['o-eco', 'eco'], ['o-cb', 'cb']]
   $(id).onchange = () => setPref(k, $(id).checked);
 }
 
-for (const x of document.querySelectorAll('#home [data-close]')) x.onclick = () => openTab(null);
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('home').classList.contains('hidden') && document.querySelector('.tab-page:not(.hidden)')) openTab(null); });
+for (const x of document.querySelectorAll('#home [data-close]')) x.onclick = () => openTab('jouer');
+$('home').addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('.tab-page:not(.hidden)')) openTab('jouer'); });
 function showSound() {
   const on = vol.value > 0;
   $('btn-sound').setAttribute('aria-pressed', on);
@@ -357,7 +405,7 @@ $('btn-leave').onclick = () => net.send({ t: 'leave' });
 // Maison : dans le salon on le quitte ; sur l'accueil on revient à l'onglet Jouer, en haut
 $('btn-home').onclick = () => {
   if (state.room) { $('btn-leave').click(); return; }
-  openTab(null);
+  if (localStorage.getItem('pseudo')) openTab('jouer');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 $('btn-start').onclick = () => net.send({ t: 'start' });
