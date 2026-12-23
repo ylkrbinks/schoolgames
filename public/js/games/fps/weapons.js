@@ -33,7 +33,7 @@ export const COMMON = {
 //            recover (°/s, retour du viseur), delay (s avant ce retour), kick (recul du viewmodel en m), shake (secousse de caméra, 0..1)
 // ads      : zoom (FOV divisé), move (multiplicateur de vitesse en visée), scope (lunette plein écran), sway (balancement)
 // move     : multiplicateur de vitesse arme en main
-// look     : traceur, flash, douille ; sound : signature synthétisée (WebAudio)
+// look     : traceur, flash, douille ; sound : { file: nom dans public/sounds, gain }
 export const WEAPON_DEFS = {
   ar: {
     name: "Fusil d'assaut", short: 'Fusil', slot: 1, kind: 'hitscan',
@@ -54,7 +54,7 @@ export const WEAPON_DEFS = {
     draw: 0.5, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xffd08a, flash: 1.0, shell: 'rifle' },
     sound: {
-      shot: { osc: 'square', f0: 190, f1: 60, dur: 0.11, noise: { filter: 'bandpass', freq: 1800, q: 0.8, dur: 0.09 }, gain: 0.55 },
+      shot: { file: 'fusil', gain: 0.5 },
       kit: 'rifle',
     },
   },
@@ -78,7 +78,7 @@ export const WEAPON_DEFS = {
     draw: 0.4, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0x9fe9ff, flash: 0.75, shell: 'pistol' },
     sound: {
-      shot: { osc: 'square', f0: 270, f1: 110, dur: 0.07, noise: { filter: 'bandpass', freq: 2600, q: 1.2, dur: 0.06 }, gain: 0.45 },
+      shot: { file: 'mitraillette', gain: 0.42 },
       kit: 'smg',
     },
   },
@@ -98,7 +98,7 @@ export const WEAPON_DEFS = {
     draw: 0.65, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xd4ffc4, flash: 1.3, shell: 'rifle' },
     sound: {
-      shot: { osc: 'sawtooth', f0: 140, f1: 38, dur: 0.38, noise: { filter: 'lowpass', freq: 900, q: 0.7, dur: 0.32 }, crack: 4200, gain: 0.8 },
+      shot: { file: 'sniper', gain: 0.75 },
       kit: 'bolt',
     },
   },
@@ -119,7 +119,7 @@ export const WEAPON_DEFS = {
     draw: 0.55, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xffb59f, flash: 1.5, shell: 'shell' },
     sound: {
-      shot: { osc: 'sawtooth', f0: 110, f1: 32, dur: 0.26, noise: { filter: 'lowpass', freq: 1300, q: 0.6, dur: 0.24 }, gain: 0.9 },
+      shot: { file: 'pompe', gain: 0.75 },
       kit: 'pump',
     },
   },
@@ -139,7 +139,7 @@ export const WEAPON_DEFS = {
     draw: 0.35, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0xfff0b8, flash: 0.9, shell: 'pistol' },
     sound: {
-      shot: { osc: 'triangle', f0: 240, f1: 85, dur: 0.12, noise: { filter: 'bandpass', freq: 2100, q: 1.0, dur: 0.09 }, gain: 0.5 },
+      shot: { file: 'pistolet', gain: 0.5 },
       kit: 'pistol',
     },
   },
@@ -167,9 +167,9 @@ export const WEAPON_DEFS = {
     draw: 0.3, // temps pour sortir l'arme (s) : on ne tire pas avant
     look: { tracer: 0, flash: 0, shell: 'none' },
     sound: {
-      shot: { osc: null, dur: 0.14, noise: { filter: 'bandpass', freq: 2500, freqEnd: 800, q: 1.2, dur: 0.14 }, gain: 0.35 },
-      hitWall: { osc: 'triangle', f0: 1800, f1: 900, dur: 0.06, noise: { filter: 'highpass', freq: 3000, q: 0.7, dur: 0.05 }, gain: 0.3 },
-      hitFlesh: { osc: 'sine', f0: 160, f1: 70, dur: 0.09, noise: { filter: 'lowpass', freq: 700, q: 0.6, dur: 0.08 }, gain: 0.45 },
+      shot: { file: 'couteau', gain: 0.4 },
+      hitWall: { file: 'couteau-mur', gain: 0.35 },
+      hitFlesh: { file: 'couteau-touche', gain: 0.5 },
       kit: 'blade',
     },
   },

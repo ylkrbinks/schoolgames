@@ -10,7 +10,7 @@
 // le serveur (server/games/course.js) vérifie les positions, compte les tours, fait rouler l'ordinateur et
 // renvoie l'état de tous les karts ; ici, les autres karts sont affichés avec un léger retard (interpolation).
 import * as THREE from '../../vendor/three.min.js';
-import { S, buildCircuit, buildCar, nameTag, buildHazards } from './course/build.js';
+import { S, buildCircuit, buildCar, buildHazards } from './course/build.js';
 import { placeHazards, critterAt, CRATE_R, CRITTER_R } from './course/hazards.js';
 import { TUNING, createCar, PRESETS, applyPreset, TUNING_SLIDERS } from './course/drift.js';
 import { kartPre, kartProbe, kartMax, kartDrive, kartPush, kartBoost, kartVisual, createInputLoop, startSpin, spinStep, remoteSpin } from './course/kart.js';
@@ -140,24 +140,20 @@ export default {
     window.addEventListener('pointerdown', askFullscreen, true);
     const canvas = el('canvas', 't-canvas');
     const hud = el('div', 't-hud');
-    // haut gauche : position + tour + temps
+    // bas gauche : place + tour (contre-la-montre : le temps à la place de la place)
     const posBox = el('div', 't-pos');
     const posNum = el('b', null, '1');
     const posSup = el('sup', null, 'er');
-    const posOf = el('span', null, '/1');
-    posBox.append(posNum, posSup, posOf);
+    posBox.append(posNum, posSup);
     const infoBox = el('div', 't-info');
-    const lapTxt = el('div', 'lap', 'Tour 1/3');
-    const timeTxt = el('div', 'time', '0:00.0');
+    const lapTxt = el('b', null, '1/3');
+    const timeTxt = el('div', 'time', '');
     const bestTxt = el('div', 'best', '');
-    infoBox.append(lapTxt, timeTxt, bestTxt);
-    const tl = el('div', 't-tl');
-    tl.append(posBox, infoBox);
-    // haut droite : classement + mini-carte
-    const rank = el('ol', 't-rank');
+    infoBox.append(el('span', null, 'Tour'), lapTxt);
+    const placeBox = el('div', 't-place');
+    placeBox.append(posBox, timeTxt, infoBox, bestTxt);
+    // haut gauche : mini-carte
     const mini = el('canvas', 't-mini');
-    const tr = el('div', 't-tr');
-    tr.append(mini, rank);
     // bas droite : compteur de vitesse
     const speedo = el('div', 't-speed');
     const spNum = el('b', null, '0');
@@ -165,12 +161,11 @@ export default {
     // jauge de boost (3 charges) + niveau de dérapage
     const gauge = el('div', 't-boost');
     const cells = [0, 1, 2].map(() => { const c = el('i'); c.append(el('b')); return c; });
-    gauge.append(el('span', null, 'Boost'), ...cells);
-    // jauge de dérapage : 3 paliers (vert, jaune, rouge) = 3 tailles de mini-turbo
+    gauge.append(...cells);
+    // jauge de dérapage : 3 paliers (vert, jaune, rouge) = 3 tailles de mini-turbo ; elle remplace la ligne du boost pendant le dérapage
     const driftTag = el('div', 't-drift');
     const driftCells = [0, 1, 2].map((i) => { const c = el('i', 'c' + (i + 1)); c.append(el('b')); return c; });
-    const driftLabel = el('span', null, '');
-    driftTag.append(driftLabel, ...driftCells);
+    driftTag.append(...driftCells);
     speedo.append(gauge, driftTag);
     // infos de conduite (F3)
     const debugBox = el('pre', 't-debug');
@@ -179,13 +174,13 @@ export default {
     const tuneBox = el('div', 't-tune');
     tuneBox.hidden = true;
     const big = el('div', 't-big');
-    // Objet en main (haut, au centre)
+    // Objet en main (haut droite)
     const itemBox = el('div', 't-item');
     const itemName = el('b', null, '');
     const reel = el('div', 'reel');
     const strip = el('div', 'strip');
     reel.append(strip);
-    itemBox.append(reel, itemName, el('small', null, 'E'));
+    itemBox.append(reel, itemName);
     let shownItem = null;
     // Roulette : une bande d'icônes défile vite, ralentit en douceur, dépasse un peu et revient sur l'objet tiré.
     // Animation Web (transform seul) : le navigateur la joue à part, elle reste fluide même si la 3D rame.
@@ -196,12 +191,12 @@ export default {
       for (let i = 0; i < 26; i++) seq.push(keysI[(i * 5 + Math.floor(Math.random() * 3)) % keysI.length]); // jamais deux pareilles de suite
       seq.push(result);
       strip.innerHTML = seq.map((k) => `<i>${iconSvg(k)}</i>`).join('');
-      const end = (seq.length - 1) * 56;
+      const cell = strip.firstChild.offsetHeight, end = (seq.length - 1) * cell;
       reelAnim?.cancel();
       // ralentit régulièrement (les 2-3 dernières icônes passent lentement, vers 1,2 s), petit rebond, posé à 1,5 s
       reelAnim = strip.animate([
         { transform: 'translateY(0)', easing: 'cubic-bezier(0.5, 1, 0.89, 1)' },
-        { transform: `translateY(-${end + 10}px)`, offset: 0.9, easing: 'ease-in-out' },
+        { transform: `translateY(-${end + cell * 0.18}px)`, offset: 0.9, easing: 'ease-in-out' },
         { transform: `translateY(-${end}px)` },
       ], { duration: 1500, fill: 'forwards' });
       shownItem = result;
@@ -225,7 +220,7 @@ export default {
     let tips = null;
     try { tips = coarse ? null : createTips(localStorage); } catch { tips = coarse ? null : createTips(null); }
     const tipBox = el('div', 't-tip');
-    let helpOn = true, helpAuto = true; // l'aide se cache seule 8 s après le départ (H la fait revenir)
+    let helpOn = true, helpAuto = true; // l'aide se cache seule 2,5 s après le départ (H la fait revenir)
     const flash = el('div', 't-flash');
     // malus : taches d'encre sur l'écran
     const ink = el('div', 't-ink');
@@ -252,13 +247,12 @@ export default {
     const pauseBtn = el('button', 't-pausebtn');
     pauseBtn.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="4" y="3" width="4.5" height="14" rx="1.5" fill="currentColor"/><rect x="11.5" y="3" width="4.5" height="14" rx="1.5" fill="currentColor"/></svg>';
     pauseBtn.title = 'Pause et réglages (P)';
-    tl.append(pauseBtn);
     // écrans par-dessus le jeu : vote du circuit, menu pause
     const voteBox = el('div', 't-vote');
     voteBox.hidden = true;
     const pauseBox = el('div', 't-pause');
     pauseBox.hidden = true;
-    hud.append(tl, tr, speedo, ink, slipBox, resetRing, big, lapMsg, specBox, help, tipBox, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox);
+    hud.append(mini, placeBox, speedo, pauseBtn, ink, slipBox, resetRing, big, lapMsg, specBox, help, tipBox, itemBox, flash, touch, debugBox, tuneBox, voteBox, pauseBox);
     root.append(canvas, hud);
     // effets plein écran (éclair, bombe, confettis, turbo…), sous le reste de l'interface
     const scrFx = createScreenFx(hud, canvas);
@@ -593,7 +587,7 @@ export default {
           if (v > 60) diag?.on('wall');
           if (v > 60) shake = Math.max(shake, Math.min(1, v / 300));
         } else if (k === 'land') {
-          if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud?.(Math.min(1, v / 10)); }
+          if (v > 2) { shake = Math.max(shake, Math.min(0.8, v / 14)); driftFx?.sound.thud(Math.min(1, v / 10)); }
           if (racing && me.airTime >= TRICK_AIR) diag?.on('air');
           if (me.trick) {
             if (racing && me.airTime >= TRICK_AIR) diag?.on('trick');
@@ -650,7 +644,7 @@ export default {
         diag?.on('finish', me.finishTime);
         showBig('Arrivé !', 3000, '#ffd23f');
         startAuto();
-        driftFx?.sound.fanfare?.();
+        driftFx?.sound.play('fanfare');
         music?.setFast(false);
       } else if (me.lap > 0) {
         showBig(me.lap === laps - 1 ? 'Dernier tour !' : `Tour ${me.lap + 1}`, 1500, me.lap === laps - 1 ? '#ff8a1f' : '');
@@ -704,7 +698,7 @@ export default {
     function applyBad(k) {
       me.badK = k; me.badT = 1.6;
       if (k !== 'bombe' && me.shieldT > 0) { shieldBlock(); return; }
-      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200, '#b9a8ff', 'hit'); driftFx?.sound.puff(); }
+      if (k === 'encre') { me.inkT = INK_TIME; splashInk(); showBig("Pot d'encre !", 1200, '#b9a8ff', 'hit'); driftFx?.sound.play('pouf'); }
       else if (k === 'bombe') { me.bombT = BOMB_TIME; me.bombGrace = 0.6; showBig('Bombe ! Touche un kart pour la refiler', 1800, '#ff3b3b', 'hit'); }
       vib([60, 40, 60]);
     }
@@ -712,7 +706,7 @@ export default {
       me.item = null; me.uses = 0; me.bombT = 0;
       shake = Math.max(shake, 1.6);
       scrFx.boom();
-      driftFx?.sound.boom();
+      driftFx?.sound.play('boum');
       vib([120, 60, 160]);
       if (spinOut(1.4)) { me.slowT = 2; showBig('BOUM !', 1300, '#ff8a1f', 'hit'); }
     }
@@ -721,7 +715,7 @@ export default {
       me.shieldT = 0;
       showBig('Bouclier !', 900, '#4ade80');
       scrFx.shieldBreak();
-      driftFx?.sound.shatter();
+      driftFx?.sound.play('bouclier', 0.7);
     }
     function spinOut(t = 1.1) {
       if (me.shieldT > 0) { shieldBlock(); return false; }
@@ -732,13 +726,16 @@ export default {
       const k = me.item;
       diag?.on('use', k);
       tips?.learned('item');
+      if (['turbo', 'triple', 'mega'].includes(k)) driftFx?.sound.whoosh(k === 'mega' ? 3 : 2);
+      else if (k === 'bouclier') driftFx?.sound.play('bulle', 0.7);
+      else if (k === 'huile' || k === 'banane') driftFx?.sound.play('pose');
       if (k === 'turbo' || k === 'triple') me.boostT = Math.max(me.boostT, 1.4);
       else if (k === 'mega') { me.boostT = Math.max(me.boostT, 3); me.megaT = 3; }
       else if (k === 'bouclier') me.shieldT = 10;
       else if (k === 'huile') api.send({ a: 'oil', x: me.x - Math.cos(me.a) * 45, y: me.y - Math.sin(me.a) * 45, z: me.z });
       else if (k === 'banane') api.send({ a: 'banana' });
       else if (k === 'eclair') api.send({ a: 'zap' });
-      else if (SHELLS.includes(k)) { api.send({ a: 'rocket', k, yaw: me.a + look.yaw + (keys.down ? Math.PI : 0) }); driftFx?.sound.whoosh(2); } // là où l'on regarde (S/↓ : derrière)
+      else if (SHELLS.includes(k)) { api.send({ a: 'rocket', k, yaw: me.a + look.yaw + (keys.down ? Math.PI : 0) }); driftFx?.sound.play('lancer'); } // là où l'on regarde (S/↓ : derrière)
       me.uses -= 1;
       if (me.uses <= 0) { me.item = null; me.uses = 0; }
     }
@@ -755,6 +752,8 @@ export default {
         if (racing && !me.item && me.rollT <= 0) { me.rollT = 1.6; me.pending = rollItem(); spinReel(me.pending); diag?.on('roll'); }
       }
       if (me.rollT > 0) {
+        const notch = (t) => Math.floor(Math.sqrt(Math.max(0, t) / 1.6) * 12); // crans de plus en plus espacés, comme les icônes
+        if (notch(me.rollT) !== notch(me.rollT - dt)) driftFx?.sound.play('roulette', 0.5);
         me.rollT -= dt;
         if (me.rollT <= 0) {
           const k = me.pending || rollItem();
@@ -762,7 +761,7 @@ export default {
           if (ITEMS[k].bad) {
             if (k === 'bombe') { me.item = k; me.uses = 1; }
             applyBad(k);
-          } else { me.item = k; me.uses = ITEMS[k].uses; }
+          } else { me.item = k; me.uses = ITEMS[k].uses; driftFx?.sound.play('cube', 0.6); }
         }
       }
       me.badT = Math.max(0, me.badT - dt);
@@ -789,7 +788,7 @@ export default {
         o.t += dt;
         if (o.by === api.me && o.t < 1) continue; // la sienne : pas tout de suite
         if (Math.hypot(o.x - me.x, o.y - me.y) < OIL_R && !me.air && Math.abs((o.z ?? me.z) - me.z) < 2) {
-          if (spinOut(1.1)) { scrFx.spin(o.k === 'banane' ? '#ffd23f' : '#9b7bff'); driftFx?.sound.puff(); }
+          if (spinOut(1.1)) { scrFx.spin(o.k === 'banane' ? '#ffd23f' : '#9b7bff'); driftFx?.sound.play('derape'); }
           diag?.on('hit', o.k === 'banane' ? 'banane' : 'flaque');
           api.send({ a: 'oilHit', id });
           removeOil(id);
@@ -815,7 +814,7 @@ export default {
     }
     function shellHit(k) {
       diag?.on('hit', k);
-      if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig(`${ITEMS[k].name} !`, 1000, ITEMS[k].color, 'hit'); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.shell(ITEMS[k].color); driftFx?.sound.puff(); }
+      if (spinOut(1.2)) { me.slowT = Math.max(me.slowT, 1.5); showBig(`${ITEMS[k].name} !`, 1000, ITEMS[k].color, 'hit'); vib([60, 40, 60]); shake = Math.max(shake, 0.6); scrFx.shell(ITEMS[k].color); driftFx?.sound.play('carapace'); }
     }
     function removeOil(id) {
       const o = oils.get(id);
@@ -891,7 +890,7 @@ export default {
         crateT[k] = 10; crateBack[k] = sn + 10000;
         if (raceTime() >= 0) api.send({ a: 'crate', k });
         hzMesh.breakCrate(k, me.vx * S, me.vy * S);
-        driftFx?.sound.crack?.();
+        driftFx?.sound.play('caisse');
         diag?.on('crate');
         // méga turbo ou bouclier : on passe à travers sans rien perdre (le bouclier reste)
         if (me.megaT > 0 || me.shieldT > 0) { shake = Math.max(shake, 0.35); vib(30); continue; }
@@ -910,7 +909,7 @@ export default {
         critT[k] = 4; // écrasé : il se relève au bout de 4 s
         if (me.megaT > 0) { shake = Math.max(shake, 0.3); continue; }
         diag?.on('critter');
-        if (spinOut(1.0)) { showBig('Bougon !', 1000, '#ffb347', 'hit'); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud?.(0.8); }
+        if (spinOut(1.0)) { showBig('Bougon !', 1000, '#ffb347', 'hit'); vib([60, 40, 60]); me.vx *= 0.6; me.vy *= 0.6; scrFx.spin('#ffb347'); shake = Math.max(shake, 0.6); driftFx?.sound.thud(0.8); }
       }
     }
     function drawHazards(dt) {
@@ -967,9 +966,6 @@ export default {
       if (o.car || !circuit) return o;
       const color = colorOf(id);
       o.car = buildCar(color, Math.max(0, grid.indexOf(id)) + 1, { name: names[id] || '', look: looks[id] });
-      o.tag = nameTag(names[id] || '?', color);
-      o.tag.position.y = 2.1;
-      o.car.root.add(o.tag);
       circuit.scene.add(o.car.root);
       return o;
     }
@@ -1054,7 +1050,7 @@ export default {
       pts.frustumCulled = false;
       circuit.scene.add(pts);
       confetti.push({ pts, vel, t: 0 });
-      if (Math.hypot(x - view.x * S, z - view.y * S) < 60) { driftFx?.sound.thud?.(0.5); driftFx?.sound.chime(3); }
+      if (Math.hypot(x - view.x * S, z - view.y * S) < 60) driftFx?.sound.play('pouf', 0.6);
     }
     function drawConfetti(dt) {
       for (let k = confetti.length - 1; k >= 0; k--) {
@@ -1358,7 +1354,7 @@ export default {
 
     // Jauge de dérapage (à chaque image : elle doit être fluide)
     // n'écrit dans la page que ce qui a changé (audit #18 : avant, 5 écritures par image, même à l'arrêt)
-    const driftWas = { cls: null, label: null, cells: [null, null, null] };
+    const driftWas = { cls: null, cells: [null, null, null] };
     function updateDriftGauge() {
       const P = me.phys, T = TUNING.tiers;
       const on = me.driftDir !== 0;
@@ -1366,8 +1362,6 @@ export default {
       const lvl = driftLevel();
       const cls = 't-drift' + (on ? ' on lv' + lvl : '');
       if (cls !== driftWas.cls) driftTag.className = driftWas.cls = cls;
-      const label = on ? ['Dérapage', 'Turbo', 'Super turbo', 'Ultra turbo'][lvl] : '';
-      if (label !== driftWas.label) driftLabel.textContent = driftWas.label = label;
       for (let i = 0; i < 3; i++) {
         const a = i ? T[i - 1] : 0;
         const f = Math.max(0, Math.min(1, (g - a) / (T[i] - a)));
@@ -1471,32 +1465,23 @@ export default {
       for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]);
       c.closePath();
       c.lineJoin = 'round';
-      c.strokeStyle = 'rgba(255,255,255,0.9)';
-      c.lineWidth = 7 / s * (w / 150);
-      c.stroke();
+      const px = (w / 158) / s; // 1 = un pixel de la maquette, quelle que soit la taille de la carte
+      const line = (col, k, dash = []) => { c.setLineDash(dash); c.strokeStyle = col; c.lineWidth = k * px; c.stroke(); };
+      line('rgba(0,0,0,0.4)', 6);
+      line('#fff', 3);
       if (track.sc) {
         // raccourci : en pointillés
         const q = track.sc.pts;
         c.beginPath();
         c.moveTo(q[0][0], q[0][1]);
         for (let i = 1; i < q.length; i++) c.lineTo(q[i][0], q[i][1]);
-        c.setLineDash([10 / s * (w / 150), 8 / s * (w / 150)]);
-        c.strokeStyle = 'rgba(255,214,120,0.9)';
-        c.lineWidth = 4 / s * (w / 150);
-        c.stroke();
+        line('rgba(255,255,255,0.75)', 2, [4 * px, 5 * px]);
         c.setLineDash([]);
       }
-      c.fillStyle = '#111';
-      const [sx, sy] = p[0];
-      c.beginPath(); c.arc(sx, sy, 4 / s * (w / 150), 0, 7); c.fill();
-      for (const [id, o] of others) {
-        c.fillStyle = colorOf(id);
-        c.beginPath(); c.arc(o.x, o.y, 6 / s * (w / 150), 0, 7); c.fill();
-      }
-      c.fillStyle = colorOf(api.me);
-      c.strokeStyle = '#fff';
-      c.lineWidth = 2.5 / s * (w / 150);
-      c.beginPath(); c.arc(me.x, me.y, 8 / s * (w / 150), 0, 7); c.fill(); c.stroke();
+      // les autres : points blancs cernés de noir ; moi : plus gros, à ma couleur
+      const dot = (x, y, r, col, rim, k) => { c.fillStyle = col; c.strokeStyle = rim; c.lineWidth = k * px; c.beginPath(); c.arc(x, y, r * px, 0, 7); c.fill(); c.stroke(); };
+      for (const [, o] of others) dot(o.x, o.y, 4.5, '#fff', 'rgba(0,0,0,0.65)', 2);
+      dot(me.x, me.y, 7.5, colorOf(api.me), '#fff', 2.5);
     }
 
     // Bulles d'aide (audit #14) : premier objet, premier virage serré (« garde Espace »), jauge de boost pleine.
@@ -1535,18 +1520,21 @@ export default {
         if (fa && fb) return fa - fb;
         if (fa) return -1;
         if (fb) return 1;
-        return b.p - a.p;
+        return b.p - a.p || grid.indexOf(a.id) - grid.indexOf(b.id); // sur la grille, tout le monde est à 0 : ordre de départ
       });
       const pos = all.findIndex((x) => x.id === api.me) + 1;
       me.rankPos = pos;
-      posNum.textContent = String(pos);
+      if (posNum.textContent !== String(pos)) {
+        posNum.textContent = String(pos);
+        if (!isCalm()) posBox.animate([{ scale: 1.2 }, { scale: 1 }], { duration: 280, easing: 'ease-out' });
+      }
       posSup.textContent = pos === 1 ? 'er' : 'e';
-      posOf.textContent = `/${all.length}`;
-      const t = me.finished ? me.finishTime : (paused ? pauseAt : now) - startAt;
-      lapTxt.textContent = `Tour ${Math.min(laps, Math.max(1, me.lap + 1))}/${laps}`;
-      timeTxt.textContent = fmtTime(t);
-      const rec = records[TRACKS[trackIndex].name];
-      bestTxt.textContent = chrono && ghost ? `Fantôme ${fmtTime(ghost.time)}` : me.best ? `Meilleur tour ${fmtTime(me.best)}` : rec?.lap ? `Record ${fmtTime(rec.lap)}` : '';
+      lapTxt.textContent = `${Math.min(laps, Math.max(1, me.lap + 1))}/${laps}`;
+      placeBox.classList.toggle('chrono', chrono);
+      if (chrono) {
+        timeTxt.textContent = fmtTime(Math.max(0, me.finished ? me.finishTime : (paused ? pauseAt : now) - startAt));
+        bestTxt.textContent = ghost ? `Fantôme ${fmtTime(ghost.time)}` : '';
+      }
       slipBox.style.opacity = me.slipT > 0 ? String(Math.min(1, 0.25 + me.slipT / SLIP_TIME)) : '0';
       slipBox.classList.toggle('full', me.slipT > SLIP_TIME * 0.7);
       spNum.textContent = String(Math.round(Math.hypot(me.vx, me.vy) * S * 3.6));
@@ -1563,26 +1551,15 @@ export default {
       } else if (me.item || me.badT > 0) {
         const k = me.item || me.badK;
         if (shownItem !== k) { reelAnim?.cancel(); strip.innerHTML = `<i>${iconSvg(k)}</i>`; shownItem = k; }
-        itemName.textContent = k === 'bombe' && me.item === 'bombe' ? `Bombe ${Math.ceil(me.bombT)}` : ITEMS[k].name + (me.uses > 1 ? ` ×${me.uses}` : '');
+        itemName.textContent = me.uses > 1 ? String(me.uses) : '';
         itemBox.className = 't-item has' + (ITEMS[k].bad ? ' bad' : '') + (k === 'bombe' && me.item === 'bombe' && me.bombT < 2.5 ? ' hot' : '');
-        itemBox.style.setProperty('--c', ITEMS[k].color);
       } else { itemBox.className = 't-item'; itemName.textContent = ''; if (shownItem) { reelAnim?.cancel(); strip.innerHTML = ''; shownItem = null; } }
       ink.classList.toggle('on', me.inkT > 0);
       ink.style.opacity = me.inkT > 0 ? String(Math.min(1, me.inkT / 1.2)) : '';
-      if (helpAuto && startAt && now > startAt + 8000) { helpOn = false; helpAuto = false; }
+      if (helpAuto && startAt && now > startAt + 2500) { helpOn = false; helpAuto = false; }
       updateTips(now);
       help.className = 't-keys' + (helpOn ? '' : ' hidden') + (now < startAt ? ' intro' : '');
       flash.className = 't-flash' + (me.slowT > 0 ? ' on' : '') + (me.shieldT > 0 ? ' shield' : '');
-
-      rank.replaceChildren();
-      all.forEach((x, i) => {
-        const li = el('li', x.id === api.me ? 'me' : '');
-        const dot = el('i');
-        dot.style.background = colorOf(x.id);
-        li.append(el('span', 'n', String(i + 1)), dot, el('span', 'nm', (names[x.id] || '?') + (finishedIds.has(x.id) ? ' ✓' : '')));
-        if (bots.has(x.id)) li.append(el('span', 'bot', 'ordi'));
-        rank.append(li);
-      });
 
       let text = bigText;
       let sub = '';
@@ -1936,6 +1913,9 @@ export default {
         } else lvRow.append(el('b', null, BOT_LEVELS[cur].label));
         card.append(lvRow);
       }
+      const quit = el('button', 't-btn ghost', 'Quitter la partie');
+      quit.addEventListener('click', () => api.leave());
+      card.append(quit);
       voteBox.replaceChildren(card);
       const tick = () => {
         const left = Math.max(0, Math.ceil((v.endsIn - (Date.now() - v.recvAt)) / 1000));
@@ -2052,7 +2032,7 @@ export default {
           }
           for (const [id, o] of others) {
             if (seen.has(id)) continue;
-            if (o.car) { circuit.scene.remove(o.car.root); o.car.dispose(); o.tag.material.map.dispose(); o.tag.material.dispose(); }
+            if (o.car) { circuit.scene.remove(o.car.root); o.car.dispose(); }
             others.delete(id);
           }
         } else if (d.type === 'fix') {
@@ -2102,12 +2082,12 @@ export default {
             }
           } else if (d.from !== api.me) api.toast(`${d.name} a refilé la bombe à ${d.toName} !`);
         } else if (d.type === 'zap') {
-          if (d.from === api.me) { api.toast('Éclair lancé sur les karts devant toi !'); scrFx.zapOut(); driftFx?.sound.whoosh(3); }
+          if (d.from === api.me) { api.toast('Éclair lancé sur les karts devant toi !'); scrFx.zapOut(); driftFx?.sound.play('eclair', 0.5, 1.2); }
           else {
             const o = others.get(d.from);
             if (!me.finished && o && progress() > (o.p || 0)) {
               diag?.on('hit', 'éclair');
-              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200, '#ffd23f', 'hit'); scrFx.zap(); driftFx?.sound.zap(); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
+              if (spinOut(0.8)) { me.slowT = 2.5; showBig('Éclair !', 1200, '#ffd23f', 'hit'); scrFx.zap(); driftFx?.sound.play('eclair', 0.7); shake = Math.max(shake, 0.8); vib([40, 30, 40, 30, 80]); }
             }
           }
         } else if (d.type === 'finish') {

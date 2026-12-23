@@ -67,6 +67,8 @@ export function mountObjects(canvas, { still = false } = {}) {
     cur = cache[id] ||= fit(build(id), SIZE[id]);
     holder.add(cur);
     rim.color.setHex(GAME_HEX[id] || 0xffffff);
+    scene.environmentIntensity = id === 'course' ? 0.3 : 1; // les reflets de studio délavent les couleurs du kart
+    key.intensity = id === 'course' ? 1.5 : 2.2;
     t0 = performance.now();
     kick();
   }
@@ -101,7 +103,7 @@ function fit(obj, size = 1.9) {
 
 function build(id) {
   if (id === 'course') {
-    const k = buildCar(0xe8552f, '7', { name: 'Turbo' }).root;
+    const k = buildCar(0xd9421a, '7', { name: 'Turbo' }).root;
     k.remove(...k.children.filter((c) => !c.visible)); // bulle du bouclier et étincelles cachées : hors de la mesure
     return k;
   }

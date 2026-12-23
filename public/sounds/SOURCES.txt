@@ -1,0 +1,23 @@
+Sons de Cool Games : sources, auteurs et licences
+Tous les fichiers ont été coupés, mélangés, filtrés et remis au même volume pour le site.
+
+1. « Oculus Audio Pack 01 » par Oculus VR, LLC, licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+   https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/
+   Copie utilisée : https://github.com/facebookincubator/Meta-open-sound (fichiers renommés et convertis en OGG par Meta)
+   Modifications : découpe, hauteur, filtres, mélange, conversion en MP3.
+   Extraits : FEETHmn_ShoeConcreteRun_OS_01, FEETHmn_ShoeConcreteRun_OS_02, FGHTImpt_PunchRegular_OS_01, METLImpt_MetalHitSurface_OS_01, MUSCStngr_LevelUpMallet_OS_01, MUSCStngr_VictoryMallet_OS_01, SWSH_Swoosh_OS_01, UIMisc_BelltreeDown_OS_01, UIMisc_Powerup_OS_01, WHSH_WhooshMedium_OS_01, WHSH_WhooshSmall_OS_01
+   Dans : bonus, bouclier, couteau, couteau-mur, couteau-touche, cube, debloque, fanfare, lancer, pas1, pas2, souffle, turbo
+
+2. Kenney (www.kenney.nl), licence CC0 : Interface Sounds, Sci-Fi Sounds, 63 Digital SFX, 50 RPG SFX (via opengameart.org)
+   Extraits : bong_001, cloth1, clothBelt, confirmation_001, drop_001, drop_002, drop_003, drop_004, error_006, explosionCrunch_000, explosionCrunch_002, glass_001, glass_003, impactMetal_000, impactMetal_004, lowFrequency_explosion_001, maximize_006, maximize_008, metalClick, metalLatch, minimize_006, minimize_008, phaserUp5, switch_006, switch_007, zapTwoTone
+   Dans : arme, arrive, bip, bouclier, boum, bulle, caisse, carapace, cartouche, chargeur-in, chargeur-out, choc, clic, cran, depart, derape, eclair, elimine, erreur, fusil, glisse, lancer, mitraillette, niveau, part, pistolet, pompage, pompe, pose, retour, roulette, sniper, survol, tete, tictac, touche, turbo, valider, vide
+
+3. Freesound.org, licence CC0
+   ReadeOnly, « toy_cannon_shot » https://freesound.org/s/186950/ (dans fusil, mitraillette, pistolet, sniper)
+   Planman, « Poof of Smoke » https://freesound.org/s/208111/ (dans boum, sniper)
+   Mateusz_Chenc, « Poof in cloud » https://freesound.org/s/512217/ (dans derape, pouf)
+   craigsmith, « R03-19-Old Auto Tire Skid » https://freesound.org/s/481668/ (dans crissement.wav)
+
+4. OpenGameArt.org, licence CC0
+   qubodup, « 35 wooden cracks/hits/destructions » (dans caisse)
+   domasx2, « racing car engine sound loops » (dans moteur.wav)

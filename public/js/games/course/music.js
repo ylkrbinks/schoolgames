@@ -9,6 +9,9 @@ const SONGS = [
   { tempo: 136, chords: [[48, 0], [55, 0], [57, 1], [53, 0]], lead: 'square' }, // côte
   { tempo: 128, chords: [[52, 1], [48, 0], [55, 0], [50, 0]], lead: 'sawtooth' }, // coucher de soleil
   { tempo: 140, chords: [[57, 1], [55, 0], [53, 0], [55, 0]], lead: 'square' }, // ville néon
+  { tempo: 118, chords: [[57, 1], [52, 1], [53, 0], [55, 0]], lead: 'triangle' }, // lanternes
+  { tempo: 138, chords: [[48, 0], [57, 1], [53, 0], [55, 0]], lead: 'triangle' }, // bonbons
+  { tempo: 130, chords: [[50, 1], [48, 0], [58, 0], [57, 0]], lead: 'sawtooth' }, // volcan
 ];
 // motifs sur 16 doubles-croches : indice de note de l'accord (0, 1, 2 = fondamentale, tierce, quinte ; 3 = octave), -1 = silence
 const LEAD_A = [0, -1, 2, -1, 1, -1, 2, 3, -1, 2, -1, 1, 0, -1, -1, -1];

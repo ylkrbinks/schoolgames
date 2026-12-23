@@ -22,7 +22,7 @@ export function buildHead(group, skin, eyes, put) {
 // Cheveux : une calotte penchée vers l'arrière (elle dépasse un peu sous les chapeaux).
 export function buildHair(group, hat, mats, put) {
   const under = hat !== 'none' && hat !== 'bandana' && hat !== 'mask' && hat !== 'goggles';
-  put(group, cap(under ? 0.27 : 0.283, 1.62), mats.hair, 0, R + 0.01, 0.008).rotation.x = under ? 0.75 : 0.5;
+  put(group, cap(under ? 0.27 : 0.283, 1.62), mats.hair, 0, R + 0.01, under ? 0.008 : 0).rotation.x = under ? 0.75 : 0.5;
 }
 
 // Couvre-chef. hat : none, cap, beanie, mask, pilot, crown, bush, bandana, helmet ; goggles (kart : lunettes sur le front).

@@ -7,7 +7,7 @@ import { nearest as nearestFn, heightAt, SCALE } from './tracks.js';
 import { buildTown, streetSites, hamletSites, LANDMARKS, moundGeo } from './town.js';
 import { sweep, band, offsetPt, spatialIndex, wallKeep, overLower, inPoly, polyShape, flatShape, polyBand } from './relief.js';
 import { lookStyle } from '../fps/skins.js';
-import { buildHead, buildHair, buildHat, buildMotif, torsoGeometry } from '../fps/attire.js';
+import { buildHair, buildHat, buildMotif, torsoGeometry } from '../fps/attire.js';
 
 export const S = 1 / 15; // 15 unités = 1 mètre
 
@@ -50,10 +50,30 @@ const THEMES = [
   },
   { // Néon-City : immeubles aux fenêtres allumées, néons, lampadaires, canal
     grass: ['#262633', '#2b2b3a'], shoulder: 0x3b3c4c, wall: ['#1a1b2a', '#2c2e44'], kerb: ['#ff2fa8', '#1b1b26'],
-    sky: [0x04051a, 0x2c1656], fog: 0x1d1440, fogNear: 140, fogFar: 760, hemiGround: 0x150f24, hemiSky: 0x7a7cff, hemiI: 0.55,
-    trees: 'none', props: 'city', ground: 'city', treeCount: 0, hills: [0x15172a, 0x1a1c33], hillsSnow: false,
+    sky: [0x0b0d38, 0x5a2b96], fog: 0x2a1d5c, fogNear: 140, fogFar: 760, hemiGround: 0x150f24, hemiSky: 0x8f90ff, hemiI: 0.8,
+    trees: 'none', props: 'city', lamps: 'street', ground: 'city', treeCount: 0, hills: [0x15172a, 0x1a1c33], hillsSnow: false,
     skirt: ['#4a4b5c', '#545569', '#42435a'], slope: 0.12, sunDir: [-30, 60, -40], sunColor: 0x9fb4ff, sunI: 0.75, env: 0.22,
     capGlow: 0x2ff3ff, kerbGlow: 0.35, glow: 0.4, glowColor: 0x8a6bff, stars: true, canal: 0x1f3c6e, roadRough: 0.55,
+  },
+  { // Lac aux Lanternes : nuit claire, cerisiers en fleurs, lanternes le long de la route et sur le lac
+    town: 'lantern', lamps: 'lantern', props: 'lantern', pier: true,
+    grass: ['#33594a', '#3a6352'], shoulder: 0x6d6276, wall: ['#b3262e', '#ffe2b8'], kerb: ['#e8483a', '#ffe9c9'],
+    sky: [0x1b2a78, 0xb06aa8], fog: 0x5b4788, fogNear: 220, fogFar: 1050, hemiGround: 0x3a3358, hemiSky: 0xb4beff, hemiI: 1.5,
+    trees: 'cherry', treeCount: 520, hills: [0x23264a, 0x2d2c56], hillsSnow: false, skirt: ['#4d4a5e', '#5a566b', '#434055'], slope: 1.5,
+    sunDir: [-40, 60, -50], sunColor: 0xbfcaff, sunI: 1.5, env: 0.3, glow: 0.6, glowColor: 0xff9a7a, stars: true, sea: 0x1d3f7a, sand: 0x6d6a80, kerbGlow: 0.18,
+  },
+  { // Vallée Praline : bonbons géants, collines en boules de glace, gâteau à étages
+    town: 'candy', lamps: 'cane', props: 'candy',
+    grass: ['#f79ac2', '#fba6cb'], shoulder: 0xfff3dc, wall: ['#ff5f9e', '#ffffff'], kerb: ['#38c6b4', '#ffffff'], roadTint: 0xd9a27c,
+    sky: [0x6cc7f5, 0xffe3f1], fog: 0xffe0ee, hemiGround: 0xd98fb0, hemiSky: 0xfff2fb, trees: 'lolly', treeCount: 420,
+    hills: [0xffa9cc, 0xa8ecd9, 0xffe39a, 0xcdb4ff], hillsSnow: false, hillShape: 'scoop', skirt: ['#8a5230', '#fff1dc', '#9c6038'], slope: 1.5,
+  },
+  { // Île du Volcan : sable noir, jungle, basalte, lave ; ciel d'orage éclairé par le cratère
+    town: 'hut', lamps: 'torch', props: 'rocks', rocks: [0x3a3338, 0x4a4046, 0x2f2a30],
+    grass: ['#2f6a40', '#367548'], shoulder: 0x4a4246, wall: ['#ff6a1f', '#2d2830'], kerb: ['#ffc21f', '#2d2830'],
+    sky: [0x147aa6, 0xe4f4e4], fog: 0xcfe6dc, cloud: 0xb7bcc0, hillH: 0.5, fogNear: 260, fogFar: 1200, hemiGround: 0x33443a, hemiSky: 0xcfe3e0, hemiI: 1.1,
+    trees: 'palm', treeCount: 620, hills: [0x35503f, 0x3f5c46], hillsSnow: false, skirt: ['#3d3539', '#4b4146', '#332c31'], slope: 1.2,
+    sunDir: [-60, 34, 30], sunColor: 0xffc890, sunI: 2.4, env: 0.35, glow: 0.35, glowColor: 0xffa060, sea: 0x14808f, sand: 0x4a4246, canal: 0xff5a14, canalGlow: 1.3,
   },
 ];
 
@@ -439,6 +459,31 @@ function wallRuns(path, code, side, maxBridge) {
   return runs;
 }
 
+// Les quatre modèles de lampadaires : pied et tête (le bras pointe vers +z, la route)
+const LAMPS = {
+  street: { color: 0x30323f, metal: 0.6, light: 0xffd890, power: 2.4,
+    post: () => mergeGeos([new THREE.CylinderGeometry(0.09, 0.12, 7, 6).translate(0, 3.5, 0), new THREE.BoxGeometry(0.12, 0.12, 2.4).translate(0, 7, 1.1)]),
+    head: () => new THREE.BoxGeometry(0.5, 0.16, 0.9).translate(0, 6.88, 2.2) },
+  lantern: { color: 0x8e2a26, light: 0xff6a24, power: 0.95,
+    post: () => mergeGeos([new THREE.CylinderGeometry(0.13, 0.17, 4.6, 6).translate(0, 2.3, 0), new THREE.BoxGeometry(0.16, 0.16, 1.7).translate(0, 4.5, 0.6), new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8).translate(0, 4.2, 1.2)]),
+    head: () => new THREE.SphereGeometry(0.62, 10, 8).scale(1, 1.15, 1).translate(0, 3.45, 1.2) },
+  torch: { color: 0x5a3a22, light: 0xff7a1e, power: 2.2,
+    post: () => mergeGeos([new THREE.CylinderGeometry(0.12, 0.17, 3.4, 6).translate(0, 1.7, 0), new THREE.CylinderGeometry(0.4, 0.2, 0.5, 8).translate(0, 3.6, 0)]),
+    head: () => new THREE.ConeGeometry(0.34, 1.1, 7).translate(0, 4.3, 0) },
+  cane: { color: 0xffffff, light: 0xffe08a, power: 0.5,
+    post: () => { // sucre d'orge : crosse en tronçons rouges et blancs
+      const g = [], col = [];
+      for (let k = 0; k < 16; k++) {
+        const a = Math.max(0, k - 9) / 6 * Math.PI, c = k % 2 ? [1, 1, 1] : [0.93, 0.12, 0.3];
+        const seg = new THREE.CylinderGeometry(0.24, 0.24, 0.56, 8).toNonIndexed();
+        if (k < 10) seg.translate(0, 0.26 + k * 0.5, 0); else seg.rotateX(a).translate(0, 5 + Math.sin(a) * 1, 1 - Math.cos(a) * 1);
+        for (let v = 0; v < seg.attributes.position.count; v++) col.push(...c);
+        g.push(seg);
+      }
+      const m = mergeGeos(g); m.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return m; },
+    head: () => new THREE.SphereGeometry(0.42, 10, 8).translate(0, 4.3, 2) },
+};
+
 export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   const W = track.W, BAND = track.band;
   const th = { ...THEME_BASE, ...(THEMES[themeIndex] || THEMES[0]) };
@@ -485,6 +530,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
     const ct = keep(new THREE.CanvasTexture(c));
     const cm = keep(new THREE.SpriteMaterial({ map: ct, fog: false, depthWrite: false, transparent: true, opacity: 0.85 }));
+    if (th.cloud) cm.color.set(th.cloud);
     if (th.glow >= 1) cm.color.set(0xffc9a8); // nuages roses au coucher du soleil
     for (let i = 0; i < 26; i++) {
       const a = rnd() * Math.PI * 2, r = 900 + rnd() * 500;
@@ -570,14 +616,14 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       scene.add(sea);
       const far = (p) => p[1] > b.maxY + 1500 || p[0] > b.maxX + 1500 || p[0] < b.minX - 1500;
       const shore = (a, c) => !(far(a) && far(c)) && !(a[1] === c[1] && far(a));
-      const sand = new THREE.Mesh(keep(polyBand(track.sea, 0, 95, 0.11, 0.07, shore)), keep(new THREE.MeshStandardMaterial({ color: 0xf1e2b8, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
+      const sand = new THREE.Mesh(keep(polyBand(track.sea, 0, 95, 0.11, 0.07, shore)), keep(new THREE.MeshStandardMaterial({ color: th.sand ?? 0xf1e2b8, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
       sand.receiveShadow = true;
       scene.add(sand);
       const foam = new THREE.Mesh(keep(polyBand(track.sea, -22, 0, 0.12, 0.12, shore)), keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, transparent: true, opacity: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 })));
       scene.add(foam);
     }
     if (track.canal) {
-      const water = new THREE.Mesh(keep(flatShape(polyShape(track.canal), -1.9)), keep(new THREE.MeshStandardMaterial({ color: th.canal, map: waterTex, roughness: 0.1, metalness: 0.2, emissive: 0x0a1630 })));
+      const water = new THREE.Mesh(keep(flatShape(polyShape(track.canal), th.canalGlow ? 0.07 : -1.9)), keep(new THREE.MeshStandardMaterial({ color: th.canal, map: waterTex, roughness: 0.1, metalness: 0.2, emissive: th.canalGlow ? th.canal : 0x0a1630, emissiveMap: th.canalGlow ? waterTex : null, emissiveIntensity: th.canalGlow ?? 1 })));
       scene.add(water);
       const quay = new THREE.Mesh(keep(polyBand(track.canal, 0, 0, 0, -2.6)), keep(new THREE.MeshStandardMaterial({ color: 0x5a5b6e, roughness: 0.9, side: THREE.DoubleSide })));
       scene.add(quay);
@@ -587,7 +633,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
   }
 
   // ----- route, vibreurs, bas-côtés (sur le relief) -----
-  const roadMat = keep(new THREE.MeshStandardMaterial({ map: T.road, roughness: th.roadRough ?? 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const roadMat = keep(new THREE.MeshStandardMaterial({ color: th.roadTint ?? 0xffffff, map: T.road, roughness: th.roadRough ?? 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   const scRoadMat = keep(roadMat.clone()); scRoadMat.polygonOffsetFactor = -4; scRoadMat.polygonOffsetUnits = -4;
   const kerbMat = keep(new THREE.MeshStandardMaterial({ map: T.kerb, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 }));
   if (th.kerbGlow) { kerbMat.emissive.set(0xffffff); kerbMat.emissiveMap = T.kerb; kerbMat.emissiveIntensity = th.kerbGlow; }
@@ -619,7 +665,15 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       if (p !== track) mainD[k] = nearestFn(track, x, y, k < p.N / 2 ? p.from : p.to, 60).dist;
     }
     const deck = (k) => p.bridge[k] || water[k];
-    info.set(p, { half, water, mainD, deck, pier: p !== track && th.props === 'villa' });
+    // les bouts du raccourci dépassent un peu l'axe de la piste : tout ce qui précède la vraie sortie ne se dessine pas
+    if (p !== track) {
+      const on = (k) => mainD[k] <= track.W * 0.6, mid = p.N >> 1;
+      let a = mid, b = mid;
+      while (a > 0 && !on(a)) a--;
+      while (b < p.N - 1 && !on(b)) b++;
+      mainD.fill(0, 0, a + 1); mainD.fill(0, b);
+    }
+    info.set(p, { half, water, mainD, deck, pier: p !== track && (th.pier || th.props === 'villa') });
   }
   const solid = (p, a, c) => !p.void[a] && !p.void[c];
 
@@ -627,8 +681,19 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     const { half, mainD, pier } = info.get(p);
     const W2 = p.W;
     const away = (d) => (a, c) => mainD[a] > d && mainD[c] > d; // raccourci : seulement une fois sorti de la piste
-    const roadOk = away(track.W * 0.5), edgeOk = away(track.W + 20), vergeOk = away(track.W + track.band * 0.5);
+    const roadOk = away(track.W * 0.6);
     const isSc = p !== track;
+    // bordures du raccourci : seulement là où CE bord est sorti de la piste (sinon elles se posent sur la route)
+    const outAt = (o, d) => {
+      if (!isSc) { // piste : ni bordure ni herbe en travers de la bouche du raccourci
+        const sc = track.sc;
+        if (!sc) return () => true;
+        const shut = p.pts.map((_, k) => { const [x, y] = offsetPt(p, k, o); return sc.pts.some((q, j) => !sc.void[j] && info.get(sc).mainD[j] > 0 && Math.abs(sc.h[j] - p.h[k]) < 1.5 && Math.hypot(q[0] - x, q[1] - y) < sc.W * 0.85); });
+        return (a, c) => !shut[a] && !shut[c];
+      }
+      const ok = p.pts.map((_, k) => { const [x, y] = offsetPt(p, k, o); return mainD[k] > 0 && nearestFn(track, x, y, k < p.N / 2 ? p.from : p.to, 60).dist > d; });
+      return (a, c) => ok[a] && ok[c];
+    };
     // chaussée : asphalte / terre / planches
     if (pier) add(band(p, W2, -W2, 0.025, { vScale: 6, segOk: (a, c) => solid(p, a, c) && roadOk(a, c) }), mats.planks);
     else {
@@ -638,22 +703,24 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     // vibreurs, ou rayures de danger si le bas-côté est trop étroit (jetée, ruelle)
     if (p.band >= 16) {
       for (const [o0, o1] of [[W2, W2 + 14], [-W2 - 14, -W2]]) {
+        const edgeOk = outAt((o0 + o1) / 2, track.W + 14);
         add(band(p, o0, o1, 0.035, { vScale: 3, segOk: (a, c) => solid(p, a, c) && edgeOk(a, c) && !(p.surf[a] && p.surf[c]) }), kerbMat);
       }
       const sw = Math.min(W2 + 40, half);
-      for (const [o0, o1] of [[W2 + 14, sw], [-sw, -W2 - 14]]) add(band(p, o0, o1, 0.015, { vScale: 10, segOk: (a, c) => solid(p, a, c) && edgeOk(a, c) }), shoulderMat);
+      for (const [o0, o1] of [[W2 + 14, sw], [-sw, -W2 - 14]]) { const edgeOk = outAt((o0 + o1) / 2, track.W + 30); add(band(p, o0, o1, 0.015, { vScale: 10, segOk: (a, c) => solid(p, a, c) && edgeOk(a, c) }), shoulderMat); }
       if (fancy && half > W2 + 40) {
-        for (const [o0, o1] of [[W2 + 40, half], [-half, -W2 - 40]]) add(band(p, o0, o1, 0.012, { vScale: 7.5, segOk: (a, c) => solid(p, a, c) && vergeOk(a, c) }), mats.verge);
+        for (const [o0, o1] of [[W2 + 40, half], [-half, -W2 - 40]]) { const vergeOk = outAt((o0 + o1) / 2, track.W + track.band); add(band(p, o0, o1, 0.012, { vScale: 7.5, segOk: (a, c) => solid(p, a, c) && vergeOk(a, c) }), mats.verge); }
       }
     } else if (fancy) {
-      for (const [o0, o1] of [[W2, half], [-half, -W2]]) add(band(p, o0, o1, 0.03, { vScale: 2, segOk: (a, c) => solid(p, a, c) && edgeOk(a, c) }), mats.hazard);
+      for (const [o0, o1] of [[W2, half], [-half, -W2]]) { const edgeOk = outAt((o0 + o1) / 2, track.W + 14); add(band(p, o0, o1, 0.03, { vScale: 2, segOk: (a, c) => solid(p, a, c) && edgeOk(a, c) }), mats.hazard); }
     }
     // bord « vide » assez large : rayures de danger au bord
     if (fancy && p.band >= 16) {
       for (const side of [1, -1]) {
         if (!p.edge[side].includes('d')) continue;
         const o = side * half, i0 = side * (half - 12);
-        add(band(p, Math.min(o, i0), Math.max(o, i0), 0.03, { vScale: 2, segOk: (a, c) => solid(p, a, c) && p.edge[side][a] === 'd' }), mats.hazard);
+        const out = outAt(i0, track.W + track.band);
+        add(band(p, Math.min(o, i0), Math.max(o, i0), 0.03, { vScale: 2, segOk: (a, c) => solid(p, a, c) && p.edge[side][a] === 'd' && out(a, c) }), mats.hazard);
       }
     }
   }
@@ -1101,6 +1168,15 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     }
   }
 
+  // ----- grand repère du circuit (pagode sur le lac, gâteau, volcan) : [x, y, genre, rayon en m, échelle], à l'endroit choisi -----
+  for (const [x, y, kind, r, k = 1] of track.isles || []) {
+    const g = LANDMARKS[kind](keep, spinners); g.userData.mark = kind;
+    g.position.set(x * SCALE * S, 0, y * SCALE * S);
+    g.scale.setScalar(k);
+    scene.add(g);
+    occupied.push([x * SCALE, y * SCALE, r / S]);
+  }
+
   // ----- maisons et bâtiments : rues de village le long de la route, hameaux à l'écart -----
   if (th.town && (track.town || track.hamlets)) {
     const sites = streetSites(track, track.town || [], clear, rnd, S, th.town);
@@ -1120,7 +1196,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     for (const sd of [side, -side]) for (let off = W + BAND + 260 + far; off < W + BAND + 2600 + far && !done; off += 40) {
       const px = x - ty * off * sd, py = y + tx * off * sd;
       if (!clear(px, py, 220, 160)) continue;
-      const g = LANDMARKS[kind](keep, spinners);
+      const g = LANDMARKS[kind](keep, spinners); g.userData.mark = kind;
       g.position.set(px * S, 0, py * S);
       g.rotation.y = Math.atan2(ty * sd, -tx * sd);
       scene.add(g);
@@ -1242,12 +1318,12 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     } else if (th.props === 'rocks' || th.props === 'canyon') {
       const big = th.props === 'canyon';
       const rockG = keep(facets(new THREE.DodecahedronGeometry(2.2, 0)));
-      const rockM = (big ? [0xa8452e, 0xbf5636, 0x8f3a25] : [0xc4643a, 0xb5582f, 0xd98a52]).map((c) => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 1 })));
+      const rockM = (big ? [0xa8452e, 0xbf5636, 0x8f3a25] : th.rocks || [0xc4643a, 0xb5582f, 0xd98a52]).map((c) => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 1 })));
       const mesaG = keep(facets(new THREE.CylinderGeometry(5, 6.5, 9, 7)));
       const spireG = keep(facets(new THREE.ConeGeometry(2.6, 14, 6, 3)));
       const strataM = big ? keep(new THREE.MeshStandardMaterial({ map: T.skirt, roughness: 1 })) : null;
       props.forEach(([x, y, r, sc], i) => {
-        if (i % 4 === 0) put(mesaG, big ? strataM : rockM[i % 3], x * S, 4.5, y * S, r, sc * (big ? 2.2 : 1.4));
+        if (i % 4 === 0) put(mesaG, big ? strataM : rockM[i % 3], x * S, 4.5, y * S, r, sc * (big ? 2.2 : th.rocks ? 0.6 : 1.4));
         else if (big && i % 4 === 1) put(spireG, rockM[i % 3], x * S, 7, y * S, r, sc);
         else { const m = put(rockG, rockM[i % 3], x * S, 1.2, y * S, r, sc); m.scale.y *= 0.7; }
       });
@@ -1268,6 +1344,30 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
         const nose = new THREE.Mesh(noseG, noseM); nose.position.set(0, 3.7, -0.6); g.add(nose);
         const hat = new THREE.Mesh(hatG, hatM); hat.position.y = 4.35; g.add(hat);
         scene.add(g);
+      });
+    } else if (th.props === 'lantern') {
+      // lanternes de pierre et rochers ; lanternes de papier qui flottent sur le lac
+      const stone = keep(new THREE.MeshStandardMaterial({ color: 0x8d8a9c, roughness: 1 })), lit = keep(new THREE.MeshStandardMaterial({ color: 0xffb25a, emissive: 0xff9a3c, emissiveIntensity: 1.6 }));
+      const sg = keep(facets(mergeGeos([new THREE.BoxGeometry(1.3, 0.4, 1.3).translate(0, 0.2, 0), new THREE.CylinderGeometry(0.3, 0.36, 1.5, 8).translate(0, 1.1, 0), new THREE.BoxGeometry(1.1, 0.2, 1.1).translate(0, 1.9, 0), new THREE.ConeGeometry(1.1, 0.7, 4).rotateY(Math.PI / 4).translate(0, 3.05, 0)])));
+      const lg = keep(new THREE.BoxGeometry(0.75, 0.75, 0.75)), rockG = keep(facets(new THREE.DodecahedronGeometry(1.8, 0)));
+      props.forEach(([x, y, r, sc], i) => { if (i % 3 === 2) { put(rockG, stone, x * S, 0.8, y * S, r, sc).scale.y *= 0.7; return; } put(sg, stone, x * S, 0, y * S, r, sc * 1.3); put(lg, lit, x * S, 2.36, y * S, r, sc * 1.3); });
+      if (track.sea) {
+        const list = [], xs = track.sea.map((q) => q[0]), ys = track.sea.map((q) => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+        for (let k = 0; k < 900 && list.length < 170; k++) {
+          const x = x0 + rnd() * (Math.max(...xs) - x0), y = y0 + rnd() * (Math.max(...ys) - y0);
+          if (inWater(x, y) && paths.every((q) => nearestFn(q, x, y).dist > q.W + q.band + 25)) list.push([x, y]);
+        }
+        const im = new THREE.InstancedMesh(keep(new THREE.BoxGeometry(0.9, 1.1, 0.9)), lit, list.length), m = new THREE.Matrix4();
+        list.forEach(([x, y], i) => im.setMatrixAt(i, m.makeRotationY(rnd() * 6).setPosition(x * S, 0.65, y * S)));
+        scene.add(im);
+      }
+    } else if (th.props === 'candy') {
+      // dragées, macarons et sucres d'orge couchés
+      const cols = [0xff5f9e, 0x38c6b4, 0xffc233, 0x9b6bff, 0xff8a3c].map((c) => keep(new THREE.MeshStandardMaterial({ color: c, roughness: 0.3 }))), cream = keep(new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.7 }));
+      const gum = keep(new THREE.SphereGeometry(1.9, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.35, 1)), shell = keep(new THREE.SphereGeometry(2, 18, 10).scale(1, 0.42, 1)), fill = keep(new THREE.CylinderGeometry(1.85, 1.85, 0.5, 18));
+      props.forEach(([x, y, r, sc], i) => {
+        const c = cols[i % cols.length], X = x * S, Z = y * S;
+        if (i % 2) { put(shell, c, X, 0.7, Z, r, sc); put(fill, cream, X, 1.25, Z, r, sc); put(shell, c, X, 1.8, Z, r, sc); } else for (let k = 0; k < 3; k++) put(gum, cols[(i + k) % 5], X + Math.cos(r + k * 2.1) * 2.4, 0, Z + Math.sin(r + k * 2.1) * 2.4, r, sc * (0.7 + k * 0.2));
       });
     } else if (th.props === 'city') {
       buildCity();
@@ -1339,7 +1439,10 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       m.rotation.y = Math.atan2(nx, nz);
       scene.add(m);
     });
-    // lampadaires le long de la piste, avec leur flaque de lumière sur la route
+  }
+
+  // ----- lampadaires le long de la piste (rue, lanterne, torche, sucre d'orge), avec leur flaque de lumière -----
+  if (th.lamps) {
     const lamps = [];
     for (const p of paths) {
       const half = p.W + p.band;
@@ -1354,11 +1457,10 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       }
     }
     if (lamps.length) {
-      const post = keep(mergeGeos([new THREE.CylinderGeometry(0.09, 0.12, 7, 6).translate(0, 3.5, 0), new THREE.BoxGeometry(0.12, 0.12, 2.4).translate(0, 7, 1.1)]));
-      const head = keep(new THREE.BoxGeometry(0.5, 0.16, 0.9)); head.translate(0, 6.88, 2.2);
+      const L0 = LAMPS[th.lamps], post = keep(L0.post()), head = keep(L0.head());
       const pool = keep(new THREE.CircleGeometry(4.6, 24)); pool.rotateX(-Math.PI / 2);
-      const pm = new THREE.InstancedMesh(post, keep(new THREE.MeshStandardMaterial({ color: 0x30323f, roughness: 0.5, metalness: 0.6 })), lamps.length);
-      const hm = new THREE.InstancedMesh(head, keep(new THREE.MeshStandardMaterial({ color: 0xfff0c8, emissive: 0xffd890, emissiveIntensity: 2.4 })), lamps.length);
+      const pm = new THREE.InstancedMesh(post, keep(new THREE.MeshStandardMaterial({ color: L0.color, vertexColors: !!post.attributes.color, roughness: 0.6, metalness: L0.metal ?? 0 })), lamps.length);
+      const hm = new THREE.InstancedMesh(head, keep(new THREE.MeshStandardMaterial({ color: L0.light, emissive: L0.light, emissiveIntensity: L0.power })), lamps.length);
       const poolMat = keep(new THREE.MeshBasicMaterial({ map: T.glow, color: 0xffc977, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }));
       const pl = new THREE.InstancedMesh(pool, poolMat, lamps.length);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3();
@@ -1383,7 +1485,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     const cx0 = (b.minX + b.maxX) / 2 * S, cz0 = (b.minY + b.maxY) / 2 * S;
     const R = Math.max(b.maxX - b.minX, b.maxY - b.minY) * S / 2 + 260;
     const city = th.props === 'city', mesa = th.trees === 'cactus';
-    const hillGeo = keep(city ? new THREE.BoxGeometry(1, 1, 1) : facets(mesa ? new THREE.CylinderGeometry(0.75, 1, 1, 7, 1) : new THREE.ConeGeometry(1, 1, 7, 2)));
+    const hillGeo = keep(city ? new THREE.BoxGeometry(1, 1, 1) : th.hillShape === 'scoop' ? new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, -0.5, 0) : facets(mesa ? new THREE.CylinderGeometry(0.75, 1, 1, 7, 1) : new THREE.ConeGeometry(1, 1, 7, 2)));
     const capGeo = keep(facets(new THREE.ConeGeometry(0.42, 0.42, 7, 1)));
     capGeo.translate(0, 0.29, 0);
     let hillMat;
@@ -1399,13 +1501,13 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     let used = 0;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + rnd() * 0.15, r = R + rnd() * 220;
-      const h = city ? 60 + rnd() * 140 : mesa ? 40 + rnd() * 70 : 70 + rnd() * 120, w = city ? 30 + rnd() * 40 : mesa ? 60 + rnd() * 90 : 90 + rnd() * 90;
+      const h = (city ? 60 + rnd() * 140 : mesa ? 40 + rnd() * 70 : 70 + rnd() * 120) * (th.hillH ?? 1), w = city ? 30 + rnd() * 40 : mesa ? 60 + rnd() * 90 : 90 + rnd() * 90;
       q.setFromAxisAngle(v.set(0, 1, 0), city ? 0 : rnd() * 6.28);
       const hx = cx0 + Math.cos(a) * r, hz = cz0 + Math.sin(a) * r;
       if (waters.length && inWater(hx / S, hz / S)) continue; // pas de colline dans la mer
       m.compose(v.set(hx, h / 2 - 2, hz), q, sc.set(w, h, w));
       hills.setMatrixAt(used, m);
-      hills.setColorAt(used, col.setHex(city ? 0xffffff : th.hills[i % 2]));
+      hills.setColorAt(used, col.setHex(city ? 0xffffff : th.hills[i % th.hills.length]));
       caps.setMatrixAt(used, m);
       used++;
     }
@@ -1442,12 +1544,17 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       }
       leaves = mergeGeos(fr);
       leafColor = [0.29, 0.55, 0.36];
+    } else if (th.trees === 'lolly') {
+      // sucette géante : disque épais sur un bâton
+      trunkGeo = keep(new THREE.CylinderGeometry(0.14, 0.14, 3.2, 8).translate(0, 1.6, 0));
+      leaves = mergeGeos([new THREE.CylinderGeometry(1.5, 1.5, 0.45, 14).rotateX(Math.PI / 2).translate(0, 4.4, 0), new THREE.TorusGeometry(0.85, 0.16, 4, 12).translate(0, 4.4, 0.2), new THREE.TorusGeometry(0.85, 0.16, 4, 12).translate(0, 4.4, -0.2)]);
+      leafColor = [0, 0.85, 0.62];
     } else {
       leaves = mergeGeos([new THREE.IcosahedronGeometry(1.6, 1).translate(0, 2.9, 0), new THREE.IcosahedronGeometry(1.1, 1).translate(0.7, 3.8, 0.3)]);
-      leafColor = [0.27, 0.5, 0.38];
+      leafColor = th.trees === 'cherry' ? [0.92, 0.85, 0.62] : [0.27, 0.5, 0.38];
     }
     leaves = keep(facets(leaves));
-    const trunkMat = keep(new THREE.MeshStandardMaterial({ color: th.trees === 'palm' ? 0x9a7b55 : 0x6b4a2f, roughness: 0.9 }));
+    const trunkMat = keep(new THREE.MeshStandardMaterial({ color: th.trees === 'palm' ? 0x9a7b55 : th.trees === 'lolly' ? 0xffffff : 0x6b4a2f, roughness: 0.9 }));
     const leafMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.8, side: th.trees === 'palm' ? THREE.DoubleSide : THREE.FrontSide }));
     const want = th.treeCount;
     const spots = [];
@@ -1470,7 +1577,7 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
       m.compose(v.set(x, 0, z), q, sc.set(s, s * (0.9 + rnd() * 0.3), s));
       if (!noTrunk) tr.setMatrixAt(i, m);
       lf.setMatrixAt(i, m);
-      lf.setColorAt(i, col.setHSL(leafColor[0] + rnd() * 0.05, leafColor[1], leafColor[2] + rnd() * 0.08));
+      lf.setColorAt(i, col.setHSL(leafColor[0] + rnd() * (th.trees === 'lolly' ? 1 : 0.05), leafColor[1], leafColor[2] + rnd() * 0.08));
     });
     if (spots.length) for (const im of [tr, lf]) { im.castShadow = true; scene.add(im); }
     if (th.trees === 'pine') {
@@ -1484,8 +1591,8 @@ export function buildCircuit(track, renderer, seed = 1, themeIndex = 0) {
     {
       const bal = keep(new THREE.SphereGeometry(1.1, 16, 12));
       bal.scale(1, 1.2, 1);
-      const balMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.35 }));
-      const pal = [0xff5a36, 0x2f7cf6, 0xffc21f, 0x22c55e, 0xa855f7, 0xffffff];
+      const balMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.35, emissive: th.lamps === 'lantern' ? 0xff5a1e : 0x000000, emissiveIntensity: 0.7 }));
+      const pal = th.lamps === 'lantern' ? [0xff8a3c, 0xff5a3c, 0xffb25a] : [0xff5a36, 0x2f7cf6, 0xffc21f, 0x22c55e, 0xa855f7, 0xffffff];
       const list = [];
       for (let i = 0; i < 26; i++) {
         const k = (track.N - 30 + i * 3) % track.N;
@@ -1597,7 +1704,7 @@ function side(pts, width, mat, bevel = 0.04) {
   return new THREE.Mesh(geo, mat);
 }
 
-// Style commun avec l'Arène : formes à facettes, couleurs franches, contour sombre (coque inversée).
+// Contour sombre (coque inversée), commun avec l'Arène.
 function inkMaterial(hex) {
   const m = new THREE.MeshBasicMaterial({ color: hex, side: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
@@ -1624,14 +1731,13 @@ function hullOf(geo) {
 const CAR_MATS = {};
 function carMats() {
   if (CAR_MATS.dark) return CAR_MATS;
-  const flat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0, flatShading: true, ...o });
+  const flat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0, ...o });
   Object.assign(CAR_MATS, {
-    dark: flat(0x23252c, { roughness: 0.75 }),
-    metal: flat(0xaab2bf, { roughness: 0.35, metalness: 0.55 }),
-    tire: flat(0x1b1c21, { roughness: 0.95 }),
-    tread: flat(0x2c2e35, { roughness: 0.95 }),
+    dark: flat(0x2a2c35, { roughness: 0.6 }),
+    metal: flat(0xd5dbe4, { roughness: 0.22, metalness: 0.7 }),
+    tire: flat(0x24252b, { roughness: 0.85 }),
+    tread: flat(0x3a3c45, { roughness: 0.9 }),
     white: flat(0xf3f1ea),
-    glove: flat(0x23252c, { roughness: 0.85 }),
     face: new THREE.MeshBasicMaterial({ color: 0x15171c }),
     glass: flat(0x1fd0ff, { roughness: 0.15, emissive: 0x0b5d78, emissiveIntensity: 0.6 }),
     head: new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffe08a, emissiveIntensity: 1.2, flatShading: true }),
@@ -1645,26 +1751,27 @@ function carMats() {
 const SPARK_COLORS = [0, 0xfff1b0, 0x4ade80, 0xffd23f, 0xff3b2f]; // dérapage, puis paliers vert, jaune, rouge
 const OLIVE = 0x4f5a3a, TAN = 0xb39468;
 
-// Kart à la façon de l'Arène (environ 2,6 m × 1,8 m), avec son pilote. L'avant pointe vers -z.
+// Kart tout rond (environ 2,9 m × 2 m) : grosses roues, coque brillante, siège baquet, deux gros pots, et un pilote
+// trapu à grosse tête, bien visible de dos. L'avant pointe vers -z.
 // color : couleur du joueur (kart et veste) · number : numéro de départ
 // opts.name : pseudo · opts.look : apparence choisie dans l'écran Personnage (la même que dans l'Arène).
 export function buildCar(color, number = '', opts = {}) {
   const M = carMats();
   const base = new THREE.Color(color);
-  const paint = new THREE.MeshStandardMaterial({ color: base, roughness: 0.45, metalness: 0.05, flatShading: true });
-  const paintDark = new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(0.55), roughness: 0.6, flatShading: true });
+  const paint = new THREE.MeshStandardMaterial({ color: base, roughness: 0.24, metalness: 0.08 });
+  const paintDark = new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(0.55), roughness: 0.45 });
   // le personnage de l'Arène : mêmes couleurs (skins.js), mêmes cheveux, coiffes et motifs (attire.js)
   const st = lookStyle(opts.look, opts.name ?? String(number));
   const skin = new THREE.MeshStandardMaterial({ color: st.skin, roughness: st.skinMetal ? 0.3 : 0.75, metalness: st.skinMetal * 0.4 });
   const hairMat = new THREE.MeshStandardMaterial({ color: st.hair, roughness: 0.85 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: st.eyes });
-  const gloveMat = st.glove === 'skin' ? skin : st.glove === 'team' ? paintDark
+  const gloveMat = st.glove === 'skin' ? M.white : st.glove === 'team' ? paintDark
     : new THREE.MeshStandardMaterial({ color: st.glove, roughness: st.gloveMetal ? 0.3 : 0.8, metalness: st.gloveMetal * 0.4 });
   const olive = new THREE.MeshStandardMaterial({ color: OLIVE, roughness: 0.8 });
   const tan = new THREE.MeshStandardMaterial({ color: TAN, roughness: 0.85 });
   const gold = new THREE.MeshStandardMaterial({ color: 0xffc23d, roughness: 0.3, metalness: 0.35, emissive: 0x6a4300, emissiveIntensity: 0.35 });
   const owned = [paint, paintDark, skin, hairMat, eyeMat, olive, tan, gold];
-  if (gloveMat !== skin && gloveMat !== paintDark) owned.push(gloveMat);
+  if (gloveMat !== M.white && gloveMat !== paintDark) owned.push(gloveMat);
   const root = new THREE.Group(); // position au sol
   const body = new THREE.Group(); // caisse (roulis / tangage)
   root.add(body);
@@ -1678,36 +1785,34 @@ export function buildCar(color, number = '', opts = {}) {
   const deco = (m) => { noInk.add(m); return m; }; // petites pièces plates : pas de contour
 
   // ---------- caisse ----------
-  add(rb(1.1, 0.1, 2.1, 0.03), M.dark, 0, 0.17, 0.05); // plancher
-  // coque : profil de côté à facettes (u = vers l'avant), large et trapue
-  const hullPts = [[-0.62, 0.16], [-0.62, 0.52], [-0.25, 0.6], [0.2, 0.54], [0.85, 0.46], [1.18, 0.36], [1.26, 0.24], [1.16, 0.15], [-0.62, 0.15]];
-  body.add(side(hullPts, 1.12, paint, 0.05));
-  // bande blanche sur le capot, posée sur le dessus
-  body.add(deco(side([[-0.24, 0.6], [0.2, 0.54], [0.85, 0.46], [1.18, 0.36], [1.17, 0.375], [0.85, 0.475], [0.2, 0.555], [-0.24, 0.615]], 0.26, M.white, 0.005)));
-  // cockpit (bourrelet sombre autour du pilote)
-  add(rb(0.86, 0.12, 0.7, 0.05), M.dark, 0, 0.6, 0.32);
-  // pontons latéraux avec le numéro
+  const egg = (x, y, z) => { const k = Math.max(x, y, z); return new THREE.SphereGeometry(1, k > 0.3 ? 26 : 14, k > 0.3 ? 14 : 9).scale(x, y, z); };
+  const tube = (pts, rad, seg = 16) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(...q))), seg, rad, 9);
+  add(rb(1.16, 0.12, 1.9, 0.05), M.dark, 0, 0.2, 0.1); // plancher
+  add(egg(0.52, 0.27, 0.86), paint, 0, 0.36, -0.68); // museau
+  add(rb(1.02, 0.36, 1.35, 0.17, 3), paint, 0, 0.37, 0.32);
+  add(egg(0.4, 0.12, 0.52), M.dark, 0, 0.53, 0.12); // ouverture du cockpit
+  deco(add(egg(0.13, 0.272, 0.865), M.white, 0, 0.363, -0.68)); // bande blanche du museau
   for (const sx of [-1, 1]) {
-    add(rb(0.32, 0.3, 1.08, 0.08), paint, sx * 0.72, 0.33, 0.12).rotation.y = sx * 0.05;
-    add(rb(0.34, 0.06, 0.98, 0.02), paintDark, sx * 0.72, 0.2, 0.12);
+    add(new THREE.CapsuleGeometry(0.2, 0.66, 5, 16).rotateX(Math.PI / 2), paint, sx * 0.68, 0.36, 0.02); // ponton
+    deco(add(new THREE.CapsuleGeometry(0.05, 0.72, 4, 10).rotateX(Math.PI / 2), M.white, sx * 0.86, 0.26, 0.02));
+    deco(add(egg(0.11, 0.11, 0.075), M.head, sx * 0.27, 0.47, -1.17)).rotation.x = -0.5; // phares ronds
+    deco(add(egg(0.08, 0.08, 0.04), M.tail, sx * 0.43, 0.42, 1.0));
   }
-  // pare-chocs avant : gros boudin sombre, phares
-  add(rb(1.3, 0.16, 0.22, 0.07), M.dark, 0, 0.24, -1.32);
-  for (const sx of [-0.32, 0.32]) deco(add(rb(0.2, 0.09, 0.04, 0.02), M.head, sx, 0.3, -1.25));
-  // arrière : pare-chocs large, feux, plaque du numéro
-  add(rb(1.72, 0.18, 0.2, 0.07), M.dark, 0, 0.28, 1.27);
-  add(rb(1.72, 0.05, 0.21, 0.02), paint, 0, 0.39, 1.27);
-  for (const sx of [-0.62, 0.62]) deco(add(rb(0.2, 0.08, 0.04, 0.02), M.tail, sx, 0.29, 1.38));
-  // moteur à ailettes + pots
-  add(rb(0.62, 0.36, 0.5, 0.06), M.metal, 0, 0.48, 0.92);
-  for (let k = 0; k < 4; k++) add(rb(0.66, 0.05, 0.07, 0.015), M.dark, 0, 0.68, 0.74 + k * 0.12); // ailettes
-  const pipeGeo = new THREE.CylinderGeometry(0.075, 0.09, 0.42, 8);
-  pipeGeo.rotateX(Math.PI / 2);
+  // pare-chocs en tube
+  add(tube([[-0.5, 0.26, -1.0], [-0.46, 0.24, -1.4], [0, 0.23, -1.56], [0.46, 0.24, -1.4], [0.5, 0.26, -1.0]], 0.075), M.white, 0, 0, 0);
+  add(tube([[-0.5, 0.26, 0.95], [-0.44, 0.24, 1.26], [0, 0.23, 1.36], [0.44, 0.24, 1.26], [0.5, 0.26, 0.95]], 0.065), M.metal, 0, 0, 0);
+  // siège baquet : coque à la couleur du joueur, dossier sombre
+  add(rb(0.78, 0.6, 0.17, 0.085, 3), paint, 0, 0.76, 0.68).rotation.x = 0.16;
+  add(rb(0.62, 0.48, 0.1, 0.05, 2), M.dark, 0, 0.77, 0.59).rotation.x = 0.16;
+  // moteur sous le siège, deux gros pots relevés
+  add(rb(0.56, 0.3, 0.4, 0.09, 3), M.metal, 0, 0.44, 1.05);
+  add(new THREE.CapsuleGeometry(0.1, 0.3, 6, 14).rotateZ(Math.PI / 2), M.dark, 0, 0.6, 1.02);
   const exhausts = [];
-  for (const sx of [-0.18, 0.18]) {
-    add(pipeGeo, M.metal, sx, 0.45, 1.2);
-    deco(add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 8).rotateX(Math.PI / 2), M.dark, sx, 0.45, 1.415));
-    exhausts.push([sx, 0.45, 1.42]);
+  for (const sx of [-1, 1]) {
+    add(tube([[sx * 0.2, 0.44, 0.95], [sx * 0.34, 0.45, 1.12], [sx * 0.4, 0.55, 1.26], [sx * 0.42, 0.66, 1.42]], 0.075, 8), M.metal, 0, 0, 0);
+    const bell = add(new THREE.CylinderGeometry(0.135, 0.08, 0.18, 20), M.metal, sx * 0.425, 0.7, 1.47); bell.rotation.x = 0.97;
+    const hole = deco(add(new THREE.CylinderGeometry(0.105, 0.105, 0.01, 20), M.face, sx * 0.425, 0.752, 1.548)); hole.rotation.x = 0.97;
+    exhausts.push([sx * 0.425, 0.75, 1.54]);
   }
   // flammes du boost
   const flameGeo = new THREE.ConeGeometry(0.12, 0.75, 8);
@@ -1718,26 +1823,20 @@ export function buildCar(color, number = '', opts = {}) {
     const inner = new THREE.Mesh(flameGeo, M.flame2);
     inner.scale.set(0.5, 0.5, 0.6);
     f.add(inner);
+    f.rotation.x = -0.35;
     f.visible = false;
     noInk.add(f); noInk.add(inner);
     return f;
   });
-  // aileron : lame sombre, flasques à la couleur du joueur
-  add(rb(1.36, 0.07, 0.34, 0.02), M.dark, 0, 1.0, 1.16).rotation.x = 0.12;
-  add(rb(1.37, 0.02, 0.1, 0.01), paint, 0, 1.04, 1.06);
-  for (const sx of [-0.7, 0.7]) {
-    add(rb(0.06, 0.34, 0.46, 0.02), paint, sx, 0.96, 1.17);
-    add(rb(0.05, 0.3, 0.07, 0.015), M.dark, sx * 0.55, 0.8, 1.16);
-  }
   // volant
   const col = new THREE.Group();
   col.position.set(0, 0.7, -0.22);
   col.rotation.x = -1.05;
   body.add(col);
-  col.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.03, 5, 10), M.dark));
+  col.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.035, 7, 18), M.dark));
   col.add(new THREE.Mesh(rb(0.24, 0.04, 0.04, 0.01), M.dark));
 
-  // ---------- numéro (plaque arrière, ronds sur les côtés) ----------
+  // ---------- numéro (dos du siège, ronds sur les côtés) ----------
   if (number !== '') {
     const [c, g] = canvas(128);
     g.fillStyle = '#f3f1ea'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill();
@@ -1747,19 +1846,18 @@ export function buildCar(color, number = '', opts = {}) {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const nm = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.6 });
     owned.push(t, nm);
-    const disc = new THREE.PlaneGeometry(0.3, 0.3);
+    const disc = new THREE.CircleGeometry(0.17, 28);
     for (const sx of [-1, 1]) {
-      const d = deco(add(disc, nm, sx * 0.885, 0.35, 0.12));
-      d.rotation.y = sx * (Math.PI / 2 + 0.05);
+      const d = deco(add(disc, nm, sx * 0.884, 0.4, 0.02));
+      d.rotation.set(0, sx * Math.PI / 2, 0);
     }
-    deco(add(disc, nm, 0, 0.5, 1.175)); // derrière, sous l'aileron, vu par la caméra de poursuite
-    const nose = deco(add(new THREE.PlaneGeometry(0.26, 0.26), nm, 0, 0.5, -0.66));
-    nose.rotation.x = -Math.PI / 2 + 0.13;
+    const back = deco(add(new THREE.CircleGeometry(0.21, 32), nm, 0, 0.8, 0.782)); // dos du siège, vu par la caméra de poursuite
+    back.rotation.x = 0.16;
   }
 
   // ---------- pilote : le personnage de l'Arène, assis ----------
   const driver = new THREE.Group();
-  driver.position.set(0, 0.56, 0.3);
+  driver.position.set(0, 0.5, 0.3);
   body.add(driver);
   const put = (parent, geo, mat, x, y, z) => add(geo, mat, x, y, z, parent);
   const cloth = paint.clone(), clothDark = paintDark.clone(); // la veste est lisse, la caisse à facettes
@@ -1770,7 +1868,7 @@ export function buildCar(color, number = '', opts = {}) {
   torso.position.set(0, 0.02, 0);
   torso.rotation.x = -0.12;
   driver.add(torso);
-  torso.scale.set(1.08, 0.72, 1.08);
+  torso.scale.set(1.3, 0.68, 1.45);
   put(torso, torsoGeometry(), cloth, 0, 0, 0);
   put(torso, torsoGeometry(0.88, 1, 0.012), clothDark, 0, 0, 0); // col
   const motif = new THREE.Group();
@@ -1778,69 +1876,80 @@ export function buildCar(color, number = '', opts = {}) {
   buildMotif(motif, st.motif, attire, (...a) => deco(put(...a)));
   // bras vers le volant (manche, poignet sombre, gant), articulés à l'épaule (bras levés à l'arrivée)
   const shoulders = [-1, 1].map((sx) => {
-    const a = new THREE.Vector3(sx * 0.3, 0.42, -0.02), d = new THREE.Vector3(sx * 0.15, 0.2, -0.46).sub(a);
+    const a = new THREE.Vector3(sx * 0.32, 0.36, -0.02), d = new THREE.Vector3(sx * 0.17, 0.25, -0.5).sub(a);
     const sh = new THREE.Group();
     sh.position.copy(a);
     sh.rotation.order = 'ZXY';
     sh.userData.sx = sx;
     driver.add(sh);
-    const arm = add(new THREE.CapsuleGeometry(0.07, d.length() - 0.08, 5, 14), cloth, 0, 0, 0, sh);
+    const arm = add(new THREE.CapsuleGeometry(0.09, d.length() - 0.1, 6, 16), cloth, 0, 0, 0, sh);
     arm.position.copy(d).multiplyScalar(0.5);
     arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
-    add(new THREE.SphereGeometry(0.078, 16, 12), gloveMat, d.x, d.y, d.z, sh);
+    add(new THREE.SphereGeometry(0.12, 14, 10), gloveMat, d.x, d.y, d.z, sh);
     return sh;
   });
-  // tête : exactement celle de l'Arène (0,52 m), réduite à 80 % ; cheveux, yeux et coiffe du joueur.
-  // Sans coiffe choisie (« selon la classe »), le pilote porte des lunettes relevées sur le front.
+  // jambes repliées de chaque côté du volant
+  const pants = new THREE.MeshStandardMaterial({ color: st.pants, roughness: 0.8 });
+  owned.push(pants);
+  for (const sx of [-1, 1]) add(tube([[sx * 0.13, 0.06, -0.02], [sx * 0.23, 0.17, -0.3], [sx * 0.2, 0.0, -0.55]], 0.095, 7), pants, 0, 0, 0, driver);
+  // tête : mêmes couleurs, cheveux et coiffe que dans l'Arène, mais plus grosse et avec un vrai visage.
+  // Sans coiffe choisie (« selon la classe »), le pilote porte un casque de course à sa couleur, lunettes sur le front.
   const head = new THREE.Group();
-  head.position.set(0, 0.56, 0);
+  head.position.set(0, 0.45, 0);
   driver.add(head);
   const headA = new THREE.Group();
-  headA.scale.setScalar(0.8);
+  headA.scale.setScalar(1.24);
   head.add(headA);
-  buildHead(headA, skin, eyeMat, put);
-  const hat = st.hat === 'auto' ? 'goggles' : st.hat;
-  buildHair(headA, hat, attire, put);
-  buildHat(headA, hat, attire, put);
-  // écharpe qui flotte derrière
-  const scarf = new THREE.Group();
-  scarf.position.set(0, 0.5, 0.17);
-  driver.add(scarf);
-  const scarfMat = M.white;
-  add(rb(0.44, 0.08, 0.3, 0.03), scarfMat, 0, 0, -0.02, scarf); // tour de cou
-  const tail1 = new THREE.Group(); tail1.position.set(0.1, -0.01, 0.14); scarf.add(tail1);
-  add(rb(0.12, 0.03, 0.3, 0.012), scarfMat, 0, 0, 0.15, tail1);
-  const tail2 = new THREE.Group(); tail2.position.set(0, 0, 0.3); tail1.add(tail2);
-  add(rb(0.11, 0.03, 0.24, 0.012), scarfMat, 0, 0, 0.12, tail2);
+  put(headA, new THREE.SphereGeometry(0.26, 24, 16).scale(1.04, 1, 1), skin, 0, 0.27, 0);
+  const hat = st.hat;
+  if (hat !== 'pilot') {
+    const face = (geo, mat, x, y, z) => deco(put(headA, geo, mat, x, y, z));
+    for (const sx of [-1, 1]) {
+      face(egg(0.064, 0.092, 0.024), M.white, sx * 0.092, 0.3, -0.236).rotation.y = sx * 0.38;
+      face(egg(0.038, 0.062, 0.016), eyeMat, sx * 0.08, 0.292, -0.256).rotation.y = sx * 0.34;
+      face(egg(0.011, 0.015, 0.008), M.white, sx * 0.082 + 0.012, 0.32, -0.27);
+      if (hat !== 'auto') face(egg(0.052, 0.013, 0.014), hairMat, sx * 0.1, 0.402, -0.228).rotation.set(0.4, sx * 0.4, sx * 0.16); // sourcils
+      put(headA, egg(0.05, 0.065, 0.035), skin, sx * 0.272, 0.26, 0.01); // oreilles
+    }
+    if (hat !== 'mask') {
+      put(headA, egg(0.052, 0.046, 0.05), skin, 0, 0.235, -0.275); // nez
+      face(new THREE.TorusGeometry(0.095, 0.014, 5, 14, Math.PI * 0.74).rotateZ(Math.PI * 1.13), M.face, 0, 0.205, -0.243).rotation.x = -0.32; // sourire
+    }
+  }
+  if (hat === 'auto') {
+    const helm = new THREE.Group(); helm.position.set(0, 0.275, 0.008); helm.rotation.x = 0.36; headA.add(helm);
+    put(helm, new THREE.SphereGeometry(0.302, 26, 10, 0, Math.PI * 2, 0, 1.62), cloth, 0, 0, 0);
+    deco(put(helm, new THREE.TorusGeometry(0.3, 0.02, 6, 28).rotateX(Math.PI / 2), M.white, 0, -0.012, 0)); // liseré
+    for (const dx of [-0.055, 0.055]) deco(put(helm, new THREE.TorusGeometry(0.301, 0.016, 5, 20, Math.PI * 1.04).rotateY(Math.PI / 2), M.white, dx, 0, 0)); // deux bandes
+    deco(put(helm, new THREE.TorusGeometry(0.285, 0.022, 6, 26).rotateX(Math.PI / 2), M.dark, 0, 0.115, 0)); // sangle
+    for (const sx of [-1, 1]) {
+      put(helm, egg(0.088, 0.068, 0.04), M.dark, sx * 0.092, 0.125, -0.27).rotation.set(0.35, sx * 0.32, 0);
+      deco(put(helm, egg(0.066, 0.048, 0.03), M.glass, sx * 0.092, 0.13, -0.295)).rotation.set(0.35, sx * 0.32, 0);
+    }
+  } else {
+    buildHair(headA, hat, attire, put);
+    buildHat(headA, hat, attire, put);
+  }
+  add(new THREE.TorusGeometry(0.17, 0.06, 8, 20).rotateX(Math.PI / 2), M.white, 0, 0.45, 0.02, driver); // foulard
 
   // ---------- roues : petites devant, larges derrière ----------
   const wheels = [];
-  for (const [x, z, front] of [[-0.74, -0.84, true], [0.74, -0.84, true], [-0.8, 0.8, false], [0.8, 0.8, false]]) {
-    const r = front ? 0.28 : 0.34, w = front ? 0.26 : 0.4;
-    const tireGeo = new THREE.CylinderGeometry(r, r, w, 12);
-    tireGeo.rotateZ(Math.PI / 2);
+  for (const [x, z, front] of [[-0.76, -0.84, true], [0.76, -0.84, true], [-0.82, 0.8, false], [0.82, 0.8, false]]) {
+    const r = front ? 0.31 : 0.38, w = front ? 0.32 : 0.46, h = w / 2;
+    // pneu ballon : profil arrondi, tourné autour de l'essieu
+    const prof = [[0.5, -0.8], [0.72, -1], [0.88, -0.96], [0.97, -0.74], [1, -0.4], [1, 0.4], [0.97, 0.74], [0.88, 0.96], [0.72, 1], [0.5, 0.8]].map(([a, b]) => new THREE.Vector2(a * r, b * h));
     const steer = new THREE.Group();
     steer.position.set(x, r, z);
     const spin = new THREE.Group();
     steer.add(spin);
-    spin.add(new THREE.Mesh(tireGeo, M.tire));
-    // flanc : jante à la couleur du joueur, moyeu blanc
-    const rimGeo = new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.012, 6);
-    rimGeo.rotateZ(Math.PI / 2);
-    const rim = new THREE.Mesh(rimGeo, paint); noInk.add(rim);
-    const hubGeo = new THREE.CylinderGeometry(r * 0.2, r * 0.2, w + 0.03, 6);
-    hubGeo.rotateZ(Math.PI / 2);
-    const hub = new THREE.Mesh(hubGeo, M.white); noInk.add(hub);
+    spin.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 24).rotateZ(Math.PI / 2), M.tire));
+    // jante à la couleur du joueur, étoile blanche à cinq branches, moyeu
+    const on = (geo, mat) => { const m = new THREE.Mesh(geo, mat); noInk.add(m); spin.add(m); };
+    on(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w * 0.86, 20).rotateZ(Math.PI / 2), paint);
+    on(mergeGeos([0, 1, 2, 3, 4].map((k) => new THREE.BoxGeometry(w * 0.94, r * 0.5, r * 0.15).translate(0, r * 0.27, 0).rotateX(k * Math.PI * 0.4))), M.white);
+    on(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w * 1.04, 12).rotateZ(Math.PI / 2), M.dark);
     // crampons sur la bande de roulement (on voit la roue tourner)
-    for (let k = 0; k < 6; k++) {
-      const tb = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.05, r * 0.36), M.tread);
-      const ang = (k / 6) * Math.PI * 2;
-      tb.position.set(0, Math.cos(ang) * (r - 0.012), Math.sin(ang) * (r - 0.012));
-      tb.rotation.x = ang;
-      noInk.add(tb);
-      spin.add(tb);
-    }
-    spin.add(rim, hub);
+    on(mergeGeos([...Array(9).keys()].map((k) => new THREE.BoxGeometry(w * 0.72, 0.024, r * 0.24).translate(0, r, 0).rotateX(k * Math.PI * 2 / 9))), M.tread);
     root.add(steer);
     wheels.push({ steer, spin, front, r });
   }
@@ -1899,11 +2008,6 @@ export function buildCar(color, number = '', opts = {}) {
       body.rotation.z = Math.max(-0.07, Math.min(0.07, roll));
       body.rotation.x = Math.max(-0.05, Math.min(0.05, pitch));
       body.position.y = Math.abs(speed) > 3 ? Math.sin(t * 38) * 0.008 : 0; // vibration du moteur
-      // écharpe : pend à l'arrêt, flotte avec la vitesse
-      const v = Math.min(1, Math.abs(speed) / 25);
-      tail1.rotation.x = 0.9 * (1 - v) + Math.sin(t * 17) * 0.12 * v;
-      tail2.rotation.x = 0.5 * (1 - v) + Math.sin(t * 17 + 1.3) * 0.25 * v;
-      tail1.rotation.y = -steer * 0.4 * v;
       shield.visible = !!fx?.shield;
       if (shield.visible) shield.scale.setScalar(1 + Math.sin(t * 6) * 0.04);
       const boost = !!fx?.boost;
@@ -1951,24 +2055,6 @@ function blobTexture() {
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   BLOB = new THREE.CanvasTexture(c);
   return BLOB;
-}
-
-// Étiquette avec le pseudo au-dessus des autres voitures.
-export function nameTag(name, color) {
-  const [c, g] = canvas(256, 64);
-  g.font = '600 30px Archivo, system-ui, sans-serif';
-  const w = Math.min(244, g.measureText(name).width + 36);
-  g.fillStyle = 'rgba(10,11,24,0.72)';
-  g.beginPath(); g.roundRect(128 - w / 2, 10, w, 44, 22); g.fill();
-  g.fillStyle = color;
-  g.beginPath(); g.arc(128 - w / 2 + 20, 32, 7, 0, 7); g.fill();
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(name, 128 + 8, 33);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
-  s.scale.set(3.2, 0.8, 1);
-  return s;
 }
 
 // ---------- obstacles : caisses en bois et Bougons (voir course/hazards.js) ----------

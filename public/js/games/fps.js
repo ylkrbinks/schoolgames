@@ -19,6 +19,7 @@ import { mountLoadout } from '../../ui/loadout.js';
 import { icon, weaponArt } from '../../ui/icons.js';
 import { sfx, setVolume, getVolume } from '../../ui/ui-sfx.js';
 import { DEMO } from '../../ui/demo-data.js';
+import { loadSounds, playSample } from '../../ui/sounds.js';
 
 const HIP_SPREAD = [1.55, 1.4];
 const SEND_MS = 33;
@@ -186,7 +187,7 @@ export default {
     scope.append(el('div', 'lens'));
     const vignette = el('div', 'f-vignette');
     const dmgRing = el('div', 'f-dmg');
-    // Haut, au centre : plaques des équipes (ou classement compact en chacun pour soi) autour du chrono
+    // Haut, au centre : mon score, le chrono, le score d'en face
     const top = el('div', 'f-top');
     const scoreL = el('div', 'f-score a');
     const scoreR = el('div', 'f-score b');
@@ -201,10 +202,8 @@ export default {
     const feed = el('div', 'f-feed');
     const center = el('div', 'f-center');
     const pops = el('div', 'f-pops'); // +100 ÉLIMINATION, HEADSHOT, SÉRIE x3…
-    // Bas gauche : vie (cœur, chiffre, barre biseautée) + bonus en cours
+    // Bas gauche : vie (chiffre, barre) + bonus en cours
     const health = el('div', 'f-health');
-    const heart = el('span', 'heart');
-    heart.innerHTML = icon('heart');
     const hpNum = el('b', null, '100');
     const hpBar = el('div', 'bar');
     const hpFill = el('i');
@@ -214,32 +213,19 @@ export default {
     const armorTag = el('span', 'armor hidden');
     const powerTag = el('span', 'power hidden');
     buffs.append(armorTag, powerTag);
-    const hpCol = el('div', 'hpcol');
-    hpCol.append(buffs, hpBar);
-    health.append(heart, hpNum, hpCol);
-    // Bas droite : emplacements 1-2-3, puis l'arme en main (silhouette, chargeur / capacité)
+    health.append(buffs, hpNum, hpBar);
+    // Bas droite : les armes (celle en main ressort), puis les balles du chargeur
     const ammo = el('div', 'f-ammo');
     const slots = el('div', 'slots');
-    const ammoBox = el('div', 'box');
-    const wArt = el('div', 'art');
-    const wname = el('small', 'wname');
-    const ammoLine = el('div', 'line');
     const ammoNum = el('b', null, '30');
-    const ammoMax = el('span', null, '/ 30');
-    ammoLine.append(ammoNum, ammoMax);
-    const ammoCol = el('div', 'col');
-    ammoCol.append(wname, ammoLine);
-    ammoBox.append(wArt, ammoCol);
     const ammoHint = el('div', 'hint'); // contrôles contextuels (R : recharger…)
-    ammo.append(ammoHint, slots, ammoBox);
+    ammo.append(ammoHint, slots, ammoNum);
     const board = el('div', 'f-board hidden');
-    // Échauffement : les règles du mode (et de la carte) + qui est prêt
-    const warm = el('div', 'f-warm hidden');
     // Écran de mort : qui, avec quoi, ses PV restants, retour dans… et « Changer de classe »
     const deathBox = el('div', 'f-death hidden');
     // Écran de fin de partie : podium, MVP, stats, XP, REJOUER / MENU (au-dessus de tout)
     const endBox = el('div', 'f-end hidden');
-    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board, warm);
+    hud.append(scope, vignette, dmgRing, cross, hitm, top, netBox, feed, center, pops, health, ammo, deathBox, board);
     let ping = null;
 
     const menu = el('div', 'f-menu');
@@ -334,7 +320,6 @@ export default {
     let phaseEnd = 0;
     let roundMsg = null; // { text, cls, until }
     let over = null;
-    let warmKey = '';
     let raf = 0, lastFrame = 0, sendTimer = 0;
     let hitTimer = 0, dmgTimer = 0;
     let fpsCount = 0, fpsTime = 0, fpsShown = 0;
@@ -846,119 +831,40 @@ export default {
       audioOut.gain.value = gameVol();
       return audioOut;
     }
-    // Élimination : deux notes qui montent (120 ms), à ne pas confondre avec la touche.
-    function killSound() {
-      try {
-        const out = gameOut(), t = audio.currentTime;
-        [[740, 0, 0.06], [1110, 0.055, 0.12]].forEach(([f, at, end]) => {
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = 'triangle';
-          o.frequency.value = f;
-          g.gain.setValueAtTime(0.16, t + at);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + end);
-          o.connect(g).connect(out);
-          o.start(t + at);
-          o.stop(t + end + 0.01);
-        });
-      } catch { /* pas de son */ }
-    }
-    function hitSound(head) {
-      if (!settings.hitSound) return;
-      try {
-        audio ??= new AudioContext();
-        const t = audio.currentTime;
-        const o = audio.createOscillator(), g = audio.createGain();
-        o.type = 'square';
-        o.frequency.setValueAtTime(head ? 1500 : 1000, t);
-        o.frequency.exponentialRampToValueAtTime(head ? 900 : 600, t + 0.04);
-        g.gain.setValueAtTime(0.05, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-        o.connect(g).connect(gameOut());
-        o.start(t);
-        o.stop(t + 0.06);
-      } catch { /* pas de son */ }
-    }
-    // Sons d'armes : synthétisés à partir de la signature de weapons.js (oscillateur qui descend + souffle filtré).
+    // Sons enregistrés (ui/sounds.js) : spec = { file, gain }.
     // vol : volume (tirs des autres atténués par la distance) ; pitch : variation de hauteur ;
     // at : d'où vient le son (gauche / droite), absent pour nos propres sons.
-    let noiseBuf = null;
     const earR = new THREE.Vector3(), earD = new THREE.Vector3();
     function playSound(spec, vol = 1, pitch = 1, at = null) {
       if (!spec) return;
       try {
-        audio ??= new AudioContext();
-        const t = audio.currentTime;
         let out = gameOut();
-        const gain = (spec.gain ?? 0.5) * 0.32 * vol;
-        if (gain < 0.004) return;
+        const gain = spec.gain * vol;
+        if (gain < 0.012) return;
         if (at) {
           const pan = audio.createStereoPanner();
           pan.pan.value = stereoPan(earR.set(1, 0, 0).applyQuaternion(camera.quaternion), earD.copy(at).sub(camera.position));
           pan.connect(out);
           out = pan;
         }
-        const pv = pitch * (0.96 + Math.random() * 0.08);
-        if (spec.osc) {
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = spec.osc;
-          o.frequency.setValueAtTime(spec.f0 * pv, t);
-          o.frequency.exponentialRampToValueAtTime(Math.max(20, spec.f1 * pv), t + spec.dur);
-          g.gain.setValueAtTime(gain, t);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + spec.dur);
-          o.connect(g).connect(out);
-          o.start(t);
-          o.stop(t + spec.dur + 0.02);
-        }
-        const nz = spec.noise;
-        if (nz) {
-          if (!noiseBuf) {
-            noiseBuf = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
-            const ch = noiseBuf.getChannelData(0);
-            for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
-          }
-          const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-          src.buffer = noiseBuf;
-          f.type = nz.filter;
-          f.frequency.setValueAtTime(nz.freq * pv, t);
-          if (nz.freqEnd) f.frequency.exponentialRampToValueAtTime(nz.freqEnd * pv, t + nz.dur);
-          f.Q.value = nz.q ?? 1;
-          g.gain.setValueAtTime(gain * 0.9, t);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + nz.dur);
-          src.connect(f).connect(g).connect(out);
-          src.start(t, Math.random() * 0.5);
-          src.stop(t + nz.dur + 0.02);
-        }
-        if (spec.crack) { // claquement sec (sniper)
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.type = 'square';
-          o.frequency.setValueAtTime(spec.crack, t);
-          g.gain.setValueAtTime(gain * 0.4, t);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
-          o.connect(g).connect(out);
-          o.start(t);
-          o.stop(t + 0.03);
-        }
+        playSample(audio, out, spec.file, { vol: gain, rate: pitch * (0.96 + Math.random() * 0.08) });
       } catch { /* pas de son */ }
     }
     // Petits bruits mécaniques : changement d'arme, chargeur, culasse, pompe, détente à vide.
     const KIT = {
-      swap: { osc: 'triangle', f0: 700, f1: 380, dur: 0.05, noise: { filter: 'highpass', freq: 2500, q: 0.7, dur: 0.04 }, gain: 0.18 },
-      dry: { osc: 'square', f0: 1600, f1: 1200, dur: 0.02, gain: 0.2 },
-      out: { osc: 'triangle', f0: 520, f1: 300, dur: 0.06, noise: { filter: 'bandpass', freq: 1800, q: 1, dur: 0.05 }, gain: 0.25 },
-      in: { osc: 'square', f0: 900, f1: 600, dur: 0.04, noise: { filter: 'bandpass', freq: 3000, q: 1.2, dur: 0.05 }, gain: 0.3 },
-      shell: { osc: 'triangle', f0: 650, f1: 420, dur: 0.05, noise: { filter: 'bandpass', freq: 2200, q: 1, dur: 0.04 }, gain: 0.25 },
-      pump: { osc: 'sawtooth', f0: 240, f1: 140, dur: 0.12, noise: { filter: 'bandpass', freq: 1400, q: 0.9, dur: 0.14 }, gain: 0.35 },
-      bolt: { osc: 'square', f0: 420, f1: 260, dur: 0.08, noise: { filter: 'bandpass', freq: 2000, q: 1, dur: 0.1 }, gain: 0.3 },
+      swap: { file: 'arme', gain: 0.25 }, dry: { file: 'vide', gain: 0.3 }, out: { file: 'chargeur-out', gain: 0.3 }, in: { file: 'chargeur-in', gain: 0.35 },
+      shell: { file: 'cartouche', gain: 0.35 }, pump: { file: 'pompage', gain: 0.4 }, bolt: { file: 'pompage', gain: 0.35 },
     };
-    const STEP = { osc: 'sine', f0: 130, f1: 55, dur: 0.07, noise: { filter: 'bandpass', freq: 750, q: 0.7, dur: 0.06 }, gain: 0.42 };
-    const SLIDE = { noise: { filter: 'bandpass', freq: 900, freqEnd: 500, q: 0.8, dur: 0.24 }, gain: 0.4 };
+    const STEP = [{ file: 'pas1', gain: 0.5 }, { file: 'pas2', gain: 0.5 }], SLIDE = { file: 'glisse', gain: 0.4 };
+    let foot = 0;
+    const stepSound = (kind) => (kind === 'slide' ? SLIDE : STEP[foot ^= 1]);
     const playKit = (k) => playSound(KIT[k]);
+    loadSounds([...Object.values(WEAPONS).flatMap(({ sound: { shot, hitWall, hitFlesh } }) => [shot, hitWall, hitFlesh]), ...Object.values(KIT), ...STEP, SLIDE].filter(Boolean).map((x) => x.file).concat('touche', 'tete', 'elimine', 'bonus'));
 
-    // Bonus ramassé : deux petites notes montantes.
-    function pickSound() {
-      playSound({ osc: 'sine', f0: 660, f1: 990, dur: 0.18, gain: 0.06 });
-      playSound({ osc: 'sine', f0: 990, f1: 1320, dur: 0.25, gain: 0.05 });
-    }
+    const pickSound = () => playSound({ file: 'bonus', gain: 0.4 });
+    // touche : petit « toc » discret, clochette à la tête ; élimination : deux notes qui montent
+    const hitSound = (head) => { if (settings.hitSound) playSound(head ? { file: 'tete', gain: 0.4 } : { file: 'touche', gain: 0.35 }); };
+    const killSound = () => playSound({ file: 'elimine', gain: 0.5 });
     function showHit(head, kill) {
       hitm.className = 'f-hit';
       void hitm.offsetWidth;
@@ -1004,14 +910,14 @@ export default {
         dmgRing.classList.add('on');
       }
     }
-    // Fil des éliminations : [tueur] [arme] [tête] [victime], les 4 derniers.
+    // Fil des éliminations : [tueur] [arme] [tête] [victime], les 3 derniers.
     function addFeed(killer, victim, head, w) {
       const row = el('div', 'row' + (killer === api.me ? ' mine' : victim === api.me ? ' mine dead' : ''));
       const k = info.get(killer), v = info.get(victim);
       const kn = el('b', null, k ? k.name : '');
       const vn = el('b', null, v ? v.name : '?');
-      if (k) kn.style.color = hex(playerColor(k.team, k.color));
-      if (v) vn.style.color = hex(playerColor(v.team, v.color));
+      if (k) kn.style.setProperty('--c', hex(playerColor(k.team, k.color)));
+      if (v) vn.style.setProperty('--c', hex(playerColor(v.team, v.color)));
       if (!killer) row.append(vn, el('span', 'txt', 's’est éliminé'));
       else {
         const gun = el('span', 'gun');
@@ -1024,7 +930,7 @@ export default {
       feed.prepend(row);
       setTimeout(() => row.classList.add('out'), 5000);
       setTimeout(() => row.remove(), 5600);
-      while (feed.children.length > 4) feed.lastChild.remove();
+      while (feed.children.length > 3) feed.lastChild.remove();
     }
     function setScores(scores) {
       for (const [id, k, dd, sc] of scores) { const p = info.get(id); if (p) { p.kills = k; p.deaths = dd; p.score = sc ?? 0; } }
@@ -1033,36 +939,27 @@ export default {
     const teamLabel = (t) => (mode === 'duel' ? [...info.values()].find((p) => p.team === t)?.name ?? TEAM_NAMES[t] : TEAM_NAMES[t]);
     function renderScores() {
       const ids = [...info.keys()];
-      const fill = (elx, title, value, pips, mine, color) => {
-        elx.replaceChildren();
-        elx.classList.remove('empty');
-        elx.classList.toggle('mine', !!mine);
+      const fill = (elx, title, value, color) => {
+        elx.title = title;
         elx.style.setProperty('--tc', hex(color));
-        const txt = el('div', 'txt');
-        txt.append(el('span', 'n', title));
-        if (pips) {
-          const row = el('div', 'pips');
-          for (let i = 0; i < pips[1]; i++) row.append(el('i', i < pips[0] ? 'on' : ''));
-          txt.append(row);
-        }
-        elx.append(txt, el('b', null, String(value)));
+        elx.textContent = String(value);
       };
       const byScore = (a, b) => info.get(b).score - info.get(a).score || info.get(b).kills - info.get(a).kills || info.get(a).deaths - info.get(b).deaths;
       top.classList.toggle('ffa', !M.teams);
       top.classList.toggle('solo', solo);
       if (!solo && M.teams) {
-        // Équipes / duel : manches gagnées de chaque côté
-        for (const t of [0, 1]) fill(t ? scoreR : scoreL, teamLabel(t), teamRounds[t], [teamRounds[t], M.roundsToWin], me.team === t, playerColor(t, 0));
+        // Équipes / duel : manches gagnées, toujours les miennes à gauche
+        for (const t of [0, 1]) fill(t === (me.team === 1 ? 1 : 0) ? scoreL : scoreR, teamLabel(t), teamRounds[t], playerColor(t, 0));
       } else if (!solo) {
         // Chacun pour soi : ma place et mes éliminations, face au premier (ou au deuxième si je mène)
         const order = [...ids].sort((a, b) => info.get(b).kills - info.get(a).kills || byScore(a, b));
         const rank = order.indexOf(api.me);
         const mine = info.get(api.me);
-        if (mine) fill(scoreL, `Toi · ${rank + 1}${rank ? 'e' : 'er'}`, mine.kills, null, true, 0xffb320);
+        if (mine) fill(scoreL, `Toi · ${rank + 1}${rank ? 'e' : 'er'}`, mine.kills, 0xffb320);
         const rival = order[rank === 0 ? 1 : 0];
         const rp = rival != null ? info.get(rival) : null;
-        if (rp) fill(scoreR, `${rank === 0 ? '2e' : '1er'} · ${rp.name}`, rp.kills, null, false, playerColor(rp.team, rp.color));
-        else { scoreR.replaceChildren(el('span', 'n', 'Seul ici')); scoreR.classList.add('empty'); }
+        if (rp) fill(scoreR, `${rank === 0 ? '2e' : '1er'} · ${rp.name}`, rp.kills, playerColor(rp.team, rp.color));
+        else fill(scoreR, 'Seul ici', '–', 0xffffff);
       }
       // Tableau des scores (Tab) : équipes en couleur, lignes alternées, K/D, ping, ma ligne surlignée
       const teams = M.teams && !solo;
@@ -1296,10 +1193,8 @@ export default {
         const s = el('span', i === me.slot ? 'on' : '');
         s.title = WEAPONS[wi].name;
         s.innerHTML = weaponArt(WEAPONS[wi].id);
-        s.append(el('kbd', null, String(i + 1)));
         slots.append(s);
       });
-      wArt.innerHTML = weaponArt(WEAPONS[me.weapon]?.id ?? 'ar');
     }
 
     // ---------- menu (Jouer / Classe / Paramètres / Commandes) ----------
@@ -1481,7 +1376,7 @@ export default {
           grp('Volume'),
           slider('Volume général', () => getVolume('master'), (v) => { setVolume('master', v); applySettings(); }, 0, 1, 0.05, pct, null, () => hitSound(false)),
           slider('Effets du jeu', ...S('vol'), 0, 1, 0.05, pct, 'tirs, pas, impacts', () => hitSound(false)),
-          toggle('Son quand tu touches', ...S('hitSound'), 'petit « tac », plus aigu à la tête ; deux notes à l’élimination'),
+          toggle('Son quand tu touches', ...S('hitSound'), 'petit « toc », clochette à la tête ; deux notes à l’élimination'),
           grp('Menus'),
           slider('Sons de l’interface', () => getVolume('ui'), (v) => setVolume('ui', v), 0, 1, 0.05, pct),
           slider('Musique des menus', () => getVolume('music'), (v) => setVolume('music', v), 0, 1, 0.05, pct, 'sur l’accueil de l’Arène'),
@@ -1737,46 +1632,6 @@ export default {
       const r = remotes.get(id);
       if (r) { world?.scene.remove(r.root); r.dispose(); remotes.delete(id); }
       if (spect === id) spect = null;
-    }
-
-    // Règles du mode (et dangers / bonus de la carte), affichées pendant l'échauffement.
-    function rulesFor() {
-      const map = MAPS[mapIndex];
-      const min = (ms) => Math.round(ms / 60000);
-      const L = [];
-      if (mode === 'duel') {
-        L.push('1 contre 1 : élimine ton adversaire pour gagner la manche.');
-        L.push(`Le premier à ${M.roundsToWin} manches gagne la partie.`);
-        L.push(`Pas de réapparition pendant une manche. ${min(M.roundMs)} min max : sinon, celui qui a le plus de vie gagne.`);
-      } else if (M.teams) {
-        L.push(`Tu es chez les ${TEAM_NAMES[me.team] ?? '…'}. Élimine toute l’équipe adverse pour gagner la manche.`);
-        L.push(`Première équipe à ${M.roundsToWin} manches. Pas de tir ami.`);
-        L.push('Éliminé : tu regardes un coéquipier jusqu’à la manche suivante.');
-      } else {
-        L.push('Tout le monde contre tout le monde. On réapparaît 2 s après avoir été éliminé.');
-        L.push(`Le premier à ${M.killsToWin} éliminations gagne (${min(M.timeMs)} min max, sinon le meilleur).`);
-        L.push('Points : +100 élimination, +50 tête, +25 en glissade, +25 en l’air.');
-      }
-      if (map.pickups?.length) L.push('Bonus à ramasser : soin (vert), armure (bleu), puissance (violet).');
-      L.push('La vie remonte après 3,5 s sans dégâts. B : changer de classe.');
-      return L;
-    }
-
-    function renderWarm(now) {
-      const show = phase === 'warmup' && !solo;
-      warm.classList.toggle('hidden', !show);
-      if (!show) { warmKey = ''; return; }
-      const s = Math.max(0, Math.ceil((phaseEnd - now) / 1000));
-      const key = `${s}|${me.team}`;
-      if (key === warmKey) return;
-      warmKey = key;
-      const ul = el('ul');
-      for (const line of rulesFor()) ul.append(el('li', null, line));
-      warm.replaceChildren(
-        el('div', 'hd', `Échauffement · ${M.name}`),
-        el('div', 'sub', `La partie commence dans ${s} s · rien ne compte, entraîne-toi !`),
-        ul,
-      );
     }
 
     function setPhase(p, r, inMs) {
@@ -2036,11 +1891,11 @@ export default {
     function playSteps(dt) {
       const speed = Math.hypot(me.vel[0], me.vel[2]);
       const mine = me.alive && footstep(mySteps, speed * dt, speed, me.crouch, () => me.grounded);
-      if (mine) playSound(mine === 'slide' ? SLIDE : STEP, 0.3);
+      if (mine) playSound(stepSound(mine), 0.3);
       for (const r of remotes.values()) {
         const p = r.root.position;
         const kind = r.alive && footstep(r, r.moved, r.speed, r.crouch, () => rayMap(map, [p.x, p.y + 0.3, p.z], [0, -1, 0], 0.6).t <= 0.6);
-        if (kind) playSound(kind === 'slide' ? SLIDE : STEP, stepVolume(p.distanceTo(camera.position)) * (isFoe(info.get(r.id)?.team) ? 1 : 0.45), 1, p);
+        if (kind) playSound(stepSound(kind), stepVolume(p.distanceTo(camera.position)) * (isFoe(info.get(r.id)?.team) ? 1 : 0.45), 1, p);
       }
     }
     function updateRemotes(dt, now) {
@@ -2231,22 +2086,20 @@ export default {
       cross.classList.toggle('hidden', !me.alive || phase === 'over' || scoped || (!w.melee && me.adsK > 0.35)); // en visée, c'est l'organe de visée de l'arme qui sert
       txt(hpNum, String(Math.max(0, Math.round(me.hp))));
       armorTag.classList.toggle('hidden', !(me.alive && me.armor > 0));
-      txt(armorTag, `ARMURE ${Math.round(me.armor)}`);
+      txt(armorTag, `Armure ${Math.round(me.armor)}`);
       const pwLeft = me.alive ? Math.ceil((me.powerEnd - now) / 1000) : 0;
       powerTag.classList.toggle('hidden', pwLeft <= 0);
-      txt(powerTag, `PUISSANCE ${pwLeft} s`);
+      txt(powerTag, `Puissance ${pwLeft} s`);
       // Vie : couleur continue vert → orange → rouge, clignote sous 25 %
       const hp = Math.max(0, Math.min(100, me.hp));
       prop(hpFill, 'width', `${hp}%`);
       prop(health, '--hue', String(Math.round(130 * (hp / 100) ** 1.6)));
       health.classList.toggle('crit', me.alive && hp < 25);
       vignette.classList.toggle('low', me.alive && hp <= 30);
-      txt(wname, w.name);
       ammo.classList.toggle('melee', !!w.melee);
       const mag = me.ammo[me.weapon] ?? 0;
       const lowAmmo = !w.melee && mag <= Math.ceil(w.mag / 4);
-      txt(ammoNum, w.melee ? '∞' : String(mag));
-      txt(ammoMax, w.melee ? '' : `/ ${w.mag}`);
+      txt(ammoNum, w.melee ? '' : String(mag));
       ammo.classList.toggle('low', lowAmmo);
       ammo.classList.toggle('empty', !w.melee && mag === 0);
       // Contrôle contextuel au-dessus des munitions
@@ -2256,7 +2109,7 @@ export default {
         ammoHint.innerHTML = hint === 'reload' ? `${icon('reload')}<span>Rechargement…</span>` : hint === 'low' ? '<kbd>R</kbd><span>Recharger</span>' : '';
       }
       const left = phaseEnd ? phaseEnd - now : 0;
-      txt(roundLbl, solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : M.rounds ? `Manche ${round}` : `Premier à ${M.killsToWin}`);
+      txt(roundLbl, solo ? 'Entraînement' : phase === 'warmup' ? 'Échauffement' : '');
       txt(clock, phase === 'warmup' ? fmtClock(Math.max(0, left)) : phase === 'play' ? (phaseEnd ? fmtClock(left) : '∞') : phase === 'countdown' ? (solo ? '∞' : fmtClock(M.rounds ? M.roundMs : M.timeMs)) : '00:00');
       clockBox.classList.toggle('low', phase === 'play' && phaseEnd > 0 && left < 20000);
 
@@ -2279,7 +2132,6 @@ export default {
       } else if (now < me.protectUntil) {
         sub = 'Protégé quelques instants';
       }
-      renderWarm(now);
       // Le message central n'est reconstruit que s'il change (pas de nœuds DOM créés à chaque image).
       const centerKey = `${cls}|${msg}|${sub}`;
       if (center._k !== centerKey) {

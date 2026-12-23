@@ -1,6 +1,47 @@
 # Journal de progression — nuit Arène + voiture
 
-## Nuit du 22 au 23/12/2026 — branche `arene-son-lisibilite` (à lire en premier, reprendre ici)
+## Turbo : 9 circuits, 23/12/2026 — branche `turbo-circuits` (à lire en premier, terminé)
+
+- [x] Étape 1 : Lac aux Lanternes (nuit, ponton sur l'eau, pagode), Vallée Praline (bonbons, montée autour d'un gâteau géant), Île du Volcan (jungle, tunnel, rivière de lave), une musique chacun
+- [x] Étape 2 : audit des 9 circuits (`node tools/audit-circuits.mjs`, `node tools/feel-turbo.mjs`, `node tools/diag-turbo.mjs`)
+- [x] Étape 3 : corrections, tests automatiques, notes ci-dessous. Toute la suite de tests est au vert.
+
+Choix faits seul : aucun ancien circuit retiré (aucun n'était désigné) ; un raccourci partout ; Bourg, Ravin et Cimes retracés en partie ; un seul commit pour les circuits et les corrections (mêmes fichiers). Principes de tracé lus en résumé dans une recherche web (gamedeveloper.com, supertuxkart.net, 34bigthings.com, magnopus.com), articles non lus en entier.
+
+Bugs trouvés et corrigés : l'herbe recouvrait l'intérieur des virages en dévers (8 circuits sur 9) ; bordures, rayures et bouts de route posés en travers des entrées et sorties de raccourci ; petite marche à l'entrée des raccourcis ; ligne droite de 635 m aux Cimes et de 455 m à la Vallée Praline ; épingle de 10 m de rayon au Ravin ; Bourg sans virage serré ; pas de raccourci à Bourg, Cimes, Port-Soleil et Néon ; jusqu'à 577 m sans cubes ; aucun grand repère à Néon-City. Tests ajoutés (`tests/tracks.test.mjs`) : bord de route sous le sol, repère loin de la route, rayon mini, ligne droite maxi, écart entre cubes, raccourci présent et gain sous 4 s.
+
+### Notes (sur 10), après corrections
+
+| Circuit | Confort | Tracé | Dépassements | Équité | Rythme | Intérêt | Lisibilité | Beauté | Technique | Global | Passages |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Bourg-les-Moulins | 8 | 7 | 7 | 8 | 8 | 7 | 8 | 7 | 8 | 7,6 | 2 |
+| Ravin des Pépites | 9 | 7 | 8 | 8 | 7 | 7 | 8 | 8 | 8 | 7,8 | 2 |
+| Station des Cimes | 9 | 8 | 7 | 8 | 7 | 8 | 7 | 7 | 8 | 7,7 | 2 |
+| Port-Soleil | 8 | 8 | 8 | 8 | 7 | 8 | 8 | 7 | 8 | 7,8 | 2 |
+| Mesa du Couchant | 8 | 7 | 9 | 8 | 7 | 8 | 7 | 8 | 8 | 7,8 | 2 |
+| Néon-City | 8 | 8 | 8 | 8 | 8 | 7 | 7 | 7 | 8 | 7,7 | 2 |
+| Lac aux Lanternes | 8 | 9 | 8 | 7 | 7 | 9 | 7 | 9 | 8 | 8,0 | 2 |
+| Vallée Praline | 9 | 8 | 9 | 7 | 7 | 8 | 8 | 8 | 7 | 7,9 | 2 |
+| Île du Volcan | 7 | 8 | 8 | 8 | 8 | 9 | 7 | 8 | 8 | 7,9 | 2 |
+
+Preuves (dernier passage ; une course de 3 testeurs + 3 ordis par circuit, donc les dépassements et l'écart varient d'un passage à l'autre) :
+
+| Circuit | Virages (serrés) | Rayon mini | Plus longue ligne droite | Relief | Écart max entre cubes | Gain du raccourci | Dépassements/min | 1er → dernier à l'arrivée | Grand repère visible |
+|---|---|---|---|---|---|---|---|---|---|
+| Bourg-les-Moulins | 9 (3) | 20 m | 385 m | 8 m | 420 m | 1,2 s | 20,9 | 6,5 s | 62 % |
+| Ravin des Pépites | 10 (1) | 26 m | 322 m | 7 m | 433 m | 1,6 s | 18,8 | 3,0 s | 55 % |
+| Station des Cimes | 13 (4) | 27 m | 315 m | 9 m | 485 m | 1,6 s | 20,0 | 5,7 s | 37 % |
+| Port-Soleil | 13 (5) | 20 m | 382 m | 9 m | 480 m | 3,4 s | 17,4 | 5,7 s | 78 % |
+| Mesa du Couchant | 8 (2) | 19 m | 430 m | 9 m | 460 m | 2,0 s | 14,7 | 6,3 s | 33 % |
+| Néon-City | 11 (3) | 23 m | 202 m | 10 m | 420 m | 1,6 s | 15,9 | 5,5 s | 20 % |
+| Lac aux Lanternes | 16 (2) | 24 m | 305 m | 13 m | 470 m | 2,5 s | 17,0 | 8,3 s | 28 % |
+| Vallée Praline | 15 (2) | 24 m | 382 m | 11 m | 480 m | 2,2 s | 9,5 | 10,5 s | 57 % |
+| Île du Volcan | 15 (5) | 18 m | 325 m | 19 m | 410 m | 2,7 s | 18,3 | 5,0 s | 37 % |
+
+Partout : 0 chute et 0 choc au mur pour le pilote automatique, construction en moins de 0,5 s, 250 à 630 objets affichés. Dépassements : cible 5 à 15 par minute, au-dessus c'est mouvementé (7 circuits sur 9 dépassent 15).
+Beauté et lisibilité : jugées sur captures, pas mesurées. Équité : jugée sur l'écart à l'arrivée ; l'effet de la place sur la grille n'est pas mesuré. Non vérifiables ici : images par seconde sur une vraie carte graphique, sensation à la manette ou au clavier, musiques à l'oreille.
+
+## Nuit du 22 au 23/12/2026 — branche `arene-son-lisibilite` (terminé, fusionné dans `main`)
 
 - [x] Étape 1 : six anciennes cartes rangées dans `public/js/games/fps/maps/archives.js` (hors du choix, remises en 2 lignes)
 - [x] Étape 2 : Pagode (jardin japonais), Canaux (ville sur l’eau), Fête foraine ; caisses des 6 anciennes divisées par deux (195 → 95 objets par moitié de carte). Principes repris de guides de conception trouvés par recherche web (trois chemins, places ouvertes, repères uniques, plusieurs sorties) ; les articles complets étaient bloqués par le réseau, lus en résumé seulement

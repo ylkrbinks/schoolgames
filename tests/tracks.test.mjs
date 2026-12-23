@@ -2,7 +2,7 @@
 // Un pilote automatique fait un tour de chaque circuit avec la vraie physique (pneus, relief, murs, sauts) ;
 // on vérifie aussi les raccourcis (le saut passe à pleine vitesse, pas au ralenti), les chutes et le retour
 // au point de contrôle, et qu'aucune portion de piste n'en chevauche une autre au même niveau.
-import { TRACKS, buildTrack, groundOn, nearest, S } from '../public/js/games/course/tracks.js';
+import { TRACKS, buildTrack, groundOn, heightAt, nearest, S, SCALE } from '../public/js/games/course/tracks.js';
 import { initRide, placeAt, probe, rideStep, respawn, onPad } from '../public/js/games/course/ride.js';
 import { stepCar, worldVel, setWorldVel } from '../public/js/games/course/drift.js';
 
@@ -121,6 +121,29 @@ for (let k = 0; k < TRACKS.length; k++) {
   // 2. Chaque point de contrôle a un sol, sur la piste
   check(track.cps.every((i) => groundOn(track, nearest(track, track.pts[i][0], track.pts[i][1], i)) !== null), 'chaque point de contrôle est sur un sol');
 
+  // 2 bis. En dévers, aucun bord de route ne passe sous le sol (l'herbe recouvrait l'intérieur des virages)
+  let low = 9;
+  for (let i = 0; i < track.N; i++) if (!track.void[i]) for (const side of [1, -1]) low = Math.min(low, heightAt(track, i, 0, side * half));
+  check(low > -0.05, `aucun bord de route sous le sol (${low.toFixed(2)} m)`);
+  // 2 ter. Le grand repère du circuit (pagode, gâteau, volcan) ne touche pas la route
+  for (const [x, y, kind, r] of track.isles || []) check(nearest(track, x * SCALE, y * SCALE).dist * S > r + half * S, `${kind} : loin de la route`);
+
+  // 2 quater. Tracé : ni épingle trop serrée pour un peloton, ni ligne droite interminable, ni long tronçon sans cubes, et un raccourci
+  let tight = 1e9, flat = 0, longest = 0;
+  for (let i = 0; i < track.N * 2; i++) {
+    const a = track.tangents[(i - 4 + track.N * 2) % track.N], b = track.tangents[(i + 4) % track.N];
+    const rad = (8 * 25 * S) / Math.max(1e-6, Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])));
+    tight = Math.min(tight, rad);
+    flat = rad >= 90 ? flat + 25 * S : 0;
+    longest = Math.max(longest, flat);
+  }
+  check(tight >= 17, `aucun virage trop serré (${tight.toFixed(0)} m)`);
+  check(longest <= 450, `aucune ligne droite interminable (${longest.toFixed(0)} m)`);
+  const rows = [...new Set(track.cubes.map((c) => c.i))].sort((x, y) => x - y);
+  const gap = Math.max(...rows.map((i, k) => ((k + 1 < rows.length ? rows[k + 1] : rows[0] + track.N) - i) * 25 * S));
+  check(gap <= 500, `des cubes assez souvent (écart max ${gap.toFixed(0)} m)`);
+  check(!!track.sc, 'un raccourci');
+
   // 3. Un tour complet par la piste
   const r = run(track);
   console.log(`  tour : ${r.t.toFixed(1)} s, ${r.falls} chute(s), ${r.lands} atterrissage(s) (choc max ${(r.maxAir || 0).toFixed(1)} m/s), ${r.wallHits} choc(s) au mur, arrêt max ${r.maxStuck.toFixed(1)} s, ${r.cps} points de contrôle passés`);
@@ -158,7 +181,7 @@ for (let k = 0; k < TRACKS.length; k++) {
     // le raccourci fait gagner du temps
     const main = run(track, { start, maxT: 40, until: (me) => ((me.idx - sc.to + track.N) % track.N) > 2 && ((me.idx - sc.to + track.N) % track.N) < 20 });
     console.log(`  même portion par la piste : ${main.t.toFixed(1)} s (raccourci ${fast.t.toFixed(1)} s)`);
-    check(fast.t < main.t, 'le raccourci est plus court');
+    check(fast.t < main.t && main.t - fast.t < 4, 'le raccourci est plus court, sans décider la course');
   }
 }
 
