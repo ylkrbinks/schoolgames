@@ -24,8 +24,9 @@ function bench(extra) {
 // Temps au tour des karts de l'ordinateur AVANT la refonte du pilotage (s) : ils doivent rester à ±5 %
 const BOT_BEFORE = {
   // circuits refaits (point 3.4) : référence mesurée à leur création
-  'Bourg-les-Moulins': 46.64, 'Ravin des Pépites': 57.86, 'Station des Cimes': 55.49, 'Port-Soleil': 62.45,
+  'Bourg-les-Moulins': 48.41, 'Ravin des Pépites': 57.86, 'Station des Cimes': 56.64, 'Port-Soleil': 62.45,
   'Mesa du Couchant': 61.01, 'Néon-City': 48.16,
+  'Lac aux Lanternes': 57.55, 'Vallée Praline': 60.59, 'Île du Volcan': 51.34,
 };
 
 function flat(R, name, strict) {

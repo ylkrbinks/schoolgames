@@ -815,14 +815,14 @@ html.fps-on .game-fps { height: 100vh; height: 100dvh; }
 .t-pause input[type='range'], .t-vote input[type='range'] { accent-color: var(--accent); width: 100%; height: 26px; min-height: 0; padding: 0; margin: 0; }
 /* Vote du circuit : même habillage que les panneaux du site (violet, bordure épaisse, police des titres) */
 .t-vote .card {
-  width: min(880px, 100%); display: grid; gap: 14px; padding: 20px 22px 22px;
+  width: min(1000px, 100%); display: grid; gap: 14px; padding: 20px 22px 22px;
   background: linear-gradient(180deg, rgba(46, 26, 102, 0.96), rgba(23, 11, 54, 0.97));
   border: var(--bw) solid var(--outline); border-radius: var(--r-lg);
   box-shadow: inset 0 0 0 calc(var(--bw) * 0.9) var(--primary), inset 0 calc(var(--bw) + 3px) 0 rgba(255, 255, 255, 0.08), 0 var(--lift) 0 var(--outline), var(--shadow-soft);
 }
 .t-vote h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(1.6rem, 3vw, 2.2rem); text-transform: uppercase; color: var(--white); text-shadow: 0 3px 0 var(--outline); }
 .t-vote .timer { margin: -8px 0 0; color: var(--accent-l); font: 700 0.95rem var(--font-body); }
-.t-vote .tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 42vw), 1fr)); gap: 12px; }
+.t-vote .tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 42vw), 1fr)); gap: 12px; }
 .t-vote .tv {
   position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 4px; justify-items: stretch; text-align: center;
   padding: 8px 8px 10px; border-radius: var(--r-md); border: var(--bw) solid var(--outline);

@@ -22,7 +22,7 @@ const GAMES = {
   cartes: { name: 'Chromo', color: 'r', desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier.', players: '2 à 8', min: 2, max: 8, module: cartes,
     priv: { desc: 'Pose la bonne couleur ou le bon symbole, vide ta main en premier. Seul : contre l’ordinateur.', players: '1 à 8' } },
   bombe: { name: 'Bombe à mots', color: 'b', desc: 'Écris un mot qui contient les lettres de la bombe avant la fin du temps.', players: '1 à 8', min: 1, max: 8, module: bombe },
-  course: { name: 'Turbo', color: 'v', desc: 'Course de karts en 3D : boost, dérapages, objets, 6 circuits.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
+  course: { name: 'Turbo', color: 'v', desc: 'Course de karts en 3D : boost, dérapages, objets, 9 circuits.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/course.js')) },
   fps: { name: 'Arène', color: 'j', desc: 'FPS sur ordinateur : duel, équipes ou chacun pour soi. 9 cartes, 3 classes. Seul : entraînement.', players: '1 à 8', min: 1, max: 8, module: lazy(() => import('./games/fps.js')) },
 };
 

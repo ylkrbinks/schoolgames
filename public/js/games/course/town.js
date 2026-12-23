@@ -13,6 +13,9 @@ export const TOWN_STYLES = {
   western: { walls: [0xc98a54, 0xb7763f, 0xd9a066, 0xa86a3a, 0xe0b27a], roofs: [0x7a4a2a, 0x8e5a32, 0x6a3f22], roof: 'flat', porch: 0.8, chimney: 0.2, floors: [1, 2], front: true, shutter: '#5b3a22', tile: 'planks' },
   chalet: { walls: [0xc07a43, 0xa9683a, 0xd18a50], roofs: [0x6b3f2a, 0x5a3424, 0x7a4630], roof: 'chalet', porch: 0, chimney: 0.8, floors: [2, 2], shutter: '#c0392b', tile: 'chalet' },
   harbour: { walls: [0xffffff, 0xffe9a8, 0xa8e3ff, 0xffc2b0, 0xc8f0c0, 0xf6c8ff], roofs: [0xd8663f, 0xc8553a, 0xe07a48], roof: 'gable', porch: 0.15, chimney: 0.3, floors: [2, 3], shutter: '#1f7fd6', tile: 'plaster' },
+  lantern: { walls: [0xb98a68, 0xa67558, 0xcaa07c, 0x9c6a58], roofs: [0x33405f, 0x2b3550, 0x46365a], roof: 'gable', porch: 0.6, chimney: 0, floors: [1, 2], shutter: '#6a2a2a', tile: 'chalet', lit: true },
+  candy: { walls: [0xd98a4e, 0xc97a42, 0xffd9ea, 0xfff0c8, 0xc8f2e6], roofs: [0xff7fb2, 0x7fdccb, 0xffcf5a, 0xb79bff], roof: 'chalet', porch: 0, chimney: 0.6, floors: [1, 2], shutter: '#ff5f9e', tile: 'plaster' },
+  hut: { walls: [0xc79a5e, 0xb5874d, 0xd8ae72], roofs: [0xd9b45e, 0xc79c48, 0xb58a3c], roof: 'gable', porch: 0.7, chimney: 0, floors: [1, 1], shutter: '#ff7a2a', tile: 'planks' },
   pueblo: { walls: [0xe0a070, 0xd8905e, 0xeab184, 0xcf8452], roofs: [0xc97e4e], roof: 'flat', porch: 0, chimney: 0, floors: [1, 2], stack: true, shutter: '#2a6f7f', tile: 'adobe' },
 };
 
@@ -24,7 +27,7 @@ function facadeAtlas(style) {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 256;
   const g = c.getContext('2d');
-  const T = 256;
+  const T = 256, glass = [];
   for (let k = 0; k < 4; k++) {
     const x0 = k * T;
     // fond du mur (clair : la couleur de la maison le teinte)
@@ -49,8 +52,8 @@ function facadeAtlas(style) {
     const win = (x, y, w, h, shutters = true, box = false) => {
       if (shutters && st.tile !== 'adobe') { g.fillStyle = st.shutter; g.fillRect(x - w * 0.42, y, w * 0.4, h); g.fillRect(x + w, y, w * 0.4, h); }
       g.fillStyle = '#ffffff'; g.fillRect(x - 6, y - 6, w + 12, h + 12);
-      g.fillStyle = '#2e4f86'; g.fillRect(x, y, w, h);
-      g.fillStyle = '#7fb6ff'; g.fillRect(x + 4, y + 4, w * 0.4, h * 0.35); // reflet
+      g.fillStyle = st.lit ? '#ffc46a' : '#2e4f86'; g.fillRect(x, y, w, h); glass.push([x, y, w, h]);
+      g.fillStyle = st.lit ? '#ffe2a4' : '#7fb6ff'; g.fillRect(x + 4, y + 4, w * 0.4, h * 0.35); // reflet
       g.fillStyle = '#ffffff'; g.fillRect(x + w / 2 - 3, y, 6, h); g.fillRect(x, y + h / 2 - 3, w, 6);
       if (box) { g.fillStyle = '#7a4a2a'; g.fillRect(x - 6, y + h + 6, w + 12, 12); g.fillStyle = '#ff4f6a'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(x + i * (w / 4), y + h + 6, 7, 0, 7); g.fill(); } }
     };
@@ -71,6 +74,13 @@ function facadeAtlas(style) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  if (st.lit) { // de nuit : seules les vitres éclairent
+    const e = document.createElement('canvas'); e.width = 1024; e.height = 256;
+    const h = e.getContext('2d'); h.fillStyle = '#000'; h.fillRect(0, 0, 1024, 256);
+    h.fillStyle = '#ffb765'; for (const r of [...glass, [3 * T + 26, 100, T - 52, 140]]) h.fillRect(...r);
+    t.userData.glow = new THREE.CanvasTexture(e);
+    t.userData.glow.colorSpace = THREE.SRGBColorSpace;
+  }
   atlasCache[style] = t;
   return t;
 }
@@ -237,7 +247,8 @@ export function buildTown(sites, style, rnd, keep) {
   const group = new THREE.Group();
   if (!sites.length) return group;
   const atlas = keep(facadeAtlas(style));
-  const wallMat = keep(new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, roughness: 0.85 }));
+  const glow = atlas.userData.glow ? keep(atlas.userData.glow) : null;
+  const wallMat = keep(new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, roughness: 0.85, emissive: glow ? 0xffffff : 0x000000, emissiveMap: glow, emissiveIntensity: 1.1 }));
   const plainMat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }));
   const cells = new Map();
   for (const s of sites) {
@@ -439,6 +450,149 @@ export const LANDMARKS = {
       const m = mesh(keep(new THREE.BoxGeometry(5, 3.4 - Math.abs(k) * 0.15, 5.5)), rock[(k + 3) % 3], k * 3.2, 19.5 + Math.cos(k * 0.45) * 1.6, 0, g);
       m.rotation.z = -k * 0.06;
     }
+    return g;
+  },
+  pagoda(keep) {
+    // pagode à cinq étages sur son îlot, avec un portique rouge les pieds dans l'eau
+    const g = new THREE.Group();
+    const red = keep(M(0xb3262e)), roof = keep(M(0x2b3550)), cream = keep(M(0xf2dcc0)), stone = keep(M(0x7c7990)), gold = keep(M(0xffcf5a, { metalness: 0.6, roughness: 0.3, emissive: 0x7a4a10 }));
+    const lit = keep(M(0xffb765, { emissive: 0xffa040, emissiveIntensity: 1.4 }));
+    mesh(keep(new THREE.CylinderGeometry(17, 20, 2.4, 14)), stone, 0, 0.6, 0, g);
+    mesh(keep(new THREE.CylinderGeometry(16, 17, 0.5, 14)), keep(M(0x3f6b54)), 0, 2, 0, g);
+    mesh(keep(new THREE.BoxGeometry(13, 1.4, 13)), stone, 0, 2.7, 0, g);
+    for (let k = 0; k < 5; k++) {
+      const w = 9.4 - k * 1.25, y = 3.4 + k * 5.2;
+      mesh(keep(new THREE.BoxGeometry(w, 3.4, w)), cream, 0, y + 1.7, 0, g);
+      for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) mesh(keep(new THREE.BoxGeometry(dx ? 0.15 : w * 0.6, 1.9, dz ? 0.15 : w * 0.6)), lit, dx * w / 2, y + 1.8, dz * w / 2, g);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        mesh(keep(new THREE.BoxGeometry(0.5, 3.6, 0.5)), red, sx * w / 2, y + 1.7, sz * w / 2, g);
+        mesh(keep(new THREE.SphereGeometry(0.42, 8, 6)), lit, sx * (w / 2 + 1.9), y + 3.1, sz * (w / 2 + 1.9), g);
+      }
+      mesh(keep(new THREE.CylinderGeometry(w * 0.42, (w / 2 + 2.6) * 1.414, 1.9, 4).rotateY(Math.PI / 4)), roof, 0, y + 4.3, 0, g);
+      mesh(keep(new THREE.BoxGeometry(w + 5.3, 0.25, w + 5.3)), red, 0, y + 3.35, 0, g);
+    }
+    mesh(keep(new THREE.ConeGeometry(0.5, 7, 8)), gold, 0, 32.5, 0, g);
+    const gate = LANDMARKS.gate(keep); gate.position.set(0, 0, 27); g.add(gate);
+    return g;
+  },
+  gate(keep) {
+    // grand portique rouge à deux piliers
+    const g = new THREE.Group(), red = keep(M(0xb3262e)), roof = keep(M(0x2b3550));
+    for (const sx of [-1, 1]) mesh(keep(new THREE.CylinderGeometry(0.55, 0.7, 11, 10)), red, sx * 5, 5, 0, g);
+    mesh(keep(new THREE.BoxGeometry(15, 1, 1.3)), red, 0, 10.8, 0, g);
+    mesh(keep(new THREE.BoxGeometry(16, 0.4, 1.7)), roof, 0, 11.5, 0, g);
+    mesh(keep(new THREE.BoxGeometry(11.5, 0.7, 0.8)), red, 0, 8.4, 0, g);
+    return g;
+  },
+  icecream(keep) {
+    // cornet de glace géant planté dans le sucre : gaufre, trois boules, cerise
+    const g = new THREE.Group(), soft = { flatShading: false, roughness: 0.5 };
+    mesh(keep(new THREE.CylinderGeometry(5.2, 1.6, 15, 14)), keep(M(0xd99a4e)), 0, 7, 0, g);
+    for (const y of [4, 8, 12]) mesh(keep(new THREE.TorusGeometry(1.75 + y * 0.235, 0.25, 6, 20).rotateX(Math.PI / 2)), keep(M(0xb8772f)), 0, y, 0, g);
+    [[0xff8fbc, 16.5, 6.2], [0x8fe3d3, 23, 5.2], [0xfff0c4, 28.5, 4.2]].forEach(([c, y, r]) => mesh(keep(new THREE.SphereGeometry(r, 20, 14)), keep(M(c, soft)), 0, y, 0, g));
+    mesh(keep(new THREE.SphereGeometry(1.5, 14, 10)), keep(M(0xe5163c, { ...soft, roughness: 0.2 })), 0, 33.4, 0, g);
+    return g;
+  },
+  tower(keep, spin) {
+    // tour de la ville : mât élancé, anneaux de néon qui tournent, plateforme éclairée et flèche
+    const g = new THREE.Group(), dark = keep(M(0x23253a, { metalness: 0.5, roughness: 0.4 }));
+    const neon = (c, k = 2) => keep(M(c, { emissive: c, emissiveIntensity: k }));
+    const pink = neon(0xff2fa8), cyan = neon(0x2ff3ff), warm = neon(0xffd890, 1.4);
+    mesh(keep(new THREE.CylinderGeometry(3, 8, 100, 8)), dark, 0, 50, 0, g);
+    for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2; mesh(keep(new THREE.BoxGeometry(0.5, 98, 0.5)), k % 2 ? pink : cyan, Math.cos(a) * 5.6, 50, Math.sin(a) * 5.6, g).rotation.set(-Math.sin(a) * 0.05, 0, Math.cos(a) * 0.05); }
+    mesh(keep(new THREE.CylinderGeometry(13, 7, 6, 16)), dark, 0, 103, 0, g);
+    mesh(keep(new THREE.CylinderGeometry(13.2, 13.2, 2.2, 16)), warm, 0, 107, 0, g);
+    mesh(keep(new THREE.CylinderGeometry(8, 13, 4, 16)), dark, 0, 110, 0, g);
+    mesh(keep(new THREE.ConeGeometry(1.4, 34, 8)), pink, 0, 129, 0, g);
+    [[62, 13, pink], [78, 15.5, cyan], [92, 18, pink]].forEach(([y, r, m], k) => {
+      const ring = new THREE.Group(); ring.position.y = y; ring.rotation.x = k % 2 ? 0.14 : -0.14; g.add(ring);
+      mesh(keep(new THREE.TorusGeometry(r, 0.55, 8, 40).rotateX(Math.PI / 2)), m, 0, 0, 0, ring); spin.push({ o: ring, axis: 'y', v: k % 2 ? -0.5 : 0.5 });
+    });
+    return g;
+  },
+  ship(keep) {
+    // grand voilier au mouillage
+    const g = new THREE.Group(), hull = keep(M(0x7a3f22)), wood = keep(M(0xc79a5e)), sail = keep(M(0xfff8ea, { side: THREE.DoubleSide })), red = keep(M(0xd8442f, { side: THREE.DoubleSide }));
+    mesh(keep(new THREE.CylinderGeometry(5, 3.2, 30, 10, 1).rotateZ(Math.PI / 2).scale(1, 0.95, 1)), hull, 0, 1.2, 0, g);
+    mesh(keep(new THREE.ConeGeometry(4.6, 12, 10).rotateZ(-Math.PI / 2)), hull, 20.8, 1.6, 0, g);
+    mesh(keep(new THREE.BoxGeometry(31, 0.8, 9.4)), wood, 0, 5.6, 0, g); mesh(keep(new THREE.BoxGeometry(8, 4.4, 9)), wood, -11.5, 8, 0, g);
+    [[-6, 26], [6, 30]].forEach(([x, h]) => {
+      mesh(keep(new THREE.CylinderGeometry(0.35, 0.5, h, 8)), hull, x, 5 + h / 2, 0, g);
+      for (const [y, w, hh] of [[0.36, 15, 8], [0.7, 11.5, 6.5]]) mesh(keep(new THREE.CylinderGeometry(9, 9, hh, 8, 1, true, -w / 18, w / 9).rotateY(Math.PI / 2)), sail, x - 7.2, 5 + h * y, 0, g);
+      mesh(keep(new THREE.BoxGeometry(4, 1.6, 0.1)), red, x - 2, 5 + h, 0, g);
+    });
+    return g;
+  },
+  cake(keep) {
+    // gâteau d'anniversaire géant : trois étages, glaçage qui coule, bougies allumées
+    const g = new THREE.Group();
+    const icing = keep(M(0xfffaf2, { flatShading: false, roughness: 0.5 })), cherry = keep(M(0xe5163c, { flatShading: false, roughness: 0.2 })), wick = keep(M(0xffb13c, { emissive: 0xff8a1e, emissiveIntensity: 2 }));
+    const tiers = [[22, 11, 0xff8fbc], [15.5, 9, 0x8fe3d3], [9.5, 8, 0xffd36a]];
+    mesh(keep(new THREE.CylinderGeometry(27, 27, 0.8, 40)), keep(M(0xf4f4fb, { flatShading: false })), 0, 0.4, 0, g);
+    let y = 0.8;
+    for (const [r, h, c] of tiers) {
+      mesh(keep(new THREE.CylinderGeometry(r, r, h, 40)), keep(M(c, { flatShading: false })), 0, y + h / 2, 0, g);
+      mesh(keep(new THREE.CylinderGeometry(r + 0.5, r + 0.5, 1.6, 40)), icing, 0, y + h - 0.4, 0, g);
+      const n = Math.round(r * 1.9), drop = keep(new THREE.CapsuleGeometry(0.85, 2.4, 4, 8)), pearl = keep(new THREE.SphereGeometry(0.95, 10, 8));
+      const di = new THREE.InstancedMesh(drop, icing, n), pi = new THREE.InstancedMesh(pearl, icing, n), m = new THREE.Matrix4();
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        di.setMatrixAt(k, m.makeTranslation(Math.cos(a) * r, y + h - 1.6 - (k % 3) * 0.9, Math.sin(a) * r));
+        pi.setMatrixAt(k, m.makeTranslation(Math.cos(a) * (r + 0.6), y + 0.5, Math.sin(a) * (r + 0.6)));
+      }
+      di.castShadow = true; g.add(di, pi);
+      y += h;
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2, x = Math.cos(a) * 6.4, z = Math.sin(a) * 6.4;
+      mesh(keep(new THREE.CylinderGeometry(0.55, 0.55, 6, 10)), keep(M(k % 2 ? 0xff5f9e : 0x5ab7ff)), x, y + 3, z, g);
+      mesh(keep(new THREE.ConeGeometry(0.6, 1.8, 8)), wick, x, y + 7, z, g);
+    }
+    mesh(keep(new THREE.SphereGeometry(2.6, 16, 12)), cherry, 0, y + 2, 0, g);
+    return g;
+  },
+  volcano(keep) {
+    // volcan : cône irrégulier, cratère rougeoyant, coulées de lave, panache de fumée
+    const g = new THREE.Group(), R = 78, H = 105, top = 17;
+    const wob = (a, t) => 1 + 0.09 * Math.sin(a * 5 + t * 4) * (1 - t) + 0.05 * Math.sin(a * 11);
+    const rad = (t) => top + (R - top) * (1 - t) ** 1.55;
+    const at = (a, t, d = 0) => { const r = rad(t) * wob(a, t) + d; return [Math.cos(a) * r, t * H - 0.3, Math.sin(a) * r]; };
+    const pos = [], col = [], c0 = new THREE.Color(0x3c5a40), c1 = new THREE.Color(0x4a3d42), c2 = new THREE.Color(0x2e272c), c = new THREE.Color();
+    const N = 36, L = 12;
+    for (let i = 0; i < N; i++) for (let k = 0; k < L; k++) {
+      const a0 = (i / N) * 2 * Math.PI, a1 = ((i + 1) / N) * 2 * Math.PI, t0 = k / L, t1 = (k + 1) / L;
+      const A = at(a0, t0), B = at(a1, t0), C = at(a1, t1), D = at(a0, t1);
+      c.copy(k < 3 ? c0 : k < 8 ? c1 : c2).multiplyScalar(0.86 + 0.28 * (((i * 7 + k * 13) % 5) / 5));
+      for (const v of [A, C, B, A, D, C]) { pos.push(...v); col.push(c.r, c.g, c.b); }
+    }
+    const geo = keep(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
+    mesh(geo, keep(M(0xffffff, { vertexColors: true, roughness: 1 })), 0, 0, 0, g);
+    const lava = keep(M(0xff5a14, { emissive: 0xff4a0a, emissiveIntensity: 1.8, side: THREE.DoubleSide }));
+    mesh(keep(new THREE.CircleGeometry(top * 1.02, 24).rotateX(-Math.PI / 2)), lava, 0, H - 3, 0, g);
+    for (const [a, w] of [[1.57, 0.12], [2.5, 0.07], [0.5, 0.08], [3.9, 0.08], [5.2, 0.1]]) { // coulées : la première rejoint la rivière
+      const p = [];
+      for (let k = 0; k < 24; k++) {
+        const t0 = 1 - k / 24, t1 = 1 - (k + 1) / 24, w0 = w * (0.7 + 0.4 * Math.sin(k * 1.3)) * (1 + 0.6 * t0), w1 = w * (0.7 + 0.4 * Math.sin((k + 1) * 1.3)) * (1 + 0.6 * t1), s0 = a + 0.06 * Math.sin(k * 0.8), s1 = a + 0.06 * Math.sin((k + 1) * 0.8);
+        const A = at(s0 - w0, t0, 0.9), B = at(s0 + w0, t0, 0.9), C = at(s1 + w1, t1, 0.9), D = at(s1 - w1, t1, 0.9);
+        p.push(...A, ...B, ...C, ...A, ...C, ...D);
+      }
+      const lg = keep(new THREE.BufferGeometry()); lg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); lg.computeVertexNormals();
+      mesh(lg, lava, 0, 0, 0, g).castShadow = false;
+    }
+    const smoke = keep(M(0x5a5058, { transparent: true, opacity: 0.55, emissive: 0x7a2a10, emissiveIntensity: 0.35, depthWrite: false }));
+    for (let k = 0; k < 8; k++) mesh(keep(new THREE.IcosahedronGeometry(8 + k * 3.4, 1)), smoke, k * k * 1.3, H + 6 + k * 13, -k * 5, g).castShadow = false;
+    return g;
+  },
+  temple(keep) {
+    // pyramide à degrés couverte de mousse, escalier central et vasques de feu
+    const g = new THREE.Group();
+    const stone = keep(M(0x8a8474)), moss = keep(M(0x5d7d4c)), dark = keep(M(0x2f2a30)), fire = keep(M(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 2 }));
+    for (let k = 0; k < 5; k++) { mesh(keep(new THREE.BoxGeometry(22 - k * 3.6, 2.4, 22 - k * 3.6)), stone, 0, 1.2 + k * 2.4, 0, g); mesh(keep(new THREE.BoxGeometry(22.2 - k * 3.6, 0.25, 22.2 - k * 3.6)), moss, 0, 2.45 + k * 2.4, 0, g); }
+    for (let k = 0; k < 10; k++) mesh(keep(new THREE.BoxGeometry(4, 1.2, 1)), stone, 0, 0.6 + k * 1.2, 11.6 - k * 0.92, g);
+    mesh(keep(new THREE.BoxGeometry(6, 4, 6)), stone, 0, 14, 0, g); mesh(keep(new THREE.BoxGeometry(7, 0.8, 7)), moss, 0, 16.3, 0, g);
+    mesh(keep(new THREE.BoxGeometry(2, 2.8, 0.2)), dark, 0, 13.4, 3.05, g);
+    for (const sx of [-1, 1]) { mesh(keep(new THREE.CylinderGeometry(0.9, 0.5, 1.4, 8)), dark, sx * 4, 3.1, 10, g); mesh(keep(new THREE.ConeGeometry(0.8, 2.2, 8)), fire, sx * 4, 4.8, 10, g); }
     return g;
   },
 };
