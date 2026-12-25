@@ -76,7 +76,7 @@ const check = (ok, msg) => { if (!ok) fails.push(msg); console.log(`${ok ? '  ok
       ['Jouer à Bombe', [nom('bombe'), '#btn-play'], (r) => r.public && r.gameId === 'bombe' && r.options.mode === 'classique'],
       ['Bombe Ambiance', [nom('bombe'), '#modes button:nth-child(2)'], (r) => r.public && r.options.mode === 'ambiance'],
       ['Jouer à Turbo', [nom('course'), '#btn-play'], (r) => r.public && r.gameId === 'course'],
-      ['Turbo contre-la-montre', [nom('course'), '#modes button'], (r) => !r.public && r.gameId === 'course' && r.options.chrono === '1'],
+      ['Turbo contre l’ordinateur', [nom('course'), '#modes button'], (r) => !r.public && r.gameId === 'course' && r.options.bots === 'oui'],
       ['Jouer à l’Arène', [nom('fps'), '#btn-play'], (r) => r.public && r.gameId === 'fps' && r.options.mode === 'ffa'],
       ['Arène Duel', [nom('fps'), '#modes button'], (r) => r.public && r.options.mode === 'duel'],
       ['Arène, 3e carte en Duel', [nom('fps'), '#modes button:nth-child(3)', '#map-list li:nth-child(3) .mode-btn'], (r) => r.options.mode === 'duel' && r.options.map === '2'],

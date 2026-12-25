@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Turbo</title>
+<link rel="stylesheet" href="kart.css">
+<style>
+  @font-face { font-family: 'Dela Gothic One'; src: url(dela.woff2) format('woff2'); font-weight: 400 900; }
+  @font-face { font-family: 'M PLUS Rounded 1c'; src: url(rounded-500.woff2) format('woff2'); font-weight: 500; }
+  @font-face { font-family: 'M PLUS Rounded 1c'; src: url(rounded-800.woff2) format('woff2'); font-weight: 800; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  #app { position: fixed; inset: 0; }
+  #app canvas { display: block; }
+  .pk-dg { width: .86em; } /* chiffres latins, plus larges que les japonais */
+  .pk-dg--sep { width: .4em; }
+  .pk-course__laps { display: none; } /* déjà dit à droite, et passait sur les noms */
+  .choix-info { position: fixed; z-index: 30; top: 3vh; left: 50%; transform: translateX(-50%); color: #fff; font: 800 2.4vh 'M PLUS Rounded 1c', sans-serif; text-shadow: 0 2px 6px #000; pointer-events: none; }
+  .pk-pause__keys { display: grid; grid-template-columns: auto 1fr; gap: calc(8 * var(--u)) calc(14 * var(--u)); align-items: center; margin-top: calc(18 * var(--u)); font: 800 calc(14 * var(--u))/1.2 var(--f-ui); }
+  .pk-pause__keys .pk-key { justify-self: end; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="kart.js"></script>
+</body>
+</html>

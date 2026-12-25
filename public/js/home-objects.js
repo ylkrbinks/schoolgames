@@ -3,11 +3,11 @@
 // quand on change de jeu, puis l'objet suit un peu la souris. Animations réduites : une seule image fixe.
 import * as THREE from '../vendor/three.min.js';
 import { RoomEnvironment } from '../vendor/three-addons.js';
-import { buildCar } from './games/course/build.js';
+import { createKartModel } from '../ponpoko/modele.js';
 import { buildRifle } from './games/fps/guns.js';
 
 const GAME_HEX = { cartes: 0x2fae78, bombe: 0x8a5cf0, course: 0xe8552f, fps: 0x22b5c9 };
-const BASE_YAW = { course: -0.65 + Math.PI, fps: 1.2, cartes: -0.35, bombe: 0.3 };
+const BASE_YAW = { course: -0.65, fps: 1.2, cartes: -0.35, bombe: 0.3 };
 const SIZE = { course: 2.15, fps: 2.7, cartes: 1.9, bombe: 1.75 };
 
 export function mountObjects(canvas, { still = false } = {}) {
@@ -103,9 +103,7 @@ function fit(obj, size = 1.9) {
 
 function build(id) {
   if (id === 'course') {
-    const k = buildCar(0xd9421a, '7', { name: 'Turbo' }).root;
-    k.remove(...k.children.filter((c) => !c.visible)); // bulle du bouclier et étincelles cachées : hors de la mesure
-    return k;
+    return createKartModel('tanuki').root;
   }
   if (id === 'fps') { const r = buildRifle(true).group; r.rotation.z = 0.12; return r; }
   if (id === 'cartes') return buildCards();

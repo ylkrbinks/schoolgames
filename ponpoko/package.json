@@ -1,0 +1,14 @@
+{
+  "name": "ponpoko-kart",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2022 --external:*.woff2 --outfile=../public/ponpoko/kart.js && npm run modele",
+    "modele": "esbuild src/kart/KartModel.js --bundle --minify --format=esm --target=es2022 --alias:three/addons=./node_modules/three/examples/jsm --alias:three=../vendor/three.min.js --external:../vendor/three.min.js --outfile=../public/ponpoko/modele.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "three": "0.186.1"
+  }
+}

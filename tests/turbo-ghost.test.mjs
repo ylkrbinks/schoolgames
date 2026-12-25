@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRecorder, ghostAt, loadGhost, keepIfBetter } from '../public/js/games/course/ghost.js';
 import { CourseGame } from '../server/games/course.js';
-import { GAMES } from '../server/games/index.js';
+import { ANCIEN_TURBO } from '../server/games/index.js';
 
 const mem = () => { const d = {}; return { getItem: (k) => d[k] ?? null, setItem: (k, v) => { d[k] = v; }, d }; };
 
@@ -33,8 +33,8 @@ s.setItem('turbo-fantome-3', '{abîmé');
 assert.equal(loadGhost(3, s), null);
 
 // serveur : contre-la-montre = 1 joueur max, pas d'ordinateurs, objets refusés
-assert.deepEqual(GAMES.course.limits({ chrono: '1' }), { min: 1, max: 1 });
-assert.deepEqual(GAMES.course.limits({ chrono: '0' }), { min: 1, max: 8 });
+assert.deepEqual(ANCIEN_TURBO.limits({ chrono: '1' }), { min: 1, max: 1 });
+assert.deepEqual(ANCIEN_TURBO.limits({ chrono: '0' }), { min: 1, max: 8 });
 const sent = [];
 const room = { hostId: 'a', players: new Map([['a', {}]]), nameOf: (id) => id, lookOf: () => null, gbroadcast: (m) => sent.push(m), gsend: (id, m) => sent.push(m), endGame() {} };
 const c = new CourseGame(room, ['a'], { chrono: '1' });

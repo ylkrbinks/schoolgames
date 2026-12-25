@@ -2,6 +2,7 @@
 import { CartesGame } from './cartes.js';
 import { BombeGame, OPTIONS as BOMBE_OPTIONS } from './bombe.js';
 import { CourseGame } from './course.js';
+import { KartGame } from './kart.js';
 import { FpsGame } from './fps.js';
 import { OPTIONS as FPS_OPTIONS, MODES, defaultMap, mapsForMode } from '../../public/js/games/fps/shared.js';
 import { BOT_LEVELS } from './fps-bots.js';
@@ -14,6 +15,14 @@ const FPS_BOTS = [
 const fpsMax = (o) => MODES[o.mode]?.max ?? 2;
 const fpsBots = (o) => Math.min(Number(o.bots) || 0, fpsMax(o) - 1);
 
+// Notre premier Turbo (9 circuits), mis de côté : pour le remettre, course: ANCIEN_TURBO ci-dessous et ./games/course.js dans public/js/app.js.
+export const ANCIEN_TURBO = {
+  name: 'Turbo', min: 1, max: 8, Game: CourseGame,
+  // contre-la-montre : seul (partie privée), sans ordinateurs ni objets, avec son fantôme
+  options: [{ key: 'chrono', label: 'Mode', privateOnly: true, choices: [['0', 'Course'], ['1', 'Contre-la-montre (seul, avec fantôme)']] }],
+  limits: (o) => (o.chrono === '1' ? { min: 1, max: 1 } : { min: 1, max: 8 }),
+};
+
 export const GAMES = {
   cartes: {
     name: 'Chromo', min: 2, max: 8, Game: CartesGame,
@@ -23,10 +32,8 @@ export const GAMES = {
   },
   bombe: { name: 'Bombe à mots', min: 1, max: 8, Game: BombeGame, options: BOMBE_OPTIONS },
   course: {
-    name: 'Turbo', min: 1, max: 8, Game: CourseGame,
-    // contre-la-montre : seul (partie privée), sans ordinateurs ni objets, avec son fantôme
-    options: [{ key: 'chrono', label: 'Mode', privateOnly: true, choices: [['0', 'Course'], ['1', 'Contre-la-montre (seul, avec fantôme)']] }],
-    limits: (o) => (o.chrono === '1' ? { min: 1, max: 1 } : { min: 1, max: 8 }),
+    name: 'Turbo', min: 1, max: 8, Game: KartGame,
+    options: [{ key: 'bots', label: 'Ordinateurs', privateOnly: true, choices: [['oui', 'Oui, jusqu’à 8 karts'], ['non', 'Non']] }],
   },
   fps: {
     name: 'Arène', min: 1, max: 8, Game: FpsGame,

@@ -1,6 +1,6 @@
 // Les textes du site qui annoncent un nombre (circuits du Turbo, cartes de l'Arène) suivent les vraies données.
 import fs from 'fs';
-import { TRACKS } from '../public/js/games/course/tracks.js';
+import { CIRCUITS } from '../server/games/kart.js';
 import { MAPS } from '../public/js/games/fps/shared.js';
 
 let bad = 0;
@@ -10,10 +10,10 @@ const desc = (id) => (app.match(new RegExp(`\\b${id}: \\{[^\\n]*?desc: '([^']*)'
 const num = (text, word) => Number((text.match(new RegExp(`(\\d+) (?:grands? )?${word}`)) || [])[1]);
 
 console.log('Textes du site');
-ok(num(desc('course'), 'circuits') === TRACKS.length, `Turbo : « ${desc('course')} » annonce ${TRACKS.length} circuits`);
+ok(num(desc('course'), 'circuits') === Object.keys(CIRCUITS).length, `Turbo : « ${desc('course')} » annonce ${Object.keys(CIRCUITS).length} circuits`);
 ok(num(desc('fps'), 'cartes') === MAPS.length, `Arène : « ${desc('fps')} » annonce ${MAPS.length} cartes`);
 const readme = fs.readFileSync('README.md', 'utf8');
-ok(num(readme.split('\n').find((l) => l.startsWith('| **Turbo**')) || '', 'circuits') === TRACKS.length, `README : le Turbo annonce ${TRACKS.length} circuits`);
+ok(num(readme.split('\n').find((l) => l.startsWith('| **Turbo**')) || '', 'circuits') === Object.keys(CIRCUITS).length, `README : le Turbo annonce ${Object.keys(CIRCUITS).length} circuits`);
 
 // Nom du site : « Cool Games » (l'ancien nom ne doit plus apparaître dans ce que l'on voit)
 const NAME = 'Cool Games';
